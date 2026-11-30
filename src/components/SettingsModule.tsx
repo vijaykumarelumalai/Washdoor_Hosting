@@ -36,7 +36,7 @@ function formatBrandTimestamp(value) {
   }
 }
 
-export default function SettingsModule({ showToast, onSignOut, initialTab = 'business_profile', initialTabKey = 0, orders = [] }) {
+export default function SettingsModule({ showToast, initialTab = 'business_profile', initialTabKey = 0, orders = [] }) {
   const { t, language, setLanguage, SAMPLE_LANGUAGES } = useLanguage();
   const [activeTab, setActiveTab] = useState(() => {
     try {
@@ -55,7 +55,6 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
   const [dbSyncSource, setDbSyncSource] = useState('local');
   const [mapType, setMapType] = useState('roadmap'); // 'roadmap' | 'satellite'
   const [mapZoom, setMapZoom] = useState(14);
-  const [isSignoutModalOpen, setIsSignoutModalOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [faqSearchQuery, setFaqSearchQuery] = useState('');
   const fileInputRef = useRef(null);
@@ -385,8 +384,6 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
     { id: 'templates', label: t('tab_template', 'Template'), icon: '📑', desc: 'Predefined WhatsApp, SMS & Email notification templates' },
     { id: 'apps', label: t('tab_apps', 'Apps'), icon: '📱', desc: 'Printers, WhatsApp API & accounting integrations' },
     { id: 'help_support', label: t('tab_help_support', 'Help & support'), icon: '❓', desc: 'Documentation, helpline & diagnostics' },
-    { id: 'account_details', label: t('tab_account', 'Account'), icon: '👤', desc: 'Administrator credentials & security' },
-    { id: 'signout', label: t('btn_sign_out', 'Sign Out'), icon: '🚪', desc: 'Sign out of store terminal' },
   ];
 
   return (
@@ -463,22 +460,17 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
           <nav className="settings-nav-list">
             {menuItems.map((item) => {
               const isSelected = activeTab === item.id;
-              const isSignOut = item.id === 'signout';
               return (
                 <button
                   key={item.id}
                   type="button"
-                  className={`settings-nav-item ${isSelected ? 'active' : ''} ${isSignOut ? 'signout-item' : ''}`}
+                  className={`settings-nav-item ${isSelected ? 'active' : ''}`}
                   style={item.isSubItem ? { paddingLeft: '26px', fontSize: '13px' } : {}}
                   onClick={() => {
-                    if (isSignOut) {
-                      setIsSignoutModalOpen(true);
-                    } else {
-                      setActiveTab(item.id);
-                      try {
-                        localStorage.setItem('washdoor_settings_subtab', item.id);
-                      } catch {}
-                    }
+                    setActiveTab(item.id);
+                    try {
+                      localStorage.setItem('washdoor_settings_subtab', item.id);
+                    } catch {}
                   }}
                 >
                   <span className="settings-nav-icon">{item.icon}</span>
@@ -2084,78 +2076,6 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
           )}
 
           {/* ══════════════════════════════════════════════════════════
-              9. ACCOUNT DETAILS
-             ══════════════════════════════════════════════════════════ */}
-          {activeTab === 'account_details' && (
-            <div className="settings-card-section">
-              <h2 className="settings-section-title">Administrator Account Details</h2>
-              <p className="settings-section-subtitle">
-                Manage your administrator profile, security credentials, and terminal access
-              </p>
-
-              {/* Admin Profile Box */}
-              <div className="settings-box-panel">
-                <div className="admin-profile-head">
-                  <div className="admin-avatar-lg">A</div>
-                  <div>
-                    <h3 className="admin-display-name">Store Administrator</h3>
-                    <div className="admin-role-badge">Super Admin • Store Owner</div>
-                    <div className="admin-email-text">admin@washdoor.in</div>
-                  </div>
-                </div>
-
-                <div className="form-row cols-2" style={{ marginTop: '20px' }}>
-                  <div className="form-field">
-                    <label className="form-label">Admin Full Name</label>
-                    <input type="text" className="form-control" defaultValue="Store Administrator" />
-                  </div>
-                  <div className="form-field">
-                    <label className="form-label">Email Address</label>
-                    <input type="email" className="form-control" defaultValue="admin@washdoor.in" />
-                  </div>
-                </div>
-
-                <div className="form-row cols-2">
-                  <div className="form-field">
-                    <label className="form-label">Store Identification Code</label>
-                    <input type="text" className="form-control" readOnly value="WASH-RANIPET-01" style={{ background: '#f8fafc', color: '#64748b' }} />
-                  </div>
-                  <div className="form-field">
-                    <label className="form-label">Registered Phone</label>
-                    <input type="text" className="form-control" defaultValue="+91 7338851369" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Change Password Panel */}
-              <div className="settings-box-panel">
-                <h3 className="panel-subheading">🔒 Security &amp; Password</h3>
-                <div className="form-row cols-3">
-                  <div className="form-field">
-                    <label className="form-label">Current Password</label>
-                    <input type="password" className="form-control" placeholder="••••••••" />
-                  </div>
-                  <div className="form-field">
-                    <label className="form-label">New Password</label>
-                    <input type="password" className="form-control" placeholder="••••••••" />
-                  </div>
-                  <div className="form-field">
-                    <label className="form-label">Confirm New Password</label>
-                    <input type="password" className="form-control" placeholder="••••••••" />
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="update-password-btn"
-                  onClick={() => showToast?.('Password successfully updated!')}
-                >
-                  Update Password
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ══════════════════════════════════════════════════════════
               BOTTOM ACTION BAR (Sticky as in Reference Image)
              ══════════════════════════════════════════════════════════ */}
           <div className="settings-bottom-action-bar">
@@ -2372,37 +2292,6 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
         </div>
       )}
 
-      {/* ── Sign Out Confirmation Modal ── */}
-      {isSignoutModalOpen && (
-        <div className="settings-modal-backdrop" onClick={() => setIsSignoutModalOpen(false)}>
-          <div className="settings-signout-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="signout-dialog-icon">🚪</div>
-            <h3 className="signout-dialog-title">Sign Out of Counter Terminal?</h3>
-            <p className="signout-dialog-desc">
-              Are you sure you want to sign out of Ranipet Store #1? Active orders and cached intakes are preserved.
-            </p>
-            <div className="signout-dialog-actions">
-              <button
-                type="button"
-                className="signout-cancel-btn"
-                onClick={() => setIsSignoutModalOpen(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="signout-confirm-btn"
-                onClick={() => {
-                  setIsSignoutModalOpen(false);
-                  onSignOut?.();
-                }}
-              >
-                Sign Out
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

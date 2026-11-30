@@ -16,8 +16,6 @@ import { getOrders, updateOrderInSupabase, deleteOrderFromSupabase } from './ser
 import { getStoredSettings } from './config/businessRules';
 import { fetchStoreSettingsFromDB } from './services/storeSettingsService';
 import { isSupabaseConfigured } from './lib/supabaseClient';
-import LoginScreen from './components/LoginScreen';
-import { useAuth } from './context/AuthContext';
 import { useLanguage } from './context/LanguageContext';
 
 const SAMPLE_CURRENCIES = [
@@ -146,7 +144,6 @@ const NAV_ITEMS = [
 ];
 
 export default function App() {
-  const { isAuthenticated, loading: authLoading, logout } = useAuth();
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const stored = localStorage.getItem('washdoor_active_tab');
@@ -534,30 +531,6 @@ export default function App() {
       return matchNum || matchName || matchPhone || matchAddr || matchSrv;
     });
   }, [orders, globalSearchQuery]);
-
-  const handleLogout = useCallback(async () => {
-    setActiveDropdown(null);
-    setSidebarOpen(false);
-    try {
-      await logout();
-    } catch {
-      // local session cleared in auth service
-    }
-    showToast(t('toast_signed_out', 'Signed out of counter session'));
-    setActiveTab('dashboard');
-  }, [logout, showToast, t]);
-
-  if (authLoading) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f4f8ff', color: '#1e3a5f', fontFamily: 'Inter, sans-serif' }}>
-        <div>Loading session...</div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return <LoginScreen />;
-  }
 
   return (
     <div className={`app ${theme}-theme`} data-theme={theme}>
@@ -1045,36 +1018,6 @@ export default function App() {
                   <span>My Preferences</span>
                 </button>
 
-                <button
-                  type="button"
-                  className="top-admin-menu-item"
-                  onClick={() => openSettingsSection('account_details')}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    <circle cx="12" cy="11" r="2" />
-                  </svg>
-                  <span>Change Password</span>
-                </button>
-
-                <div className="top-admin-menu-divider" />
-
-                <button
-                  type="button"
-                  className="top-admin-menu-item is-logout"
-                  onClick={async () => {
-                    setActiveDropdown(null);
-                    setSidebarOpen(false);
-                    await handleLogout();
-                  }}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                    <polyline points="16 17 21 12 16 7" />
-                    <line x1="21" y1="12" x2="9" y2="12" />
-                  </svg>
-                  <span>{t('btn_logout', 'Logout')}</span>
-                </button>
               </div>
             </div>
           )}
@@ -1344,7 +1287,6 @@ export default function App() {
             initialTab={activeTab === 'apps' ? 'apps' : (activeTab === 'templates' || activeTab === 'template') ? 'templates' : (settingsSubTab || 'business_profile')}
             initialTabKey={settingsSubTabKey}
             orders={orders}
-            onSignOut={handleLogout}
           />
         ) : (
           <div className="welcome-screen-wrap">
