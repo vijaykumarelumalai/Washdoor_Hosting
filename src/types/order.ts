@@ -1,4 +1,4 @@
-import { Customer } from './customer';
+import { Customer } from './customer.ts';
 
 export type CanonicalOrderStatus =
   | 'order recived'

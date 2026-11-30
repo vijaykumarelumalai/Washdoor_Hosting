@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 
-export const useOrdersPagination = (orders: any[], pageSize: number = 10) => {
+export const useOrdersPagination = <T,>(orders: T[], pageSize: number = 10) => {
   const [page, setPage] = useState(1);
 
   const totalPages = Math.max(1, Math.ceil(orders.length / pageSize));

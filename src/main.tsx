@@ -1,6 +1,7 @@
-import React from 'react';
+﻿import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { AuthProvider } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import './styles/theme.css';
 import './styles/washdoor.css';
@@ -65,7 +66,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
               boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
             }}
           >
-            <div style={{ fontSize: '38px', marginBottom: '12px' }}>⚠️</div>
+            <div style={{ fontSize: '38px', marginBottom: '12px' }}>&#9888;&#65039;</div>
             <h2 style={{ color: '#fff', fontSize: '18px', margin: '0 0 8px 0' }}>
               Application Recovered From An Error
             </h2>
@@ -104,7 +105,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
                   cursor: 'pointer',
                 }}
               >
-                ↻ Reload Page
+                Reload Page
               </button>
               <button
                 type="button"
@@ -136,9 +137,11 @@ if (rootElement) {
   ReactDOM.createRoot(rootElement).render(
     <React.StrictMode>
       <ErrorBoundary>
-        <LanguageProvider>
-          <App />
-        </LanguageProvider>
+        <AuthProvider>
+          <LanguageProvider>
+            <App />
+          </LanguageProvider>
+        </AuthProvider>
       </ErrorBoundary>
     </React.StrictMode>
   );

@@ -38,7 +38,7 @@ export interface OrderItem {
   serviceType?: string;
   service?: string;
   icon?: string;
-  inspections?: Record<string, any>;
+  inspections?: Record<string, unknown>;
 }
 
 export interface Order {

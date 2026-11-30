@@ -1,4 +1,4 @@
-import { OrderStatus } from '../types/order.types';
+import { OrderStatus } from '../types/order.types.ts';
 
 export const normalizeOrderStatus = (raw: string): OrderStatus => {
   const s = String(raw || '').trim().toLowerCase();

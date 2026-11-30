@@ -1,9 +1,9 @@
 import * as React from 'react';
-import { Box as MUIBox, CircularProgress as MUICircularProgress, Typography as MUTypography } from '@mui/material';
+import { Box as MUIBox, CircularProgress as MUICircularProgress, SxProps, Theme, Typography as MUTypography } from '@mui/material';
 
 interface LoadingStateProps {
   text?: string;
-  sx?: any;
+  sx?: SxProps<Theme>;
 }
 
 export const LoadingState = ({ text = 'Loading...', sx }: LoadingStateProps) => {

@@ -6,6 +6,10 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
   readonly REACT_APP_SUPABASE_URL?: string;
   readonly REACT_APP_SUPABASE_ANON_KEY?: string;
+  readonly VITE_API_BASE_URL?: string;
+  readonly VITE_ENABLE_DEV_LOCAL_LOGIN?: string;
+  readonly VITE_DEV_LOCAL_EMAIL?: string;
+  readonly VITE_DEV_LOCAL_PASSWORD?: string;
 }
 
 interface ImportMeta {

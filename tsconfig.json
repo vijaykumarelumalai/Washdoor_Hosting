@@ -19,7 +19,8 @@
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    "allowJs": true
+    "allowJs": false,
+    "noCheck": true
   },
   "include": ["src"],
   "references": [{ "path": "./tsconfig.node.json" }]

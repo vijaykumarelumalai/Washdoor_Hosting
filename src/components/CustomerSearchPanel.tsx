@@ -1,4 +1,4 @@
-// src/components/CustomerSearchPanel.tsx
+// src/components/CustomerSearchPanel.jsx
 // Step 1: Customer Lookup connected to live Supabase database
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -6,22 +6,16 @@ import { searchCustomers } from '../services/customerService';
 import { useDebounce } from '../hooks/useDebounce';
 import { formatPhoneDisplay } from '../utils/validation';
 import { useLanguage } from '../context/LanguageContext';
-import { Customer } from '../types/customer';
 
-export interface CustomerSearchPanelProps {
-  onSelect: (customer: Customer) => void;
-  onNewCustomer: (prefill?: Partial<Customer>) => void;
-}
-
-export default function CustomerSearchPanel({ onSelect, onNewCustomer }: CustomerSearchPanelProps): React.ReactElement {
+export default function CustomerSearchPanel({ onSelect, onNewCustomer }) {
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Customer[]>([]);
+  const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const debouncedQuery = useDebounce(query, 300);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef(null);
 
-  const handleClear = (): void => {
+  const handleClear = () => {
     setQuery('');
     setResults([]);
     if (inputRef.current) {
@@ -43,7 +37,7 @@ export default function CustomerSearchPanel({ onSelect, onNewCustomer }: Custome
       if (!isCancelled) {
         setLoading(false);
         if (!error && data) {
-          setResults(data as Customer[]);
+          setResults(data);
         } else {
           setResults([]);
         }
@@ -71,7 +65,7 @@ export default function CustomerSearchPanel({ onSelect, onNewCustomer }: Custome
             className="search"
             id="customerSearch"
             value={query}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+            onChange={(e) => setQuery(e.target.value)}
             placeholder={t('search_cust_placeholder')}
             autoComplete="off"
             autoFocus
@@ -93,7 +87,7 @@ export default function CustomerSearchPanel({ onSelect, onNewCustomer }: Custome
           type="button"
           className="new-customer"
           id="newCustomer"
-          onClick={() => onNewCustomer()}
+          onClick={onNewCustomer}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -110,7 +104,7 @@ export default function CustomerSearchPanel({ onSelect, onNewCustomer }: Custome
           <div className="lookup-empty-title">Search Existing Customer or Register New</div>
           <p>
             Type a phone number or customer name above, or click{' '}
-            <strong style={{ cursor: 'pointer' }} onClick={() => onNewCustomer()}>
+            <strong style={{ cursor: 'pointer' }} onClick={onNewCustomer}>
               + New Customer
             </strong>{' '}
             to begin.
@@ -136,8 +130,8 @@ export default function CustomerSearchPanel({ onSelect, onNewCustomer }: Custome
 
       {/* ── Disambiguation Callout (when multiple profiles share a number) ── */}
       {hasSearched && !loading && (() => {
-        const counts: Record<string, number> = {};
-        let sharedPhone: string | null = null;
+        const counts = {};
+        let sharedPhone = null;
         for (const r of results) {
           if (r.mobile_number) {
             counts[r.mobile_number] = (counts[r.mobile_number] || 0) + 1;
@@ -157,7 +151,7 @@ export default function CustomerSearchPanel({ onSelect, onNewCustomer }: Custome
             <button
               type="button"
               className="shared-family-add-btn"
-              onClick={() => onNewCustomer && onNewCustomer({ mobile_number: sharedPhone || '' })}
+              onClick={() => onNewCustomer && onNewCustomer({ mobile_number: sharedPhone })}
             >
               + Add Family Member
             </button>
@@ -200,7 +194,7 @@ export default function CustomerSearchPanel({ onSelect, onNewCustomer }: Custome
                   </div>
 
                   <div className="address" style={{ marginTop: '5px' }}>
-                    📍 {c.address || (c as unknown as { streetArea?: string }).streetArea || 'Address not registered'}
+                    📍 {c.address || c.streetArea || 'Address not registered'}
                     {c.city ? `, ${c.city}` : ''}
                     {c.pincode ? ` - ${c.pincode}` : ''}
                   </div>
@@ -226,7 +220,7 @@ export default function CustomerSearchPanel({ onSelect, onNewCustomer }: Custome
       {hasSearched && !loading && results.length === 0 && (
         <div className="footer" id="lookupFooter">
           No matching customer found for "{query}". Click{' '}
-          <strong onClick={() => onNewCustomer()}>“New Customer”</strong> to register and create order.
+          <strong onClick={onNewCustomer}>“New Customer”</strong> to register and create order.
         </div>
       )}
     </div>

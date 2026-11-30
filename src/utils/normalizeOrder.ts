@@ -2,6 +2,8 @@
 // Single source of truth for normalizing Supabase order rows into a consistent Order shape.
 // Never throws on null/undefined input. Numbers default to 0, strings to ''.
 
+type NormalizedRecord = Record<string, unknown>;
+
 export interface OrderItem {
   name: string;
   qty: number;
@@ -36,12 +38,12 @@ export interface NormalizedOrder {
   assigned_pickup_delivery_person: string;
   comments: string;
   special_instructions: string;
-  activity_history?: any[];
-  audit_logs?: any[];
-  logs?: any[];
-  payment_history?: any[];
-  paymentHistory?: any[];
-  payments?: any[];
+  activity_history?: NormalizedRecord[];
+  audit_logs?: NormalizedRecord[];
+  logs?: NormalizedRecord[];
+  payment_history?: NormalizedRecord[];
+  paymentHistory?: NormalizedRecord[];
+  payments?: NormalizedRecord[];
 }
 
 export const stripAddressTag = (rawAddress: unknown): string => {
@@ -151,16 +153,16 @@ export const normalizeOrder = (order: unknown): NormalizedOrder => {
     comments: str(o.comments || ''),
     special_instructions: str(o.special_instructions || ''),
     activity_history: Array.isArray(o.activity_history) && o.activity_history.length > 0
-      ? (o.activity_history as any[])
+      ? (o.activity_history as NormalizedRecord[])
       : (Array.isArray(o.audit_logs) && o.audit_logs.length > 0
-        ? (o.audit_logs as any[])
-        : (Array.isArray(o.logs) ? (o.logs as any[]) : [])),
+        ? (o.audit_logs as NormalizedRecord[])
+        : (Array.isArray(o.logs) ? (o.logs as NormalizedRecord[]) : [])),
     audit_logs: Array.isArray(o.audit_logs) && o.audit_logs.length > 0
-      ? (o.audit_logs as any[])
-      : (Array.isArray(o.activity_history) ? (o.activity_history as any[]) : []),
+      ? (o.audit_logs as NormalizedRecord[])
+      : (Array.isArray(o.activity_history) ? (o.activity_history as NormalizedRecord[]) : []),
     payment_history: Array.isArray(o.payment_history)
-      ? (o.payment_history as any[])
-      : (Array.isArray(o.paymentHistory) ? (o.paymentHistory as any[]) : []),
+      ? (o.payment_history as NormalizedRecord[])
+      : (Array.isArray(o.paymentHistory) ? (o.paymentHistory as NormalizedRecord[]) : []),
   };
 };
 

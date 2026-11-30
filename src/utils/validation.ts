@@ -1,8 +1,8 @@
 // src/utils/validation.ts
 // Validation logic for Customer & Order data
 
-import { Customer } from '../types/customer';
-import { StoreSettings } from '../types/settings';
+import type { Customer } from '../types/customer.ts';
+import type { StoreSettings } from '../types/settings.ts';
 
 export interface CustomerValidationErrors {
   customer_name?: string;
@@ -138,7 +138,7 @@ export function friendlySupabaseError(error: SupabaseLikeError | Error | string 
   const message = errObj.message || String(error);
   const code = (errObj as SupabaseLikeError).code;
 
-  if (message.includes('row-level security') || code === '42501' || code === 42501) {
+  if (message.includes('row-level security') || code === '42501') {
     return 'Supabase Row Level Security (RLS) is blocking inserts. Run the RLS policy in Supabase SQL Editor.';
   }
 
