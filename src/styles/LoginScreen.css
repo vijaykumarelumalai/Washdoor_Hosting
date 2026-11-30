@@ -365,3 +365,16 @@
 @media (prefers-reduced-motion: reduce) {
   .wd-login-page *, .wd-login-page *::before, .wd-login-page *::after { animation: none !important; transition: none !important; }
 }
+
+/* Password field only: remove the 44px left gap when autofilled */
+.wd-login-page .wd-input-wrap input[type="password"],
+.wd-login-page .wd-input-wrap input[type="password"]:-webkit-autofill,
+.wd-login-page .wd-input-wrap input[type="password"]:-webkit-autofill:hover,
+.wd-login-page .wd-input-wrap input[type="password"]:-webkit-autofill:focus,
+.wd-login-page .wd-input-wrap input[type="password"]:-webkit-autofill:active,
+.wd-login-page .wd-input-wrap input[type="password"]:autofill {
+  padding-left: 14px !important;
+  padding-inline-start: 14px !important;
+  padding-right: 46px !important;      /* keeps room for the eye icon */
+  padding-inline-end: 46px !important;
+}
