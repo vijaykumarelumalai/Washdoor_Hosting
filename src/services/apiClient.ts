@@ -1,3 +1,5 @@
+import { getEffectiveApiBaseUrl, isApiBaseUrlUsable } from '../config/apiConfig.ts';
+
 interface ApiRequestOptions extends Omit<RequestInit, 'headers' | 'body'> {
   auth?: boolean;
   _retry?: boolean;
@@ -22,16 +24,13 @@ interface ApiError extends Error {
 type RefreshHandler = () => Promise<boolean>;
 type UnauthorizedHandler = (error?: ApiError) => void;
 
-const RAW_API_BASE_URL = String((import.meta as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL || '/api/v1').trim();
-const API_BASE_URL = RAW_API_BASE_URL.replace(/\/$/, '');
-
 let accessToken: string | null = null;
 let refreshHandler: RefreshHandler | null = null;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 let refreshPromise: Promise<boolean> | null = null;
 
 export function getApiBaseUrl(): string {
-  return API_BASE_URL;
+  return getEffectiveApiBaseUrl();
 }
 
 export function setApiAccessToken(token: string | null): void {
@@ -51,9 +50,10 @@ export function setApiUnauthorizedHandler(handler: UnauthorizedHandler | null): 
 }
 
 function buildUrl(path: string): string {
-  if (!path) return API_BASE_URL;
+  const baseUrl = getEffectiveApiBaseUrl();
+  if (!path) return baseUrl;
   if (/^https?:\/\//i.test(path)) return path;
-  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -146,6 +146,12 @@ async function doFetch(path: string, options: ApiRequestOptions = {}): Promise<u
 
 export async function apiRequest(path: string, options: ApiRequestOptions = {}): Promise<unknown> {
   const { auth = true, _retry = false } = options;
+  if (!isApiBaseUrlUsable()) {
+    const message = 'Washdoor API is not configured for production. Set VITE_API_BASE_URL to the deployed backend URL, including /api/v1.';
+    const configError = createApiError(message, 0, null);
+    configError.userMessage = message;
+    throw configError;
+  }
   try {
     return await doFetch(path, options);
   } catch (caught) {

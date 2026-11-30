@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { isDevLocalLoginEnabled } from '../config/devAuth.ts';
 import { bootstrapAuthToken, clearAuthSession, fetchCurrentUser, getStoredAuthUser, login as loginApi, logout as logoutApi, refreshSession } from '../services/authService';
 import { clearDevLocalSession, isDevLocalUser, isStoredDevLocalSession, loginDevLocal, restoreDevLocalSession } from '../services/devLocalAuthService';
 import { setApiRefreshHandler, setApiUnauthorizedHandler } from '../services/apiClient';
@@ -21,7 +22,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [user, setUser] = useState<AuthUser | null>(() => getStoredAuthUser() ?? restoreDevLocalSession());
+  const [user, setUser] = useState<AuthUser | null>(() => getStoredAuthUser() ?? (isDevLocalLoginEnabled() ? restoreDevLocalSession() : null));
   const [loading, setLoading] = useState(true);
   const userRef = useRef<AuthUser | null>(user);
 
@@ -48,7 +49,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     let mounted = true;
     (async () => {
       try {
-        const devUser = restoreDevLocalSession();
+        const devUser = isDevLocalLoginEnabled() ? restoreDevLocalSession() : null;
         if (devUser) {
           if (mounted) applyUser(devUser);
           return;
@@ -80,7 +81,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     loading,
     isAuthenticated: Boolean(user),
     login: async (credentials) => {
-      const devUser = loginDevLocal(credentials);
+      const devUser = isDevLocalLoginEnabled() ? loginDevLocal(credentials) : null;
       if (devUser) {
         applyUser(devUser);
         return devUser;
@@ -92,7 +93,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return loggedIn as AuthUser;
     },
     logout: async () => {
-      if (isDevLocalUser(userRef.current) || isStoredDevLocalSession()) {
+      if (isDevLocalLoginEnabled() && (isDevLocalUser(userRef.current) || isStoredDevLocalSession())) {
         clearDevLocalSession();
         applyUser(null);
         return;

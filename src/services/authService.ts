@@ -1,3 +1,4 @@
+import { getApiConfigDiagnostics } from '../config/apiConfig.ts';
 import type { AuthCredentials, AuthResponse, AuthUser } from '../types/auth.ts';
 import { apiClient, setApiAccessToken } from './apiClient.ts';
 
@@ -81,7 +82,7 @@ export async function fetchCurrentUser(): Promise<{ response: AuthResponse; user
 
 export function getAuthDiagnostics() {
   return {
-    apiBaseUrl: import.meta.env.VITE_API_BASE_URL || '/api/v1',
+    ...getApiConfigDiagnostics(),
     hasAccessToken: !!getStoredAccessToken(),
   };
 }

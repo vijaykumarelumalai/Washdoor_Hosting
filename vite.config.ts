@@ -11,6 +11,13 @@ export default defineConfig(({ mode }) => {
       { find: /\/src\/services\/devLocalAuthService(?:\.ts)?$/, replacement: prodAuthStub },
     ]
     : [];
+  const apiProxy = {
+    '/api': {
+      target: 'http://localhost:8080',
+      changeOrigin: true,
+      secure: false,
+    },
+  };
   return {
     plugins: [react()],
     resolve: {
@@ -23,16 +30,13 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 3000,
       open: false,
-      proxy: {
-        '/api': {
-          target: 'http://localhost:8080',
-          changeOrigin: true,
-          secure: false,
-        },
-      },
+      proxy: apiProxy,
       watch: {
         ignored: ['**/dist/**', '**/build/**'],
       },
+    },
+    preview: {
+      proxy: apiProxy,
     },
     build: {
       chunkSizeWarningLimit: 1000,
