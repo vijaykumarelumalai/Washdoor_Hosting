@@ -15,6 +15,25 @@ const srcDir = path.resolve(__dirname, '..');
 const componentsDir = path.resolve(srcDir, 'components');
 const stylesDir = path.resolve(srcDir, 'styles');
 
+function findModuleFile(fileName: string): string | null {
+  const direct = path.resolve(componentsDir, fileName);
+  if (fs.existsSync(direct)) return direct;
+  let found: string | null = null;
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.name === fileName && !found) {
+        found = full;
+      }
+    }
+  };
+  const featuresDir = path.resolve(srcDir, 'features');
+  if (fs.existsSync(featuresDir)) walk(featuresDir);
+  return found;
+}
+
 test('1. All 12 core modules exist and export valid React components', () => {
   const modules = [
     'DashboardModule.tsx',
@@ -32,8 +51,8 @@ test('1. All 12 core modules exist and export valid React components', () => {
   ];
 
   modules.forEach((mod) => {
-    const filePath = path.resolve(componentsDir, mod);
-    assert.ok(fs.existsSync(filePath), `Module ${mod} must exist on disk`);
+    const filePath = findModuleFile(mod);
+    assert.ok(filePath && fs.existsSync(filePath), `Module ${mod} must exist on disk`);
     const code = fs.readFileSync(filePath, 'utf8');
     assert.match(code, /export\s+default\s+function|export\s+default\s+const/, `${mod} must default export a component`);
   });
@@ -99,7 +118,8 @@ test('4. Light and Dark Theme consistency across all stylesheets', () => {
 });
 
 test('5. Audit Log matches exact executive alignment and multi-format exports', () => {
-  const auditPath = path.resolve(componentsDir, 'AuditLogModule.tsx');
+  const auditPath = findModuleFile('AuditLogModule.tsx');
+  assert.ok(auditPath, 'AuditLogModule.tsx must exist on disk');
   const content = fs.readFileSync(auditPath, 'utf8');
 
   assert.match(content, /Export Excel/);
@@ -114,7 +134,8 @@ test('5. Audit Log matches exact executive alignment and multi-format exports', 
 });
 
 test('6. Reports Center provides multi-format export and immutable audit integration', () => {
-  const reportsPath = path.resolve(componentsDir, 'ReportsModule.tsx');
+  const reportsPath = findModuleFile('ReportsModule.tsx');
+  assert.ok(reportsPath, 'ReportsModule.tsx must exist on disk');
   const content = fs.readFileSync(reportsPath, 'utf8');
 
   assert.match(content, /Financial &amp; Daily Collections|Financial & Daily Collections/);
@@ -127,7 +148,8 @@ test('6. Reports Center provides multi-format export and immutable audit integra
 });
 
 test('7. Settings Module provides Business Profile, Receipt Studio, and WhatsApp Templates', () => {
-  const settingsPath = path.resolve(componentsDir, 'SettingsModule.tsx');
+  const settingsPath = findModuleFile('SettingsModule.tsx');
+  assert.ok(settingsPath, 'SettingsModule.tsx must exist on disk');
   const content = fs.readFileSync(settingsPath, 'utf8');
 
   assert.match(content, /business_profile/);

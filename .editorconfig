@@ -1,0 +1,26 @@
+# EditorConfig is awesome: https://EditorConfig.org
+# Washdoor Live Project - Enterprise Engineering Standards
+
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 2
+end_of_line = lf
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# TypeScript & React Component Standards
+[*.{js,jsx,ts,tsx}]
+indent_style = space
+indent_size = 2
+max_line_length = 100
+
+# JSON & Config Files
+[*.{json,json5,yml,yaml}]
+indent_size = 2
+
+# Markdown Documentation
+[*.md]
+trim_trailing_whitespace = false

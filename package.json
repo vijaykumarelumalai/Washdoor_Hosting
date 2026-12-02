@@ -7,8 +7,11 @@
     "start": "vite",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "typecheck:strict": "tsc --noEmit -p tsconfig.strict.json",
     "build": "tsc --noEmit && vite build",
     "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "start:cra": "react-scripts start",
     "build:cra": "react-scripts build",
     "test": "node --test src/__tests__/*.node.test.ts"

@@ -43,24 +43,24 @@ test('normalizeOrder preserves activity_history, audit_logs, and payment_history
 });
 
 test('OrdersV2List and OrdersV2EditDrawer track activity history and sanitize address on save', () => {
-  const listCode = fs.readFileSync('src/components/OrdersV2List.tsx', 'utf8');
+  const listCode = fs.readFileSync('src/features/orders-v2/components/OrdersV2List.tsx', 'utf8');
   assert.match(listCode, /formatServiceBreakdown/);
   assert.match(listCode, /combinedHistory\s*=\s*\[\.\.\.addedEvents/);
   assert.match(listCode, /sanitizeAddress\(inlineDraft\.address\)/);
   assert.match(listCode, /activity_history:\s*combinedHistory/);
 
-  const drawerCode = fs.readFileSync('src/components/OrdersV2EditDrawer.tsx', 'utf8');
+  const drawerCode = fs.readFileSync('src/features/orders-v2/components/OrdersV2EditDrawer.tsx', 'utf8');
   assert.match(drawerCode, /combinedHistory\s*=\s*\[\.\.\.addedEvents/);
   assert.match(drawerCode, /sanitizeAddress\(localDraft\.address\)/);
   assert.match(drawerCode, /activity_history:\s*combinedHistory/);
 
-  const createCode = fs.readFileSync('src/components/OrdersV2CreateOrder.tsx', 'utf8');
+  const createCode = fs.readFileSync('src/features/orders-v2/components/OrdersV2CreateOrder.tsx', 'utf8');
   assert.match(createCode, /stripAddressTag/);
   assert.match(createCode, /Service Allocated/);
 });
 
 test('Create Order address rules depend on order type', () => {
-  const createCode = fs.readFileSync('src/components/OrdersV2CreateOrder.tsx', 'utf8');
+  const createCode = fs.readFileSync('src/features/orders-v2/components/OrdersV2CreateOrder.tsx', 'utf8');
   assert.ok(!createCode.includes('Address is required for new customers.'));
   assert.ok(createCode.includes("nextErrors.address = 'Address is required for On-Call orders.';"));
   assert.ok(createCode.includes("Address {isOnCall ? '* required' : '(optional for Walk-In orders)'}"));
@@ -68,17 +68,17 @@ test('Create Order address rules depend on order type', () => {
 });
 
 test('CustomerForm clears stale address error when switching to Walk-In', () => {
-  const formCode = fs.readFileSync('src/components/CustomerForm.tsx', 'utf8');
+  const formCode = fs.readFileSync('src/features/customers/components/CustomerForm.tsx', 'utf8');
   assert.ok(formCode.includes('delete next.address;'));
   assert.ok(formCode.includes("if (intakeMethod === 'on-call' && (!address || !address.trim()))"));
 });
 
 test('Edit Order paths require address only for On-Call orders', () => {
-  const drawerCode = fs.readFileSync('src/components/OrdersV2EditDrawer.tsx', 'utf8');
+  const drawerCode = fs.readFileSync('src/features/orders-v2/components/OrdersV2EditDrawer.tsx', 'utf8');
   assert.ok(drawerCode.includes('isOnCallOrderType(localDraft.order_type) && !sanitizeAddress(localDraft.address)'));
   assert.ok(drawerCode.includes("label={isOnCallOrderType(localDraft.order_type) ? 'Address *' : 'Address (optional)'}"));
 
-  const listCode = fs.readFileSync('src/components/OrdersV2List.tsx', 'utf8');
+  const listCode = fs.readFileSync('src/features/orders-v2/components/OrdersV2List.tsx', 'utf8');
   assert.ok(listCode.includes('isOnCallOrderType(inlineDraft.order_type) && !sanitizeAddress(inlineDraft.address)'));
   assert.ok(listCode.includes("Address {isOnCallOrderType(inlineDraft.order_type) ? '* required' : '(optional)'}"));
 });
@@ -125,10 +125,10 @@ test('Walk-In delivery date and time are optional, paired, and must be in the fu
 
 test('Walk-In delivery scheduling is wired across Create, Edit Drawer, Inline Edit and Side Edit', () => {
   const files = [
-    'src/components/OrdersV2CreateOrder.tsx',
-    'src/components/OrdersV2EditDrawer.tsx',
-    'src/components/OrdersV2List.tsx',
-    'src/components/SideEditPanel.tsx',
+    'src/features/orders-v2/components/OrdersV2CreateOrder.tsx',
+    'src/features/orders-v2/components/OrdersV2EditDrawer.tsx',
+    'src/features/orders-v2/components/OrdersV2List.tsx',
+    'src/features/orders/components/SideEditPanel.tsx',
   ];
   files.forEach((file) => {
     const code = fs.readFileSync(file, 'utf8');
@@ -138,7 +138,7 @@ test('Walk-In delivery scheduling is wired across Create, Edit Drawer, Inline Ed
 
   const serviceCode = fs.readFileSync('src/services/customerService.ts', 'utf8');
   assert.ok(serviceCode.includes('const scheduledDeliveryAtIso = parseIsoOrNull(cleanCust.scheduled_delivery_at || cleanCust.scheduledDeliveryAt);'));
-  const sideCode = fs.readFileSync('src/components/SideEditPanel.tsx', 'utf8');
+  const sideCode = fs.readFileSync('src/features/orders/components/SideEditPanel.tsx', 'utf8');
   assert.ok(sideCode.includes('scheduled_delivery_at: updatedOrder.scheduled_delivery_at'));
 });
 
@@ -159,8 +159,8 @@ test('Scheduled delivery display uses mapped data with legacy fallback and safe 
 
 test('Order Details drawers show Scheduled Delivery for Walk-In without moving Scheduled Pickup', () => {
   const files = [
-    'src/components/POSModule.tsx',
-    'src/components/pos/OrderStatusDrawer.tsx',
+    'src/features/orders/components/POSModule.tsx',
+    'src/features/orders/components/pos/OrderStatusDrawer.tsx',
   ];
   files.forEach((file) => {
     const code = fs.readFileSync(file, 'utf8');

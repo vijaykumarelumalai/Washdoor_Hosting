@@ -214,7 +214,7 @@ test('11. Audit Trail Integration: verifies audit events are recorded for templa
 });
 
 test('12. Navigation Integration: SettingsModule places Template under Language', () => {
-  const settingsModuleCode = fs.readFileSync(path.resolve('src/components/SettingsModule.tsx'), 'utf8');
+  const settingsModuleCode = fs.readFileSync(path.resolve('src/features/settings/components/SettingsModule.tsx'), 'utf8');
   assert.match(settingsModuleCode, /TemplateManagementSection/);
   assert.match(settingsModuleCode, /id:\s*'templates'/);
   assert.match(settingsModuleCode, /Notification Templates/);

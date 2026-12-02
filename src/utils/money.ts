@@ -1,5 +1,5 @@
 export const round2 = (n: number | string | null | undefined): number => {
-  if (n == null || n === undefined) return 0;
+  if (n === null || n === undefined) return 0;
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 };
 

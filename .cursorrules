@@ -1,0 +1,17 @@
+# Cursor IDE Rules - Washdoor Live Project
+
+This project enforces the standards in `AGENTS.md`.
+
+## Canonical Instructions
+
+Before making code changes, read `AGENTS.md`, `CODING_STANDARDS.md`, `FOLDER_STRUCTURE.md` and the relevant files in `docs/`.
+
+## Strict Guidelines
+
+1. Preserve existing UI, UX, layouts, behavior, routes, API and database contracts.
+2. Zero `any` tolerance in TypeScript; explicit return types for exported functions and hooks.
+3. Reuse existing components, hooks and services in `src/` before creating new ones.
+4. Do not import Supabase directly in presentation components; route through services.
+5. Do not add new dependencies without explicit request.
+6. Verification: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
+7. Report exact verification results and documented exceptions honestly.

@@ -1,5 +1,5 @@
 // src/supabaseClient.js
-// Root alias for src/lib/supabaseClient.js
+// Root alias for the shared Supabase client.
 
-export * from './lib/supabaseClient.ts';
-export { default } from './lib/supabaseClient.ts';
+export * from './services/supabase/supabaseClient.ts';
+export { default } from './services/supabase/supabaseClient.ts';

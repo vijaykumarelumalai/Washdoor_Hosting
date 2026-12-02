@@ -4,7 +4,7 @@
 // - 'washdoor_products' (Clothes products catalog)
 // - 'washdoor_order_items' (Line items per order)
 
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.ts';
+import { supabase, isSupabaseConfigured } from './supabase/supabaseClient.ts';
 import { triggerNotification } from './notificationTemplateService.ts';
 import { logAuditEvent, logWorkflowStep, getActiveStaffProfile } from './auditService.ts';
 import { normalizeOrderStatus } from '../config/businessRules.ts';
@@ -13,9 +13,130 @@ import {
   buildGarmentTagNumber,
   buildGarmentUnitSuffix,
 } from '../utils/garmentBarcodes.ts';
+import type {
+  CustomerAddressRow,
+  CustomerWorkRow,
+  GarmentCardRow,
+  GarmentPhotoRow,
+  MutationResult,
+  OrderItemRow,
+  PickupDeliveryMasterRow,
+  ProductRow,
+  ServiceResult,
+  StaffMasterRow,
+  SupabaseErrorLike,
+} from '@/types/supabase';
+
+type UnknownRecord = Record<string, unknown>;
+
+export interface CatalogProduct {
+  id: string;
+  product_id?: string | null;
+  item_code?: string | null;
+  name: string;
+  category: string;
+  secondaryCategory?: string;
+  price: number;
+  base_price: number;
+  iron_price: number;
+  wash_price: number;
+  dry_clean_price: number;
+  unit: string;
+  isActive?: boolean | null;
+  displayOrder?: number | null;
+}
+
+export interface StaffMasterRecord {
+  id: string | number | null;
+  uniqueId: string;
+  name: string;
+  zone: string;
+  city: string;
+  phone?: string;
+  role: string;
+  status: string;
+  created_at?: string | null;
+}
+
+export interface PickupDeliveryMasterRecord {
+  id: string | number | null;
+  uniqueId: string;
+  name: string;
+  zone: string;
+  city: string;
+  phone: string;
+  vehicleInfo: string;
+  status: string;
+  created_at?: string | null;
+}
+
+export interface MasterRecordInput {
+  id?: string | number | null;
+  uniqueId?: string | null;
+  staff_id?: string | null;
+  employee_id?: string | null;
+  name?: string | null;
+  staff_name?: string | null;
+  employee_name?: string | null;
+  zone?: string | null;
+  city?: string | null;
+  phone?: string | null;
+  role?: string | null;
+  vehicleInfo?: string | null;
+  vehicle_info?: string | null;
+  status?: string | null;
+}
+
+export interface GarmentPhotoInput {
+  url?: string;
+  photo_url?: string;
+  name?: string;
+  file_name?: string;
+  size?: number | string;
+  mime_type?: string;
+  file_size_kb?: number | null;
+  photo_type?: string;
+  caption?: string | null;
+  storage_path?: string;
+  captured_by?: string;
+  is_customer_visible?: boolean;
+  [key: string]: unknown;
+}
+
+const toErrorMessage = (error: unknown, fallback: string): string => {
+  if (typeof error === 'string' && error.trim()) return error;
+  if (error && typeof error === 'object') {
+    const err = error as SupabaseErrorLike & { message?: unknown };
+    if (typeof err.message === 'string' && err.message.trim()) return err.message;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+};
+
+const asRecord = (value: unknown): UnknownRecord =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as UnknownRecord) : {};
+
+const asRecordArray = (value: unknown): UnknownRecord[] =>
+  Array.isArray(value) ? value.map((item) => asRecord(item)) : [];
+
+const toNullableString = (value: unknown): string | null => {
+  if (value === null || value === undefined) return null;
+  const str = String(value).trim();
+  return str ? str : null;
+};
+
+const toStringValue = (value: unknown, fallback = ''): string => {
+  const str = toNullableString(value);
+  return str ?? fallback;
+};
+
+const toNumber = (value: unknown, fallback = 0): number => {
+  const num = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(num) ? num : fallback;
+};
 
 // Default fallback products matching the database seed
-export const DEFAULT_PRODUCTS = [
+export const DEFAULT_PRODUCTS: CatalogProduct[] = [
   { id: 'shirt', item_code: 'CLOTH-01', name: 'Shirt', category: 'Men', price: 15, base_price: 15, iron_price: 15, wash_price: 25, dry_clean_price: 50, unit: 'piece' },
   { id: 'tshirt', item_code: 'CLOTH-02', name: 'T-Shirt', category: 'Men', price: 12, base_price: 12, iron_price: 12, wash_price: 20, dry_clean_price: 40, unit: 'piece' },
   { id: 'formal_pant', item_code: 'CLOTH-03', name: 'Formal Pant', category: 'Men', price: 20, base_price: 20, iron_price: 20, wash_price: 30, dry_clean_price: 60, unit: 'piece' },
@@ -38,26 +159,26 @@ export const DEFAULT_PRODUCTS = [
 /**
  * Resolves the appropriate unit rate for a catalog product given a service type.
  */
-export function resolveServicePrice(product, serviceType = '') {
+export function resolveServicePrice(product: Partial<CatalogProduct> | null | undefined, serviceType = ''): number {
   if (!product) return 0;
   const s = String(serviceType || '').toLowerCase();
   if (s.includes('dry')) {
-    return Number(product.dry_clean_price || product.base_price || product.price || 0);
+    return toNumber(product.dry_clean_price ?? product.base_price ?? product.price, 0);
   }
   if (s.includes('iron')) {
-    return Number(product.iron_price || product.base_price || product.price || 0);
+    return toNumber(product.iron_price ?? product.base_price ?? product.price, 0);
   }
   if (s.includes('wash') || s.includes('laundry') || s.includes('shoe')) {
-    return Number(product.wash_price || product.base_price || product.price || 0);
+    return toNumber(product.wash_price ?? product.base_price ?? product.price, 0);
   }
-  return Number(product.base_price || product.price || 0);
+  return toNumber(product.base_price ?? product.price, 0);
 }
 
 /**
  * Fetches active staff records from Supabase 'washdoor_staff_master'.
  * Returns normalized records: { id, uniqueId, name, zone, city, role, status }.
  */
-export async function fetchActiveStaffMaster() {
+export async function fetchActiveStaffMaster(): Promise<ServiceResult<StaffMasterRecord[]>> {
   if (!isSupabaseConfigured()) {
     return { data: [], error: 'Supabase not configured' };
   }
@@ -70,22 +191,23 @@ export async function fetchActiveStaffMaster() {
       .order('staff_id', { ascending: true });
 
     if (error) {
-      return { data: [], error: error.message || 'Failed to load active staff records' };
+      return { data: [], error: toErrorMessage(error, 'Failed to load active staff records') };
     }
 
-    const normalized = (data || []).map((row) => ({
-      id: row.id || row.staff_id,
-      uniqueId: row.staff_id,
-      name: row.staff_name,
-      zone: row.zone || '',
-      city: row.city || '',
-      role: row.role || 'Counter Staff',
-      status: row.status || 'Active',
+    const rows = (data ?? []) as StaffMasterRow[];
+    const normalized: StaffMasterRecord[] = rows.map((row) => ({
+      id: row.id ?? row.staff_id ?? null,
+      uniqueId: toStringValue(row.staff_id),
+      name: toStringValue(row.staff_name),
+      zone: toStringValue(row.zone),
+      city: toStringValue(row.city),
+      role: toStringValue(row.role, 'Counter Staff'),
+      status: toStringValue(row.status, 'Active'),
     }));
 
     return { data: normalized, error: null };
   } catch (err) {
-    return { data: [], error: err?.message || 'Failed to load active staff records' };
+    return { data: [], error: toErrorMessage(err, 'Failed to load active staff records') };
   }
 }
 
@@ -93,7 +215,7 @@ export async function fetchActiveStaffMaster() {
  * Fetches active pickup & delivery personnel from Supabase 'washdoor_pickup_delivery_master'.
  * Returns normalized records: { id, uniqueId, name, zone, city, phone, vehicleInfo, status }.
  */
-export async function fetchActivePickupDeliveryMaster() {
+export async function fetchActivePickupDeliveryMaster(): Promise<ServiceResult<PickupDeliveryMasterRecord[]>> {
   if (!isSupabaseConfigured()) {
     return { data: [], error: 'Supabase not configured' };
   }
@@ -106,30 +228,31 @@ export async function fetchActivePickupDeliveryMaster() {
       .order('employee_id', { ascending: true });
 
     if (error) {
-      return { data: [], error: error.message || 'Failed to load active pickup & delivery records' };
+      return { data: [], error: toErrorMessage(error, 'Failed to load active pickup & delivery records') };
     }
 
-    const normalized = (data || []).map((row) => ({
-      id: row.id || row.employee_id,
-      uniqueId: row.employee_id,
-      name: row.employee_name,
-      zone: row.zone || '',
-      city: row.city || '',
-      phone: row.phone || '',
-      vehicleInfo: row.vehicle_info || '',
-      status: row.status || 'Active',
+    const rows = (data ?? []) as PickupDeliveryMasterRow[];
+    const normalized: PickupDeliveryMasterRecord[] = rows.map((row) => ({
+      id: row.id ?? row.employee_id ?? null,
+      uniqueId: toStringValue(row.employee_id),
+      name: toStringValue(row.employee_name),
+      zone: toStringValue(row.zone),
+      city: toStringValue(row.city),
+      phone: toStringValue(row.phone),
+      vehicleInfo: toStringValue(row.vehicle_info),
+      status: toStringValue(row.status, 'Active'),
     }));
 
     return { data: normalized, error: null };
   } catch (err) {
-    return { data: [], error: err?.message || 'Failed to load active pickup & delivery records' };
+    return { data: [], error: toErrorMessage(err, 'Failed to load active pickup & delivery records') };
   }
 }
 
 /**
  * Fetches all Staff Master records (Active & Inactive) for UI management.
  */
-export async function fetchAllStaffMaster() {
+export async function fetchAllStaffMaster(): Promise<ServiceResult<StaffMasterRecord[]>> {
   if (!isSupabaseConfigured()) {
     return { data: [], error: 'Supabase not configured' };
   }
@@ -138,30 +261,31 @@ export async function fetchAllStaffMaster() {
       .from('washdoor_staff_master')
       .select('id, staff_id, staff_name, zone, city, phone, role, status, created_at')
       .order('staff_id', { ascending: true });
-    if (error) return { data: [], error: error.message || 'Failed to load Staff Master' };
+    if (error) return { data: [], error: toErrorMessage(error, 'Failed to load Staff Master') };
+    const rows = (data ?? []) as StaffMasterRow[];
     return {
-      data: (data || []).map((row) => ({
-        id: row.id,
-        uniqueId: row.staff_id,
-        name: row.staff_name,
-        zone: row.zone || '',
-        city: row.city || '',
-        phone: row.phone || '',
-        role: row.role || 'Counter Staff',
-        status: row.status || 'Active',
-        created_at: row.created_at,
+      data: rows.map((row) => ({
+        id: row.id ?? null,
+        uniqueId: toStringValue(row.staff_id),
+        name: toStringValue(row.staff_name),
+        zone: toStringValue(row.zone),
+        city: toStringValue(row.city),
+        phone: toStringValue(row.phone),
+        role: toStringValue(row.role, 'Counter Staff'),
+        status: toStringValue(row.status, 'Active'),
+        created_at: toNullableString(row.created_at),
       })),
       error: null,
     };
   } catch (err) {
-    return { data: [], error: err?.message || 'Failed to load Staff Master' };
+    return { data: [], error: toErrorMessage(err, 'Failed to load Staff Master') };
   }
 }
 
 /**
  * Creates or updates a Staff Master record in Supabase 'washdoor_staff_master'.
  */
-export async function saveStaffMasterRecord(payload = {}) {
+export async function saveStaffMasterRecord(payload: MasterRecordInput = {}): Promise<MutationResult<StaffMasterRow>> {
   if (!isSupabaseConfigured()) {
     return { data: null, error: 'Supabase not configured' };
   }
@@ -194,17 +318,17 @@ export async function saveStaffMasterRecord(payload = {}) {
       ? supabase.from('washdoor_staff_master').update(row).eq('id', payload.id).select().single()
       : supabase.from('washdoor_staff_master').insert([row]).select().single();
     const { data, error } = await query;
-    if (error) return { data: null, error: error.message || 'Failed to save staff record' };
-    return { data, error: null };
+    if (error) return { data: null, error: toErrorMessage(error, 'Failed to save staff record') };
+    return { data: (data as StaffMasterRow | null) ?? null, error: null };
   } catch (err) {
-    return { data: null, error: err?.message || 'Failed to save staff record' };
+    return { data: null, error: toErrorMessage(err, 'Failed to save staff record') };
   }
 }
 
 /**
  * Fetches all Pickup & Delivery Person Master records (Active & Inactive) for UI management.
  */
-export async function fetchAllPickupDeliveryMaster() {
+export async function fetchAllPickupDeliveryMaster(): Promise<ServiceResult<PickupDeliveryMasterRecord[]>> {
   if (!isSupabaseConfigured()) {
     return { data: [], error: 'Supabase not configured' };
   }
@@ -213,30 +337,31 @@ export async function fetchAllPickupDeliveryMaster() {
       .from('washdoor_pickup_delivery_master')
       .select('id, employee_id, employee_name, zone, city, phone, vehicle_info, status, created_at')
       .order('employee_id', { ascending: true });
-    if (error) return { data: [], error: error.message || 'Failed to load Pickup & Delivery Master' };
+    if (error) return { data: [], error: toErrorMessage(error, 'Failed to load Pickup & Delivery Master') };
+    const rows = (data ?? []) as PickupDeliveryMasterRow[];
     return {
-      data: (data || []).map((row) => ({
-        id: row.id,
-        uniqueId: row.employee_id,
-        name: row.employee_name,
-        zone: row.zone || '',
-        city: row.city || '',
-        phone: row.phone || '',
-        vehicleInfo: row.vehicle_info || '',
-        status: row.status || 'Active',
-        created_at: row.created_at,
+      data: rows.map((row) => ({
+        id: row.id ?? null,
+        uniqueId: toStringValue(row.employee_id),
+        name: toStringValue(row.employee_name),
+        zone: toStringValue(row.zone),
+        city: toStringValue(row.city),
+        phone: toStringValue(row.phone),
+        vehicleInfo: toStringValue(row.vehicle_info),
+        status: toStringValue(row.status, 'Active'),
+        created_at: toNullableString(row.created_at),
       })),
       error: null,
     };
   } catch (err) {
-    return { data: [], error: err?.message || 'Failed to load Pickup & Delivery Master' };
+    return { data: [], error: toErrorMessage(err, 'Failed to load Pickup & Delivery Master') };
   }
 }
 
 /**
  * Creates or updates a Pickup & Delivery Person Master record in Supabase 'washdoor_pickup_delivery_master'.
  */
-export async function savePickupDeliveryMasterRecord(payload = {}) {
+export async function savePickupDeliveryMasterRecord(payload: MasterRecordInput = {}): Promise<MutationResult<PickupDeliveryMasterRow>> {
   if (!isSupabaseConfigured()) {
     return { data: null, error: 'Supabase not configured' };
   }
@@ -269,17 +394,21 @@ export async function savePickupDeliveryMasterRecord(payload = {}) {
       ? supabase.from('washdoor_pickup_delivery_master').update(row).eq('id', payload.id).select().single()
       : supabase.from('washdoor_pickup_delivery_master').insert([row]).select().single();
     const { data, error } = await query;
-    if (error) return { data: null, error: error.message || 'Failed to save pickup/delivery record' };
-    return { data, error: null };
+    if (error) return { data: null, error: toErrorMessage(error, 'Failed to save pickup/delivery record') };
+    return { data: (data as PickupDeliveryMasterRow | null) ?? null, error: null };
   } catch (err) {
-    return { data: null, error: err?.message || 'Failed to save pickup/delivery record' };
+    return { data: null, error: toErrorMessage(err, 'Failed to save pickup/delivery record') };
   }
 }
 
 /**
  * Toggles Active/Inactive status for either Staff Master or Pickup & Delivery Master.
  */
-export async function toggleMasterPersonStatus(tableType, id, currentStatus) {
+export async function toggleMasterPersonStatus(
+  tableType: 'pickup' | 'staff',
+  id: string | number,
+  currentStatus: string
+): Promise<MutationResult<StaffMasterRow | PickupDeliveryMasterRow>> {
   if (!isSupabaseConfigured() || !id) {
     return { data: null, error: 'Supabase not configured or invalid record ID' };
   }
@@ -292,10 +421,10 @@ export async function toggleMasterPersonStatus(tableType, id, currentStatus) {
       .eq('id', id)
       .select()
       .single();
-    if (error) return { data: null, error: error.message || 'Failed to update status' };
-    return { data, error: null };
+    if (error) return { data: null, error: toErrorMessage(error, 'Failed to update status') };
+    return { data: (data as StaffMasterRow | PickupDeliveryMasterRow | null) ?? null, error: null };
   } catch (err) {
-    return { data: null, error: err?.message || 'Failed to update status' };
+    return { data: null, error: toErrorMessage(err, 'Failed to update status') };
   }
 }
 
@@ -303,7 +432,7 @@ export async function toggleMasterPersonStatus(tableType, id, currentStatus) {
  * Fetches all products from Supabase 'washdoor_products'.
  * Falls back to DEFAULT_PRODUCTS if offline or empty.
  */
-export async function getProducts() {
+export async function getProducts(): Promise<ServiceResult<CatalogProduct[]>> {
   if (!isSupabaseConfigured()) {
     return { data: DEFAULT_PRODUCTS, error: null };
   }
@@ -315,31 +444,32 @@ export async function getProducts() {
       .order('display_order', { ascending: true });
 
     if (error || !data || data.length === 0) {
-      if (error) console.warn('getProducts query warning:', error.message);
+      if (error) console.warn('getProducts query warning:', toErrorMessage(error, 'Unknown product query error'));
       return { data: DEFAULT_PRODUCTS, error: null };
     }
 
-    const products = data.map((row) => {
+    const rows = (data ?? []) as ProductRow[];
+    const products: CatalogProduct[] = rows.map((row) => {
       const fallbackMatch = DEFAULT_PRODUCTS.find(
         (d) => (row.item_code && d.item_code === row.item_code) || d.name.toLowerCase() === String(row.name || '').toLowerCase()
       );
       const slugId = fallbackMatch?.id || String(row.name || row.item_code || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-      const basePrice = Number(row.base_price ?? fallbackMatch?.base_price ?? 0);
+      const basePrice = toNumber(row.base_price ?? fallbackMatch?.base_price, 0);
       return {
         id: slugId,
-        product_id: row.product_id,
-        item_code: row.item_code,
-        name: row.name,
-        category: row.category || fallbackMatch?.category || 'General',
-        secondaryCategory: row.secondary_category || fallbackMatch?.secondaryCategory || undefined,
+        product_id: toNullableString(row.product_id),
+        item_code: toNullableString(row.item_code),
+        name: toStringValue(row.name, fallbackMatch?.name || 'Item'),
+        category: toStringValue(row.category, fallbackMatch?.category || 'General'),
+        secondaryCategory: toNullableString(row.secondary_category) || fallbackMatch?.secondaryCategory || undefined,
         price: basePrice,
         base_price: basePrice,
-        iron_price: Number(row.iron_price ?? fallbackMatch?.iron_price ?? basePrice),
-        wash_price: Number(row.wash_price ?? fallbackMatch?.wash_price ?? basePrice),
-        dry_clean_price: Number(row.dry_clean_price ?? fallbackMatch?.dry_clean_price ?? basePrice),
-        unit: row.unit || fallbackMatch?.unit || 'piece',
-        isActive: row.is_active,
-        displayOrder: row.display_order,
+        iron_price: toNumber(row.iron_price ?? fallbackMatch?.iron_price ?? basePrice, basePrice),
+        wash_price: toNumber(row.wash_price ?? fallbackMatch?.wash_price ?? basePrice, basePrice),
+        dry_clean_price: toNumber(row.dry_clean_price ?? fallbackMatch?.dry_clean_price ?? basePrice, basePrice),
+        unit: toStringValue(row.unit, fallbackMatch?.unit || 'piece'),
+        isActive: typeof row.is_active === 'boolean' ? row.is_active : null,
+        displayOrder: row.display_order === null || row.display_order === undefined ? null : toNumber(row.display_order, 0),
       };
     });
 
@@ -350,25 +480,63 @@ export async function getProducts() {
   }
 }
 
+export interface ProductWriteInput extends Partial<CatalogProduct> {
+  secondary_category?: string | null;
+  is_active?: boolean;
+  display_order?: number;
+  displayOrder?: number;
+}
+
+export interface OrderItemInput {
+  [key: string]: unknown;
+  product_id?: string | number | null;
+  item_code?: string | null;
+  id?: string | number | null;
+  product_name?: string | null;
+  name?: string | null;
+  serviceType?: string | null;
+  service_type?: string | null;
+  service?: string | null;
+  rate?: number | string | null;
+  price?: number | string | null;
+  qty?: number | string | null;
+  quantity?: number | string | null;
+  amount?: number | string | null;
+  total?: number | string | null;
+  careNotes?: string | null;
+  care_instructions?: string | null;
+}
+
+export interface NormalizedOrderItem extends OrderItemRow {
+  id: string | number | null | undefined;
+  item_code: string | null;
+  name: string;
+  serviceType: string;
+  qty: number;
+  price: number;
+  amount: number;
+  careNotes: string | null;
+}
+
 /**
  * Creates a new product in Supabase 'washdoor_products'.
  */
-export async function createProduct(productData) {
+export async function createProduct(productData: ProductWriteInput): Promise<MutationResult<ProductRow>> {
   if (!isSupabaseConfigured()) {
-    return { data: null, error: new Error('Supabase not configured') };
+    return { data: null, error: 'Supabase not configured' };
   }
 
   try {
-    const newCode = productData.item_code || `CLOTH-${Date.now().toString().slice(-4)}`;
+    const newCode = toStringValue(productData.item_code) || `CLOTH-${Date.now().toString().slice(-4)}`;
     const row = {
       item_code: newCode,
-      name: productData.name,
-      category: productData.category || 'General',
-      secondary_category: productData.secondaryCategory || productData.secondary_category || null,
-      base_price: Number(productData.price || productData.base_price || 0),
-      unit: productData.unit || 'piece',
+      name: toStringValue(productData.name, 'Item'),
+      category: toStringValue(productData.category, 'General'),
+      secondary_category: toNullableString(productData.secondaryCategory ?? productData.secondary_category),
+      base_price: toNumber(productData.price ?? productData.base_price, 0),
+      unit: toStringValue(productData.unit, 'piece'),
       is_active: productData.is_active !== undefined ? Boolean(productData.is_active) : true,
-      display_order: Number(productData.display_order || productData.displayOrder || 99),
+      display_order: toNumber(productData.display_order ?? productData.displayOrder, 99),
     };
 
     const { data, error } = await supabase
@@ -377,33 +545,34 @@ export async function createProduct(productData) {
       .select()
       .single();
 
-    return { data, error };
+    if (error) return { data: null, error: toErrorMessage(error, 'Failed to create product') };
+    return { data: (data as ProductRow | null) ?? null, error: null };
   } catch (err) {
-    return { data: null, error: err };
+    return { data: null, error: toErrorMessage(err, 'Failed to create product') };
   }
 }
 
 /**
  * Updates a product in Supabase 'washdoor_products'.
  */
-export async function updateProduct(identifier, updateData) {
+export async function updateProduct(identifier: string, updateData: ProductWriteInput): Promise<MutationResult<ProductRow[]>> {
   if (!isSupabaseConfigured()) {
-    return { data: null, error: new Error('Supabase not configured') };
+    return { data: null, error: 'Supabase not configured' };
   }
 
   try {
-    const updateObj = {
+    const updateObj: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
-    if (updateData.name) updateObj.name = updateData.name;
-    if (updateData.category) updateObj.category = updateData.category;
-    if (updateData.secondaryCategory !== undefined) updateObj.secondary_category = updateData.secondaryCategory;
+    if (updateData.name) updateObj.name = toStringValue(updateData.name);
+    if (updateData.category) updateObj.category = toStringValue(updateData.category);
+    if (updateData.secondaryCategory !== undefined) updateObj.secondary_category = toNullableString(updateData.secondaryCategory);
     if (updateData.price !== undefined || updateData.base_price !== undefined) {
-      updateObj.base_price = Number(updateData.price ?? updateData.base_price);
+      updateObj.base_price = toNumber(updateData.price ?? updateData.base_price, 0);
     }
-    if (updateData.unit) updateObj.unit = updateData.unit;
+    if (updateData.unit) updateObj.unit = toStringValue(updateData.unit, 'piece');
     if (updateData.is_active !== undefined) updateObj.is_active = Boolean(updateData.is_active);
-    if (updateData.display_order !== undefined) updateObj.display_order = Number(updateData.display_order);
+    if (updateData.display_order !== undefined) updateObj.display_order = toNumber(updateData.display_order, 0);
 
     let query = supabase.from('washdoor_products').update(updateObj);
     if (String(identifier).match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)) {
@@ -413,18 +582,19 @@ export async function updateProduct(identifier, updateData) {
     }
 
     const { data, error } = await query.select();
-    return { data, error };
+    if (error) return { data: null, error: toErrorMessage(error, 'Failed to update product') };
+    return { data: (data as ProductRow[] | null) ?? null, error: null };
   } catch (err) {
-    return { data: null, error: err };
+    return { data: null, error: toErrorMessage(err, 'Failed to update product') };
   }
 }
 
 /**
  * Deletes a product from Supabase 'washdoor_products'.
  */
-export async function deleteProduct(identifier) {
+export async function deleteProduct(identifier: string): Promise<{ error: string | null }> {
   if (!isSupabaseConfigured()) {
-    return { error: new Error('Supabase not configured') };
+    return { error: 'Supabase not configured' };
   }
 
   try {
@@ -435,9 +605,9 @@ export async function deleteProduct(identifier) {
       query = query.eq('item_code', identifier);
     }
     const { error } = await query;
-    return { error };
+    return { error: error ? toErrorMessage(error, 'Failed to delete product') : null };
   } catch (err) {
-    return { error: err };
+    return { error: toErrorMessage(err, 'Failed to delete product') };
   }
 }
 
@@ -445,7 +615,11 @@ export async function deleteProduct(identifier) {
  * Saves order line items to Supabase 'washdoor_order_items'.
  * Replaces existing items for the order number to ensure synchronization.
  */
-export async function saveOrderItems(orderNumber, items = [], workId = null) {
+export async function saveOrderItems(
+  orderNumber: string | number,
+  items: OrderItemInput[] = [],
+  workId: string | null = null
+): Promise<ServiceResult<OrderItemRow[]>> {
   if (!orderNumber || !isSupabaseConfigured()) {
     return { data: [], error: null };
   }
@@ -453,7 +627,7 @@ export async function saveOrderItems(orderNumber, items = [], workId = null) {
   const cleanOrderNum = formatOrderId(orderNumber);
 
   try {
-    let resolvedWorkId = workId;
+    let resolvedWorkId: string | null = workId;
     if (!resolvedWorkId) {
       const resolved = await resolveWorkIdAndNumber(cleanOrderNum);
       resolvedWorkId = resolved?.workId || null;
@@ -471,20 +645,20 @@ export async function saveOrderItems(orderNumber, items = [], workId = null) {
 
     // 2. Map items to washdoor_order_items schema
     const rows = items.map((item) => {
-      const rate = Number(item.rate ?? item.price ?? 0);
-      const qty = Math.max(1, parseInt(item.qty || item.quantity || 1, 10));
-      const amount = Number(item.amount ?? item.total ?? (rate * qty));
+      const rate = toNumber(item.rate ?? item.price, 0);
+      const qty = Math.max(1, parseInt(String(item.qty || item.quantity || 1), 10) || 1);
+      const amount = toNumber(item.amount ?? item.total, rate * qty);
 
       return {
         order_number: cleanOrderNum,
         ...(resolvedWorkId ? { work_id: resolvedWorkId } : {}),
-        product_id: item.product_id || item.item_code || item.id || null,
-        product_name: item.product_name || item.name || 'Garment',
-        service_type: item.serviceType || item.service_type || item.service || 'Ironing',
-        rate: rate,
+        product_id: toNullableString(item.product_id ?? item.item_code ?? item.id),
+        product_name: toStringValue(item.product_name ?? item.name, 'Garment'),
+        service_type: toStringValue(item.serviceType ?? item.service_type ?? item.service, 'Ironing'),
+        rate,
         quantity: qty,
         line_amount: amount,
-        care_instructions: item.careNotes || item.care_instructions || null,
+        care_instructions: toNullableString(item.careNotes ?? item.care_instructions),
       };
     });
 
@@ -494,21 +668,21 @@ export async function saveOrderItems(orderNumber, items = [], workId = null) {
       .select();
 
     if (error) {
-      console.warn('saveOrderItems insert error:', error.message);
-      return { data: null, error };
+      console.warn('saveOrderItems insert error:', toErrorMessage(error, 'Unknown insert error'));
+      return { data: [], error: toErrorMessage(error, 'Failed to save order items') };
     }
 
-    return { data, error: null };
+    return { data: (data as OrderItemRow[] | null) ?? [], error: null };
   } catch (err) {
     console.error('saveOrderItems exception:', err);
-    return { data: null, error: err };
+    return { data: [], error: toErrorMessage(err, 'Failed to save order items') };
   }
 }
 
 /**
  * Fetches order line items from Supabase 'washdoor_order_items'.
  */
-export async function getOrderItems(orderNumber) {
+export async function getOrderItems(orderNumber: string | number): Promise<ServiceResult<NormalizedOrderItem[]>> {
   if (!orderNumber || !isSupabaseConfigured()) {
     return { data: [], error: null };
   }
@@ -523,43 +697,67 @@ export async function getOrderItems(orderNumber) {
       .order('created_at', { ascending: true });
 
     if (error) {
-      console.warn('getOrderItems query error:', error.message);
-      return { data: [], error };
+      console.warn('getOrderItems query error:', toErrorMessage(error, 'Failed to fetch order items'));
+      return { data: [], error: toErrorMessage(error, 'Failed to fetch order items') };
     }
 
-    const items = (data || []).map((row, idx) => ({
-      id: row.product_id || `item-${idx + 1}`,
-      name: row.product_name,
-      serviceType: row.service_type,
-      rate: Number(row.rate),
-      qty: Number(row.quantity),
-      amount: Number(row.line_amount),
-      careNotes: row.care_instructions || '',
-      tag: `TAG-G${String(idx + 1).padStart(2, '0')}`,
-      item_id: row.item_id,
-      order_number: row.order_number,
-    }));
+    const rows = (data ?? []) as OrderItemRow[];
+    const items: NormalizedOrderItem[] = rows.map((row, idx) => {
+      const fallbackMatch = DEFAULT_PRODUCTS.find(
+        (d) => d.item_code === row.product_id || d.id === row.product_id || d.name.toLowerCase() === String(row.product_name || '').toLowerCase()
+      );
+      const code = toNullableString(row.product_id) || fallbackMatch?.item_code || null;
+      return {
+        ...row,
+        id: fallbackMatch?.id || row.item_id || row.product_id || `item-${idx + 1}`,
+        item_code: code,
+        name: toStringValue(row.product_name, fallbackMatch?.name || 'Garment'),
+        product_name: toStringValue(row.product_name, fallbackMatch?.name || 'Garment'),
+        serviceType: toStringValue(row.service_type, 'Ironing'),
+        rate: toNumber(row.rate, 0),
+        price: toNumber(row.rate, 0),
+        qty: toNumber(row.quantity, 0),
+        amount: toNumber(row.line_amount, 0),
+        careNotes: toNullableString(row.care_instructions),
+      };
+    });
 
     return { data: items, error: null };
   } catch (err) {
     console.error('getOrderItems error:', err);
-    return { data: [], error: err };
+    return { data: [], error: toErrorMessage(err, 'Failed to fetch order items') };
   }
+}
+
+interface WorkIdResolution {
+  workId: string | null;
+  workNumber: string | null;
 }
 
 /**
  * Resolves a UUID work_id from customer_works by work_number or ID.
  */
-async function resolveWorkIdAndNumber(identifier) {
+async function resolveWorkIdAndNumber(identifier: string | number | null | undefined): Promise<WorkIdResolution> {
   if (!identifier || !isSupabaseConfigured()) return { workId: null, workNumber: null };
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
+  const rawId = String(identifier);
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
   if (isUuid) {
-    const { data } = await supabase.from('customer_works').select('work_id, work_number').eq('work_id', identifier).maybeSingle();
-    return { workId: data?.work_id || identifier, workNumber: data?.work_number || identifier };
+    const { data } = await supabase
+      .from('customer_works')
+      .select('work_id, work_number')
+      .eq('work_id', rawId)
+      .maybeSingle();
+    const row = (data as CustomerWorkRow | null) ?? null;
+    return { workId: toNullableString(row?.work_id) || rawId, workNumber: toNullableString(row?.work_number) || rawId };
   }
-  const cleanNum = formatOrderId(identifier);
-  const { data } = await supabase.from('customer_works').select('work_id, work_number').eq('work_number', cleanNum).maybeSingle();
-  return { workId: data?.work_id || null, workNumber: data?.work_number || cleanNum };
+  const cleanNum = formatOrderId(rawId);
+  const { data } = await supabase
+    .from('customer_works')
+    .select('work_id, work_number')
+    .eq('work_number', cleanNum)
+    .maybeSingle();
+  const row = (data as CustomerWorkRow | null) ?? null;
+  return { workId: toNullableString(row?.work_id), workNumber: toNullableString(row?.work_number) || cleanNum };
 }
 
 /**
@@ -574,31 +772,42 @@ const VALID_SEVERITIES = new Set(['Low', 'Medium', 'High', 'Critical']);
 const VALID_ACTION_PLANS = new Set(['Proceed', 'Spot_Treat', 'Customer_Approval', 'Reject']);
 const VALID_APPROVALS = new Set(['Not_Required', 'Pending', 'Approved', 'Rejected']);
 
+interface UploadGarmentPhotosOptions {
+  existingByUrl?: Map<string, GarmentPhotoRow>;
+  inspectionId?: string | number | null;
+}
+
 /**
  * Uploads base64/data-URI photos to Supabase Storage and records/updates metadata in washdoor_garment_photos.
  * Preserves existing persisted photo URLs without creating duplicate DB rows.
  */
-export async function uploadGarmentPhotos(workId, workNumber, cardId, photos = [], options = {}) {
+export async function uploadGarmentPhotos(
+  workId: string | number,
+  workNumber: string | number | null | undefined,
+  cardId: string | number | null | undefined,
+  photos: Array<string | GarmentPhotoInput> = [],
+  options: UploadGarmentPhotosOptions = {}
+): Promise<Array<string | GarmentPhotoInput>> {
   if (!isSupabaseConfigured() || !workId || !Array.isArray(photos) || photos.length === 0) {
     return photos || [];
   }
 
-  const existingByUrl = options.existingByUrl || new Map();
+  const existingByUrl = options.existingByUrl || new Map<string, GarmentPhotoRow>();
   const inspectionId = options.inspectionId || null;
-  const uploadedPhotos = [];
-  const rowsToInsert = [];
+  const uploadedPhotos: Array<string | GarmentPhotoInput> = [];
+  const rowsToInsert: Record<string, unknown>[] = [];
 
   for (let idx = 0; idx < photos.length; idx++) {
     const raw = photos[idx];
     if (!raw) continue;
-    const p = typeof raw === 'string' ? { url: raw, name: `garment-${idx + 1}.jpg` } : raw;
+    const p: GarmentPhotoInput = typeof raw === 'string' ? { url: raw, name: `garment-${idx + 1}.jpg` } : asRecord(raw) as GarmentPhotoInput;
 
-    let finalUrl = p.url || p.photo_url || '';
-    let storagePath = p.storage_path || '';
-    const fileName = p.name || p.file_name || `garment-${cardId || workId}-${idx + 1}.jpg`;
-    let mimeType = p.mime_type || 'image/jpeg';
-    let fileSizeKb = p.file_size_kb || (p.size ? Math.max(1, parseInt(String(p.size), 10) || Math.round(Number(p.size) / 1024)) : null);
-    const photoType = VALID_PHOTO_TYPES.has(p.photo_type) ? p.photo_type : 'Before_Wash';
+    let finalUrl = toStringValue(p.url || p.photo_url);
+    let storagePath = toStringValue(p.storage_path);
+    const fileName = toStringValue(p.name || p.file_name, `garment-${cardId || workId}-${idx + 1}.jpg`);
+    let mimeType = toStringValue(p.mime_type, 'image/jpeg');
+    let fileSizeKb = typeof p.file_size_kb === 'number' ? p.file_size_kb : (p.size ? Math.max(1, parseInt(String(p.size), 10) || Math.round(toNumber(p.size, 0) / 1024)) : null);
+    const photoType = VALID_PHOTO_TYPES.has(toStringValue(p.photo_type)) ? toStringValue(p.photo_type) : 'Before_Wash';
     const caption = p.caption ?? fileName;
 
     // Upload base64 data URI to Supabase Storage bucket
@@ -631,9 +840,9 @@ export async function uploadGarmentPhotos(workId, workNumber, cardId, photos = [
             console.warn('Garment photo storage upload warning:', upErr.message || upErr);
           }
         }
-      } catch (storageErr) {
-        console.warn('Garment photo storage upload note:', storageErr?.message || storageErr);
-      }
+        } catch (storageErr) {
+          console.warn('Garment photo storage upload note:', toErrorMessage(storageErr, 'Storage upload warning'));
+        }
     }
 
     const updatedPhoto = {
@@ -689,32 +898,40 @@ export async function uploadGarmentPhotos(workId, workNumber, cardId, photos = [
     try {
       const { error } = await supabase.from('washdoor_garment_photos').insert(rowsToInsert);
       if (error && (error.code === 'PGRST204' || String(error.message).includes('column'))) {
-        const minimalRows = rowsToInsert.map(({ card_id, work_id, photo_type, storage_path, photo_url, caption, captured_by }) => ({
-          card_id,
-          work_id,
-          photo_type,
-          storage_path,
-          photo_url,
-          caption,
-          captured_by,
-        }));
+        const minimalRows = rowsToInsert.map((r) => {
+          const row = asRecord(r);
+          return {
+            card_id: row.card_id ?? null,
+            work_id: row.work_id,
+            photo_type: row.photo_type,
+            storage_path: row.storage_path,
+            photo_url: row.photo_url,
+            caption: row.caption,
+            captured_by: row.captured_by,
+          };
+        });
         await supabase.from('washdoor_garment_photos').insert(minimalRows);
       }
     } catch (photoErr) {
-      console.warn('washdoor_garment_photos insert note:', photoErr?.message || photoErr);
+      console.warn('washdoor_garment_photos insert note:', toErrorMessage(photoErr, 'Photo insert warning'));
     }
   }
 
   return uploadedPhotos;
 }
 
-export async function syncGarmentCardsAndInspections(workIdentifier, workNumber, items = [], inspections = {}) {
+export async function syncGarmentCardsAndInspections(
+  workIdentifier: string | number,
+  workNumber: string | number | null | undefined,
+  items: OrderItemInput[] = [],
+  inspections: Record<string, unknown> = {}
+): Promise<{ success: boolean; error?: string; photos?: Array<string | GarmentPhotoInput> }> {
   if (!isSupabaseConfigured() || !workIdentifier) return { success: false };
   try {
     const { workId, workNumber: resolvedNum } = await resolveWorkIdAndNumber(workIdentifier);
     if (!workId) return { success: false, error: 'Could not resolve work_id' };
 
-    const cleanNum = resolvedNum || workNumber || formatOrderId(workIdentifier);
+    const cleanNum = toStringValue(resolvedNum || workNumber || formatOrderId(workIdentifier));
 
     if (!items || items.length === 0) {
       await supabase.from('washdoor_garment_cards').delete().eq('work_id', workId);
@@ -738,20 +955,22 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
       .eq('work_id', workId)
       .order('created_at', { ascending: true });
 
-    const existingPhotosByUrl = new Map();
-    const existingPhotosByCardId = new Map();
-    (existingPhotos || []).forEach((ph) => {
-      if (ph.photo_url) existingPhotosByUrl.set(ph.photo_url, ph);
-      if (ph.card_id) {
-        if (!existingPhotosByCardId.has(ph.card_id)) existingPhotosByCardId.set(ph.card_id, []);
-        existingPhotosByCardId.get(ph.card_id).push(ph);
+    const existingPhotosByUrl = new Map<string, GarmentPhotoRow>();
+    const existingPhotosByCardId = new Map<string, GarmentPhotoRow[]>();
+    ((existingPhotos ?? []) as GarmentPhotoRow[]).forEach((ph) => {
+      const url = toNullableString(ph.photo_url);
+      if (url) existingPhotosByUrl.set(url, ph);
+      const cardId = toNullableString(ph.card_id);
+      if (cardId) {
+        if (!existingPhotosByCardId.has(cardId)) existingPhotosByCardId.set(cardId, []);
+        existingPhotosByCardId.get(cardId)?.push(ph);
       }
     });
 
-    const existingCardByUnit = new Map();
-    const usedTags = new Set();
-    const usedBarcodes = new Set();
-    (existingCards || []).forEach((card) => {
+    const existingCardByUnit = new Map<number, GarmentCardRow>();
+    const usedTags = new Set<string>();
+    const usedBarcodes = new Set<string>();
+    ((existingCards ?? []) as GarmentCardRow[]).forEach((card) => {
       const unit = Number(card.unit_index);
       if (Number.isFinite(unit)) existingCardByUnit.set(unit, card);
       const tag = String(card.garment_tag_number || '').trim();
@@ -761,62 +980,62 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
     });
 
     // Build 1-based discrete garment cards with complete garment-level fields
-    const cardsToUpsert = [];
-    const cardPieceLookup = [];
+    const cardsToUpsert: Record<string, unknown>[] = [];
+    const cardPieceLookup: Array<{ unit_index: number; pieceKey: string; insp: UnknownRecord; existingPhotosForOrder: GarmentPhotoRow[] }> = [];
     let globalUnitIndex = 1;
+    const inspectionsRecord = asRecord(inspections) as Record<string, unknown>;
 
     items.forEach((item, itemIndex) => {
-      const exactOrderItem = Array.isArray(dbOrderItems) ? dbOrderItems[itemIndex] : null;
-      const qty = Math.max(1, parseInt(item.qty || item.quantity || 1, 10));
+      const exactOrderItem = Array.isArray(dbOrderItems) ? (asRecord(dbOrderItems[itemIndex]) as OrderItemRow) : null;
+      const qty = Math.max(1, parseInt(String(item.qty || item.quantity || 1), 10) || 1);
       for (let i = 0; i < qty; i++) {
         const pieceNum = i + 1;
-        const pieceKey = `${item.id}-piece-${pieceNum}`;
-        const altSlug = String(item.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
-        const insp = inspections[pieceKey] || inspections[`${altSlug}-piece-${pieceNum}`] || {};
+        const pieceKey = `${toStringValue(item.id, `item-${itemIndex + 1}`)}-piece-${pieceNum}`;
+        const altSlug = toStringValue(item.name).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+        const insp = asRecord(inspectionsRecord[pieceKey] || inspectionsRecord[`${altSlug}-piece-${pieceNum}`] || {});
         const existingCard = existingCardByUnit.get(globalUnitIndex);
         const existingTag = String(existingCard?.garment_tag_number || '').trim();
-        const suppliedTag = String(insp.tagNumber || insp.garment_tag_number || '').trim();
+        const suppliedTag = toStringValue(insp.tagNumber || insp.garment_tag_number).trim();
         const fallbackBarcode = buildFallbackBarcode(cleanNum, globalUnitIndex);
-        const suppliedBarcode = String(insp.barcode || insp.garment_barcode || '').trim();
+        const suppliedBarcode = toStringValue(insp.barcode || insp.garment_barcode).trim();
         const existingBarcode = String(existingCard?.barcode || '').trim();
         const barcode = existingBarcode || uniqueGarmentBarcode(suppliedBarcode || fallbackBarcode, usedBarcodes);
         const tagNum = existingTag || uniqueGarmentTag(suppliedTag || buildGarmentTagNumber(cleanNum, globalUnitIndex), usedTags);
-        const stageVal = VALID_STAGES.has(insp.processingStage || insp.processing_stage)
-          ? (insp.processingStage || insp.processing_stage)
-          : 'Received';
+        const stageCandidate = toStringValue(insp.processingStage || insp.processing_stage);
+        const stageVal = VALID_STAGES.has(stageCandidate) ? stageCandidate : 'Received';
         const hasAck = Boolean(insp.customerAck || insp.customer_ack || insp.customerApproval === 'Approved');
 
         cardsToUpsert.push({
           work_id: workId,
           work_number: cleanNum,
           unit_index: globalUnitIndex,
-          order_item_id: exactOrderItem?.item_id || null,
+          order_item_id: toNullableString(exactOrderItem?.item_id),
           garment_tag_number: tagNum,
           barcode,
-          barcode_format: insp.barcode_format || 'CODE128',
-          barcode_order_id: String(insp.barcode_order_id || cleanNum || '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 30),
-          barcode_generated_at: insp.barcode_generated_at || existingCard?.barcode_generated_at || new Date().toISOString(),
-          garment_name: insp.name || item.name || item.product_name || 'Garment',
-          service_type: item.serviceType || item.service_type || item.service || 'Wash & Steam Press',
-          color: insp.color || null,
-          brand: insp.brand || null,
-          fabric_type: insp.fabric && insp.fabric !== 'Select fabric' ? insp.fabric : null,
-          make: insp.make || null,
-          stains: insp.stains || null,
-          damage: insp.damage || null,
-          finish_preference: insp.finishPreference || insp.finish_preference || 'Standard Fold',
-          size: insp.size || null,
-          garment_condition: insp.condition || insp.garment_condition || 'Good',
-          care_instructions: insp.notes || null,
-          special_instructions: insp.specialInstructions || item.careNotes || item.care_instructions || null,
+          barcode_format: toStringValue(insp.barcode_format, 'CODE128'),
+          barcode_order_id: toStringValue(insp.barcode_order_id || cleanNum).trim().toUpperCase().replace(/\s+/g, '').slice(0, 30),
+          barcode_generated_at: toNullableString(insp.barcode_generated_at) || toNullableString(existingCard?.barcode_generated_at) || new Date().toISOString(),
+          garment_name: toStringValue(insp.name || item.name || item.product_name, 'Garment'),
+          service_type: toStringValue(item.serviceType || item.service_type || item.service, 'Wash & Steam Press'),
+          color: toNullableString(insp.color),
+          brand: toNullableString(insp.brand),
+          fabric_type: insp.fabric && insp.fabric !== 'Select fabric' ? toNullableString(insp.fabric) : null,
+          make: toNullableString(insp.make),
+          stains: toNullableString(insp.stains),
+          damage: toNullableString(insp.damage),
+          finish_preference: toStringValue(insp.finishPreference || insp.finish_preference, 'Standard Fold'),
+          size: toNullableString(insp.size),
+          garment_condition: toStringValue(insp.condition || insp.garment_condition, 'Good'),
+          care_instructions: toNullableString(insp.notes),
+          special_instructions: toNullableString(insp.specialInstructions || item.careNotes || item.care_instructions),
           processing_stage: stageVal,
-          assigned_staff: insp.assignedStaff || insp.assigned_staff || null,
+          assigned_staff: toNullableString(insp.assignedStaff || insp.assigned_staff),
           qc_passed: Boolean(insp.qcPassed || insp.qc_passed),
           customer_ack: hasAck,
-          customer_ack_at: hasAck ? (insp.customer_ack_at || new Date().toISOString()) : null,
+          customer_ack_at: hasAck ? (toNullableString(insp.customer_ack_at) || new Date().toISOString()) : null,
           updated_at: new Date().toISOString(),
         });
-        cardPieceLookup.push({ unit_index: globalUnitIndex, pieceKey, insp, existingPhotosForOrder: existingPhotos });
+        cardPieceLookup.push({ unit_index: globalUnitIndex, pieceKey, insp, existingPhotosForOrder: (existingPhotos ?? []) as GarmentPhotoRow[] });
         globalUnitIndex++;
       }
     });
@@ -849,7 +1068,7 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
       }
 
       if (cardErr) {
-        console.warn('washdoor_garment_cards upsert note:', cardErr.message);
+        console.warn('washdoor_garment_cards upsert note:', toErrorMessage(cardErr, 'Garment card upsert warning'));
       }
 
       // Sync inspections & photos for each synced card
@@ -862,14 +1081,15 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
           } catch {}
         }
 
-        const inspectionsToInsert = [];
-        for (const card of syncedCards) {
-          const entry = cardPieceLookup.find((c) => c.unit_index === card.unit_index);
-          const matchingInsp = entry?.insp || Object.values(inspections).find(
-            (p) => (p.piece === card.unit_index || p.unit_index === card.unit_index) || (p.name === card.garment_name && (p.stains || p.notes))
-          ) || {};
+        const inspectionsToInsert: Record<string, unknown>[] = [];
+        for (const card of (syncedCards as GarmentCardRow[])) {
+          const entry = cardPieceLookup.find((c) => c.unit_index === Number(card.unit_index));
+          const matchingInsp: UnknownRecord = entry?.insp || asRecord(Object.values(inspectionsRecord).find((p) => {
+            const pr = asRecord(p);
+            return (pr.piece === card.unit_index || pr.unit_index === card.unit_index) || (pr.name === card.garment_name && (pr.stains || pr.notes));
+          })) || {};
 
-          const hasExtraCharge = Number(matchingInsp.extraCharge ?? matchingInsp.extra_charge ?? 0) > 0;
+          const hasExtraCharge = toNumber(matchingInsp.extraCharge ?? matchingInsp.extra_charge, 0) > 0;
           const hasInspectionData = Boolean(
             matchingInsp.stains ||
             matchingInsp.damage ||
@@ -884,16 +1104,19 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
             matchingInsp.make
           );
 
-          let createdInspectionId = null;
+          const createdInspectionId: string | number | null = null;
           if (hasInspectionData) {
-            const severityVal = VALID_SEVERITIES.has(matchingInsp.severity)
-              ? matchingInsp.severity
+            const severityCandidate = toStringValue(matchingInsp.severity);
+            const severityVal = VALID_SEVERITIES.has(severityCandidate)
+              ? severityCandidate
               : (matchingInsp.stains || matchingInsp.damage ? 'Medium' : 'Low');
-            const actionVal = VALID_ACTION_PLANS.has(matchingInsp.actionPlan || matchingInsp.action_plan)
-              ? (matchingInsp.actionPlan || matchingInsp.action_plan)
+            const actionCandidate = toStringValue(matchingInsp.actionPlan || matchingInsp.action_plan);
+            const actionVal = VALID_ACTION_PLANS.has(actionCandidate)
+              ? actionCandidate
               : (matchingInsp.stains || matchingInsp.damage ? 'Spot_Treat' : 'Proceed');
-            const approvalVal = VALID_APPROVALS.has(matchingInsp.customerApproval || matchingInsp.customer_approval)
-              ? (matchingInsp.customerApproval || matchingInsp.customer_approval)
+            const approvalCandidate = toStringValue(matchingInsp.customerApproval || matchingInsp.customer_approval);
+            const approvalVal = VALID_APPROVALS.has(approvalCandidate)
+              ? approvalCandidate
               : (matchingInsp.customerAck ? 'Approved' : 'Not_Required');
 
             inspectionsToInsert.push({
@@ -904,10 +1127,10 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
                 : matchingInsp.damage
                 ? 'Damage / Mending'
                 : 'Garment Intake Inspection',
-              defect_location: matchingInsp.defectLocation || matchingInsp.defect_location || (matchingInsp.stains || matchingInsp.damage ? 'Body' : null),
+              defect_location: toNullableString(matchingInsp.defectLocation || matchingInsp.defect_location) || (matchingInsp.stains || matchingInsp.damage ? 'Body' : null),
               severity: severityVal,
               action_plan: actionVal,
-              extra_charge: Number(matchingInsp.extraCharge ?? matchingInsp.extra_charge ?? 0) || 0,
+              extra_charge: toNumber(matchingInsp.extraCharge ?? matchingInsp.extra_charge, 0),
               customer_approval: approvalVal,
               customer_notes: matchingInsp.customerNotes || matchingInsp.customer_notes || null,
               inspection_notes: matchingInsp.notes || [matchingInsp.stains, matchingInsp.damage].filter(Boolean).join(' | ') || 'Intake inspection verified',
@@ -916,18 +1139,18 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
           }
 
           // Reconcile photos for this card: remove deleted URLs, upload/keep present photos
-          const desiredPhotos = Array.isArray(matchingInsp.photos) ? matchingInsp.photos : [];
-          const existingForCard = existingPhotosByCardId.get(card.card_id) || [];
-          const desiredUrls = new Set(desiredPhotos.map((ph) => (typeof ph === 'string' ? ph : ph?.url || ph?.photo_url)).filter(Boolean));
-          const removedIds = existingForCard.filter((ex) => ex.photo_url && !desiredUrls.has(ex.photo_url)).map((ex) => ex.photo_id);
+          const desiredPhotos = Array.isArray(matchingInsp.photos) ? (matchingInsp.photos as Array<string | GarmentPhotoInput>) : [];
+          const existingForCard = existingPhotosByCardId.get(toStringValue(card.card_id)) || [];
+          const desiredUrls = new Set(desiredPhotos.map((ph) => (typeof ph === 'string' ? ph : toStringValue(asRecord(ph).url || asRecord(ph).photo_url))).filter(Boolean));
+          const removedIds = existingForCard.filter((ex) => ex.photo_url && !desiredUrls.has(toStringValue(ex.photo_url))).map((ex) => ex.photo_id).filter(Boolean);
           if (removedIds.length > 0) {
             try {
-              await supabase.from('washdoor_garment_photos').delete().in('photo_id', removedIds);
+              await supabase.from('washdoor_garment_photos').delete().in('photo_id', removedIds as Array<string | number>);
             } catch {}
           }
 
           if (desiredPhotos.length > 0) {
-            await uploadGarmentPhotos(workId, cleanNum, card.card_id, desiredPhotos, {
+            await uploadGarmentPhotos(workId, cleanNum, toNullableString(card.card_id), desiredPhotos, {
               existingByUrl: existingPhotosByUrl,
               inspectionId: createdInspectionId,
             });
@@ -938,7 +1161,7 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
           try {
             await supabase.from('washdoor_garment_inspections').insert(inspectionsToInsert);
           } catch (inspErr) {
-            console.warn('washdoor_garment_inspections insert note:', inspErr.message);
+            console.warn('washdoor_garment_inspections insert note:', toErrorMessage(inspErr, 'Inspection insert warning'));
           }
         }
       }
@@ -946,15 +1169,57 @@ export async function syncGarmentCardsAndInspections(workIdentifier, workNumber,
 
     return { success: true };
   } catch (err) {
-    console.warn('syncGarmentCardsAndInspections warning:', err.message);
-    return { success: false, error: err.message };
+    console.warn('syncGarmentCardsAndInspections warning:', toErrorMessage(err, 'Sync warning'));
+    return { success: false, error: toErrorMessage(err, 'Sync failed') };
   }
+}
+
+interface FactoryOrderPayload extends UnknownRecord {
+  routing_type?: string;
+  store_outlet?: string | null;
+  factory_outlet?: string | null;
+  factoryPlant?: string | null;
+  factory_hub?: string | null;
+  workshop_station?: string | null;
+  factory_manifest_no?: string | null;
+  dispatch_bag_tag?: string | null;
+  dispatchBagTag?: string | null;
+  factory_supervisor?: string | null;
+  collected_by_staff?: string | null;
+  assigned_driver?: string | null;
+  assignedRider?: string | null;
+  driver_phone?: string | null;
+  riderPhone?: string | null;
+  vehicle_name?: string | null;
+  vehicleNo?: string | null;
+  mode_of_transport?: string | null;
+  route_from_to?: string | null;
+  routeZone?: string | null;
+  route_return?: string | null;
+  weight_kg?: number | string | null;
+  factory_gate_in?: string | null;
+  factory_gate_out?: string | null;
+  plant_transit_status?: string | null;
+  logistics_status?: string | null;
+  logisticsStatus?: string | null;
+  assigned_machine?: string | null;
+  assignedMachine?: string | null;
+  qc_inspector?: string | null;
+  qcInspector?: string | null;
+  rack_shelf_location?: string | null;
+  rackShelfLocation?: string | null;
+  driver_instructions?: string | null;
+  driverInstructions?: string | null;
+  factory_remarks?: string | null;
 }
 
 /**
  * Upserts dedicated Factory / Central Plant Transit & Workshop data into washdoor_factory_orders.
  */
-export async function upsertFactoryOrder(workIdentifier, factoryPayload = {}) {
+export async function upsertFactoryOrder(
+  workIdentifier: string | number,
+  factoryPayload: FactoryOrderPayload = {}
+): Promise<{ success: boolean; data?: unknown; error?: string }> {
   if (!isSupabaseConfigured() || !workIdentifier) return { success: false };
   try {
     const { workId, workNumber } = await resolveWorkIdAndNumber(workIdentifier);
@@ -964,30 +1229,30 @@ export async function upsertFactoryOrder(workIdentifier, factoryPayload = {}) {
       work_id: workId,
       work_number: workNumber || formatOrderId(workIdentifier),
       routing_type: factoryPayload.routing_type === 'in_store' ? 'in_store' : 'factory',
-      store_outlet: factoryPayload.store_outlet || null,
-      factory_outlet: factoryPayload.factory_outlet || factoryPayload.factoryPlant || null,
-      factory_hub: factoryPayload.factory_hub || factoryPayload.factory_outlet || factoryPayload.factoryPlant || null,
-      workshop_station: factoryPayload.workshop_station || null,
-      factory_manifest_no: factoryPayload.factory_manifest_no || null,
-      dispatch_bag_tag: factoryPayload.dispatch_bag_tag || factoryPayload.dispatchBagTag || null,
-      factory_supervisor: factoryPayload.factory_supervisor || null,
-      collected_by_staff: factoryPayload.collected_by_staff || null,
-      assigned_driver: factoryPayload.assigned_driver || factoryPayload.assignedRider || null,
-      driver_phone: factoryPayload.driver_phone || factoryPayload.riderPhone || null,
-      vehicle_name: factoryPayload.vehicle_name || factoryPayload.vehicleNo || null,
-      mode_of_transport: factoryPayload.mode_of_transport || null,
-      route_from_to: factoryPayload.route_from_to || factoryPayload.routeZone || null,
-      route_return: factoryPayload.route_return || null,
-      weight_kg: factoryPayload.weight_kg !== undefined && factoryPayload.weight_kg !== null ? Number(factoryPayload.weight_kg) : null,
-      factory_gate_in: factoryPayload.factory_gate_in || null,
-      factory_gate_out: factoryPayload.factory_gate_out || null,
-      plant_transit_status: factoryPayload.plant_transit_status || null,
-      logistics_status: factoryPayload.logistics_status || factoryPayload.logisticsStatus || null,
-      assigned_machine: factoryPayload.assigned_machine || factoryPayload.assignedMachine || null,
-      qc_inspector: factoryPayload.qc_inspector || factoryPayload.qcInspector || null,
-      rack_shelf_location: factoryPayload.rack_shelf_location || factoryPayload.rackShelfLocation || null,
-      driver_instructions: factoryPayload.driver_instructions || factoryPayload.driverInstructions || null,
-      factory_remarks: factoryPayload.factory_remarks || null,
+      store_outlet: toNullableString(factoryPayload.store_outlet),
+      factory_outlet: toNullableString(factoryPayload.factory_outlet || factoryPayload.factoryPlant),
+      factory_hub: toNullableString(factoryPayload.factory_hub || factoryPayload.factory_outlet || factoryPayload.factoryPlant),
+      workshop_station: toNullableString(factoryPayload.workshop_station),
+      factory_manifest_no: toNullableString(factoryPayload.factory_manifest_no),
+      dispatch_bag_tag: toNullableString(factoryPayload.dispatch_bag_tag || factoryPayload.dispatchBagTag),
+      factory_supervisor: toNullableString(factoryPayload.factory_supervisor),
+      collected_by_staff: toNullableString(factoryPayload.collected_by_staff),
+      assigned_driver: toNullableString(factoryPayload.assigned_driver || factoryPayload.assignedRider),
+      driver_phone: toNullableString(factoryPayload.driver_phone || factoryPayload.riderPhone),
+      vehicle_name: toNullableString(factoryPayload.vehicle_name || factoryPayload.vehicleNo),
+      mode_of_transport: toNullableString(factoryPayload.mode_of_transport),
+      route_from_to: toNullableString(factoryPayload.route_from_to || factoryPayload.routeZone),
+      route_return: toNullableString(factoryPayload.route_return),
+      weight_kg: factoryPayload.weight_kg !== undefined && factoryPayload.weight_kg !== null ? toNumber(factoryPayload.weight_kg, 0) : null,
+      factory_gate_in: toNullableString(factoryPayload.factory_gate_in),
+      factory_gate_out: toNullableString(factoryPayload.factory_gate_out),
+      plant_transit_status: toNullableString(factoryPayload.plant_transit_status),
+      logistics_status: toNullableString(factoryPayload.logistics_status || factoryPayload.logisticsStatus),
+      assigned_machine: toNullableString(factoryPayload.assigned_machine || factoryPayload.assignedMachine),
+      qc_inspector: toNullableString(factoryPayload.qc_inspector || factoryPayload.qcInspector),
+      rack_shelf_location: toNullableString(factoryPayload.rack_shelf_location || factoryPayload.rackShelfLocation),
+      driver_instructions: toNullableString(factoryPayload.driver_instructions || factoryPayload.driverInstructions),
+      factory_remarks: toNullableString(factoryPayload.factory_remarks),
       updated_at: new Date().toISOString(),
     };
 
@@ -998,18 +1263,39 @@ export async function upsertFactoryOrder(workIdentifier, factoryPayload = {}) {
       .maybeSingle();
 
     if (error) {
-      return { success: false, error: error.message };
+      return { success: false, error: toErrorMessage(error, 'Failed to upsert factory order') };
     }
     return { success: true, data };
   } catch (err) {
-    return { success: false, error: err.message };
+    return { success: false, error: toErrorMessage(err, 'Failed to upsert factory order') };
   }
+}
+
+interface PickupDeliverySchedulePayload extends UnknownRecord {
+  scheduleType?: string;
+  scheduleDate?: string;
+  scheduleSlot?: string;
+  deliverySlot?: string;
+  pickupTime?: string | null;
+  assignedDriver?: string | null;
+  assignedRider?: string | null;
+  assignedDriverFull?: string | null;
+  riderPhone?: string | null;
+  vehicleNo?: string | null;
+  routeZone?: string | null;
+  address?: string | null;
+  status?: string | null;
+  driverInstructions?: string | null;
+  notes?: string | null;
 }
 
 /**
  * Persists pickup or delivery schedules into washdoor_pickup_delivery_schedules.
  */
-export async function recordPickupDeliverySchedule(workIdentifier, schedulePayload = {}) {
+export async function recordPickupDeliverySchedule(
+  workIdentifier: string | number,
+  schedulePayload: PickupDeliverySchedulePayload = {}
+): Promise<{ success: boolean; data?: unknown; error?: string }> {
   if (!isSupabaseConfigured() || !workIdentifier) return { success: false };
   try {
     const { workId, workNumber } = await resolveWorkIdAndNumber(workIdentifier);
@@ -1019,18 +1305,18 @@ export async function recordPickupDeliverySchedule(workIdentifier, schedulePaylo
       work_id: workId,
       work_number: workNumber || formatOrderId(workIdentifier),
       schedule_type: schedulePayload.scheduleType === 'Delivery' ? 'Delivery' : 'Pickup',
-      scheduled_date: schedulePayload.scheduleDate || new Date().toISOString().split('T')[0],
-      slot_label: schedulePayload.scheduleSlot || schedulePayload.deliverySlot || 'Morning (09:00 AM - 12:00 PM)',
-      pickup_time_display: schedulePayload.pickupTime || null,
-      delivery_slot_display: schedulePayload.deliverySlot || schedulePayload.scheduleSlot || null,
-      assigned_driver_name: schedulePayload.assignedDriver || schedulePayload.assignedRider || null,
-      assigned_driver_full: schedulePayload.assignedDriverFull || null,
-      driver_phone: schedulePayload.riderPhone || null,
-      vehicle_number: schedulePayload.vehicleNo || null,
-      route_zone: schedulePayload.routeZone || null,
-      address_text: schedulePayload.address || null,
-      status: schedulePayload.status || 'Scheduled',
-      notes: schedulePayload.driverInstructions || schedulePayload.notes || null,
+      scheduled_date: toStringValue(schedulePayload.scheduleDate, new Date().toISOString().split('T')[0]),
+      slot_label: toStringValue(schedulePayload.scheduleSlot || schedulePayload.deliverySlot, 'Morning (09:00 AM - 12:00 PM)'),
+      pickup_time_display: toNullableString(schedulePayload.pickupTime),
+      delivery_slot_display: toNullableString(schedulePayload.deliverySlot || schedulePayload.scheduleSlot),
+      assigned_driver_name: toNullableString(schedulePayload.assignedDriver || schedulePayload.assignedRider),
+      assigned_driver_full: toNullableString(schedulePayload.assignedDriverFull),
+      driver_phone: toNullableString(schedulePayload.riderPhone),
+      vehicle_number: toNullableString(schedulePayload.vehicleNo),
+      route_zone: toNullableString(schedulePayload.routeZone),
+      address_text: toNullableString(schedulePayload.address),
+      status: toStringValue(schedulePayload.status, 'Scheduled'),
+      notes: toNullableString(schedulePayload.driverInstructions || schedulePayload.notes),
       updated_at: new Date().toISOString(),
     };
 
@@ -1040,17 +1326,31 @@ export async function recordPickupDeliverySchedule(workIdentifier, schedulePaylo
       .select()
       .maybeSingle();
 
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toErrorMessage(error, 'Failed to record schedule') };
     return { success: true, data };
   } catch (err) {
-    return { success: false, error: err.message };
+    return { success: false, error: toErrorMessage(err, 'Failed to record schedule') };
   }
+}
+
+interface CustomerAddressInput extends UnknownRecord {
+  label?: string | null;
+  address_label?: string | null;
+  addressLine?: string | null;
+  address_line?: string | null;
+  city?: string | null;
+  pincode?: string | number | null;
+  mapLink?: string | null;
+  map_link?: string | null;
+  altPhone?: string | null;
+  alternate_phone?: string | null;
+  email?: string | null;
 }
 
 /**
  * Reads customer additional addresses from washdoor_customer_addresses.
  */
-export async function fetchCustomerAddresses(customerId) {
+export async function fetchCustomerAddresses(customerId: string | number): Promise<ServiceResult<CustomerAddressRow[]>> {
   if (!isSupabaseConfigured() || !customerId) return { data: [], error: null };
   try {
     const cleanCustId = formatCustomerId(customerId);
@@ -1058,16 +1358,20 @@ export async function fetchCustomerAddresses(customerId) {
       .from('washdoor_customer_addresses')
       .select('*')
       .eq('customer_id', cleanCustId);
-    return { data: !error && Array.isArray(data) ? data : [], error: error || null };
+    if (error) return { data: [], error: toErrorMessage(error, 'Failed to fetch customer addresses') };
+    return { data: Array.isArray(data) ? (data as CustomerAddressRow[]) : [], error: null };
   } catch (err) {
-    return { data: [], error: err };
+    return { data: [], error: toErrorMessage(err, 'Failed to fetch customer addresses') };
   }
 }
 
 /**
  * Persists customer additional addresses (1-5) into washdoor_customer_addresses.
  */
-export async function saveCustomerAddresses(customerId, addresses = []) {
+export async function saveCustomerAddresses(
+  customerId: string | number,
+  addresses: CustomerAddressInput[] = []
+): Promise<{ success: boolean; data?: CustomerAddressRow[]; error?: string }> {
   if (!isSupabaseConfigured() || !customerId || !Array.isArray(addresses)) {
     return { success: false };
   }
@@ -1078,7 +1382,7 @@ export async function saveCustomerAddresses(customerId, addresses = []) {
       .delete()
       .eq('customer_id', cleanCustId);
 
-    if (deleteError) return { success: false, error: deleteError.message };
+    if (deleteError) return { success: false, error: toErrorMessage(deleteError, 'Failed to replace customer addresses') };
 
     const allowedLabels = ['Home', 'Office', 'Other'];
     const rows = addresses
@@ -1099,43 +1403,76 @@ export async function saveCustomerAddresses(customerId, addresses = []) {
           pincode: /^[0-9]{6}$/.test(String(address.pincode || '').trim())
             ? String(address.pincode).trim()
             : null,
-          map_link: String(address.mapLink || address.map_link || '').trim() || null,
-          alternate_phone: String(address.altPhone || address.alternate_phone || '').replace(/\D/g, '').slice(-10) || null,
-          email: String(address.email || '').trim() || null,
+          map_link: toNullableString(address.mapLink || address.map_link),
+          alternate_phone: toNullableString(String(address.altPhone || address.alternate_phone || '').replace(/\D/g, '').slice(-10)),
+          email: toNullableString(address.email),
           is_default: idx === 0,
         };
       });
 
     if (rows.length === 0) return { success: true, data: [] };
     const { data, error } = await supabase.from('washdoor_customer_addresses').insert(rows).select();
-    return { success: !error, data: data || [], error: error?.message || null };
+    if (error) return { success: false, error: toErrorMessage(error, 'Failed to save customer addresses') };
+    return { success: true, data: (data as CustomerAddressRow[] | null) ?? [] };
   } catch (err) {
-    return { success: false, error: err.message };
+    return { success: false, error: toErrorMessage(err, 'Failed to save customer addresses') };
   }
+}
+
+interface HeldOrderPayload extends UnknownRecord {
+  customer_id?: string | number | null;
+  customerName?: string | null;
+  customer_name?: string | null;
+  mobile?: string | null;
+  mobile_number?: string | null;
+  cart?: unknown;
+  cart_items?: unknown;
+  subtotal?: number | string | null;
+  gstAmount?: number | string | null;
+  tax_amount?: number | string | null;
+  grandTotal?: number | string | null;
+  total_amount?: number | string | null;
+  specialNotes?: string | null;
+  special_notes?: string | null;
+  held_by?: string | null;
+}
+
+interface AuditLogEntryInput extends UnknownRecord {
+  entity_name?: string;
+  record_id?: string | number | null;
+  work_id?: string | number | null;
+  operation?: string;
+  old_data?: unknown;
+  new_data?: unknown;
+  changed_by_name?: string;
+  changed_by_role?: string;
+  entity_label?: string;
+  category?: string;
+  details?: string;
 }
 
 /**
  * Persists a parked/held POS order to washdoor_held_orders.
  */
-export async function saveHeldOrder(heldPayload = {}) {
+export async function saveHeldOrder(heldPayload: HeldOrderPayload = {}): Promise<{ success: boolean; data?: unknown; error?: string | null }> {
   if (!isSupabaseConfigured()) return { success: false };
   try {
     const row = {
-      customer_id: heldPayload.customer_id || null,
-      customer_name: heldPayload.customerName || heldPayload.customer_name || 'Walk-In Customer',
-      mobile_number: heldPayload.mobile || heldPayload.mobile_number || null,
-      cart_items: heldPayload.cart || heldPayload.cart_items || [],
-      subtotal: Number(heldPayload.subtotal || 0),
-      tax_amount: Number(heldPayload.gstAmount || heldPayload.tax_amount || 0),
-      total_amount: Number(heldPayload.grandTotal || heldPayload.total_amount || 0),
-      special_notes: heldPayload.specialNotes || heldPayload.special_notes || null,
-      held_by: heldPayload.held_by || 'Store Staff',
+      customer_id: toNullableString(heldPayload.customer_id),
+      customer_name: toStringValue(heldPayload.customerName || heldPayload.customer_name, 'Walk-In Customer'),
+      mobile_number: toNullableString(heldPayload.mobile || heldPayload.mobile_number),
+      cart_items: heldPayload.cart ?? heldPayload.cart_items ?? [],
+      subtotal: toNumber(heldPayload.subtotal, 0),
+      tax_amount: toNumber(heldPayload.gstAmount ?? heldPayload.tax_amount, 0),
+      total_amount: toNumber(heldPayload.grandTotal ?? heldPayload.total_amount, 0),
+      special_notes: toNullableString(heldPayload.specialNotes || heldPayload.special_notes),
+      held_by: toStringValue(heldPayload.held_by, 'Store Staff'),
       status: 'Held',
     };
     const { data, error } = await supabase.from('washdoor_held_orders').insert([row]).select().maybeSingle();
-    return { success: !error, data, error: error?.message || null };
+    return { success: !error, data, error: error ? toErrorMessage(error, 'Failed to save held order') : null };
   } catch (err) {
-    return { success: false, error: err.message };
+    return { success: false, error: toErrorMessage(err, 'Failed to save held order') };
   }
 }
 
@@ -1154,38 +1491,41 @@ export async function recordAuditLogEntry({
   entity_label = '',
   category = '',
   details = '',
-}) {
+}: AuditLogEntryInput): Promise<{ success: boolean; error?: string }> {
   const activeStaff = getActiveStaffProfile();
   const staffName = (changed_by_name && String(changed_by_name).trim()) ? String(changed_by_name).trim() : activeStaff.name;
   const staffRole = (changed_by_role && String(changed_by_role).trim()) ? String(changed_by_role).trim() : (activeStaff.role || 'Staff');
   const resolvedCategory = category || (entity_name === 'customers' ? 'customer' : operation === 'DELETE' ? 'system' : 'lifecycle');
 
+  const newDataRecord = asRecord(new_data);
+
   // Always record to local audit trail with exact timestamp & staff details
   logAuditEvent({
     action: `${entity_name === 'customers' ? 'Customer' : 'Order'} ${operation}`,
     module: entity_name === 'customers' ? 'Customer Directory' : 'POS & Order Lifecycle',
-    entity: entity_label || new_data?.order_number || new_data?.customer_code || record_id || 'System',
+    entity: entity_label || toNullableString(newDataRecord.order_number) || toNullableString(newDataRecord.customer_code) || toNullableString(record_id) || 'System',
     entityType: entity_name === 'customers' ? 'Customer' : 'Order',
     category: resolvedCategory,
     format: operation,
     actor: staffName,
     actorRole: staffRole,
-    details: details || `${operation} on ${entity_name}: ${new_data ? JSON.stringify(new_data) : (entity_label || record_id || '')}`,
-    oldValue: old_data,
-    newValue: new_data,
+    details: details || `${operation} on ${entity_name}: ${new_data ? JSON.stringify(new_data) : (entity_label || toNullableString(record_id) || '')}`,
+    oldValue: asRecord(old_data) ?? null,
+    newValue: asRecord(new_data) ?? null,
     severity: operation === 'DELETE' ? 'danger' : operation === 'INSERT' ? 'success' : 'info',
   });
 
   if (!isSupabaseConfigured()) return { success: false };
   try {
-    let resolvedWorkId = work_id;
+    let resolvedWorkId: string | null = toNullableString(work_id);
     if (!resolvedWorkId && record_id && entity_name !== 'customers') {
       const resolved = await resolveWorkIdAndNumber(record_id);
       resolvedWorkId = resolved.workId;
     }
+    const recordIdStr = toNullableString(record_id);
     const targetId = resolvedWorkId || (
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(record_id || ''))
-        ? record_id
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(recordIdStr || ''))
+        ? recordIdStr
         : '00000000-0000-0000-0000-000000000000'
     );
 
@@ -1199,7 +1539,7 @@ export async function recordAuditLogEntry({
       changed_by_name: staffName,
     }]);
     if (error) {
-      console.warn('washdoor_audit_logs insert note:', error.message);
+      console.warn('washdoor_audit_logs insert note:', toErrorMessage(error, 'Audit log insert warning'));
     }
     return { success: !error };
   } catch {
@@ -1229,6 +1569,32 @@ export async function getSupabaseAuditLogs(limit = 150) {
   }
 }
 
+interface PaymentLedgerInput extends UnknownRecord {
+  work_id?: string | number | null;
+  work_number?: string | number | null;
+  customer_id?: string | null;
+  amount?: number | string | null;
+  payment_mode?: string | null;
+  reference_number?: string | null;
+  notes?: string | null;
+  collected_by?: string | null;
+  entry_type?: string | null;
+}
+
+interface StatusHistoryInput extends UnknownRecord {
+  work_id?: string | number | null;
+  work_number?: string | number | null;
+  entity_type?: string | null;
+  old_status?: string | null;
+  new_status: string;
+  changed_by_name?: string | null;
+  changed_by_role?: string | null;
+  stage?: string | null;
+  action_label?: string | null;
+  step_name?: string | null;
+  remarks?: string | null;
+}
+
 /**
  * Inserts a double-entry payment transaction into washdoor_payment_ledger.
  */
@@ -1242,34 +1608,35 @@ export async function recordPaymentLedger({
   notes = null,
   collected_by = 'Store Staff',
   entry_type = 'Initial_Advance'
-}) {
-  if (!isSupabaseConfigured() || !amount || Number(amount) <= 0) return { success: false };
+}: PaymentLedgerInput): Promise<{ success: boolean }> {
+  if (!isSupabaseConfigured() || !amount || toNumber(amount, 0) <= 0) return { success: false };
   try {
     const { workId, workNumber: resolvedNum } = await resolveWorkIdAndNumber(work_id || work_number);
     if (!workId) return { success: false };
 
-    const cleanMode = ['Cash', 'UPI', 'Card', 'NetBanking', 'Wallet', 'Razorpay', 'PhonePe', 'Credit'].includes(payment_mode)
-      ? payment_mode
-      : String(payment_mode).toLowerCase().includes('upi') ? 'UPI'
-      : String(payment_mode).toLowerCase().includes('card') ? 'Card'
+    const paymentModeStr = toStringValue(payment_mode, 'Cash');
+    const cleanMode = ['Cash', 'UPI', 'Card', 'NetBanking', 'Wallet', 'Razorpay', 'PhonePe', 'Credit'].includes(paymentModeStr)
+      ? paymentModeStr
+      : paymentModeStr.toLowerCase().includes('upi') ? 'UPI'
+      : paymentModeStr.toLowerCase().includes('card') ? 'Card'
       : 'Cash';
 
     const { error } = await supabase.from('washdoor_payment_ledger').insert([{
       work_id: workId,
-      work_number: resolvedNum || work_number || formatOrderId(work_id),
-      customer_id: customer_id || 'Counter Customer',
-      entry_type,
+      work_number: resolvedNum || toNullableString(work_number) || formatOrderId(work_id ?? ''),
+      customer_id: toStringValue(customer_id, 'Counter Customer'),
+      entry_type: toStringValue(entry_type, 'Initial_Advance'),
       payment_mode: cleanMode,
-      amount: Number(amount),
-      reference_number: reference_number || null,
-      notes: notes || null,
-      collected_by: collected_by || 'Store Staff',
+      amount: toNumber(amount, 0),
+      reference_number: toNullableString(reference_number),
+      notes: toNullableString(notes),
+      collected_by: toStringValue(collected_by, 'Store Staff'),
     }]);
 
-    if (error) console.warn('washdoor_payment_ledger insert note:', error.message);
+    if (error) console.warn('washdoor_payment_ledger insert note:', toErrorMessage(error, 'Payment ledger insert warning'));
     return { success: !error };
   } catch (err) {
-    console.warn('recordPaymentLedger warning:', err.message);
+    console.warn('recordPaymentLedger warning:', toErrorMessage(err, 'Payment ledger warning'));
     return { success: false };
   }
 }
@@ -1289,7 +1656,7 @@ export async function recordStatusHistory({
   action_label = '',
   step_name = 'Status Update',
   remarks = null,
-}) {
+}: StatusHistoryInput): Promise<{ success: boolean }> {
   if (!new_status) return { success: false };
   const activeStaff = getActiveStaffProfile();
   const staffName = (changed_by_name && String(changed_by_name).trim()) ? String(changed_by_name).trim() : activeStaff.name;
@@ -1297,27 +1664,28 @@ export async function recordStatusHistory({
     ? changed_by_role
     : (['Admin', 'Staff', 'Driver', 'QC_Inspector', 'Customer', 'System'].includes(activeStaff.role) ? activeStaff.role : 'Staff');
 
-  const resolvedStage = ['Pickup', 'Shop', 'Processing', 'Delivery', 'Payment'].includes(stage)
-    ? stage
+  const stageStr = toStringValue(stage);
+  const resolvedStage = ['Pickup', 'Shop', 'Processing', 'Delivery', 'Payment'].includes(stageStr)
+    ? stageStr
     : String(new_status).toLowerCase().includes('deliver') ? 'Delivery'
     : String(new_status).toLowerCase().includes('pickup') ? 'Pickup'
     : String(new_status).toLowerCase().includes('paid') ? 'Payment'
     : 'Processing';
 
-  const cleanFallbackNum = work_number || (work_id ? formatOrderId(work_id) : 'Order');
+  const cleanFallbackNum = toStringValue(work_number) || (work_id ? formatOrderId(work_id) : 'Order');
 
   // Always record workflow step locally for instant UI timeline & staff tracking
   logWorkflowStep({
-    workId: work_id,
+    workId: toNullableString(work_id),
     orderNumber: cleanFallbackNum,
-    stepName: step_name,
-    stage: resolvedStage,
-    oldStatus: old_status,
-    newStatus: new_status,
+    stepName: toStringValue(step_name, 'Status Update'),
+    stage: resolvedStage as 'Pickup' | 'Shop' | 'Processing' | 'Delivery' | 'Payment',
+    oldStatus: toNullableString(old_status),
+    newStatus: toStringValue(new_status),
     staffName,
     staffRole,
-    remarks: remarks || `${step_name}: ${old_status ? `${old_status} → ` : ''}${new_status}`,
-    entityType: entity_type,
+    remarks: toNullableString(remarks) || `${toStringValue(step_name, 'Status Update')}: ${old_status ? `${toStringValue(old_status)} -> ` : ''}${toStringValue(new_status)}`,
+    entityType: toStringValue(entity_type, 'Order'),
   });
 
   if (!isSupabaseConfigured()) return { success: false };
@@ -1371,13 +1739,32 @@ export async function recordStatusHistory({
 /**
  * Records customer-specific notes and internal store remarks in washdoor_order_notes.
  */
+interface OrderNoteInput extends UnknownRecord {
+  work_id?: string | number | null;
+  work_number?: string | number | null;
+  note_type?: string | null;
+  content?: string | null;
+  author?: string | null;
+}
+
+interface CustomerMessageInput extends UnknownRecord {
+  work_id?: string | number | null;
+  work_number?: string | number | null;
+  customer_id?: string | null;
+  channel?: string | null;
+  category?: string | null;
+  recipient_phone?: string | null;
+  message_body?: string | null;
+  sent_by?: string | null;
+}
+
 export async function recordOrderNote({
   work_id,
   work_number,
   note_type = 'Customer_Instruction',
   content,
   author = 'Staff'
-}) {
+}: OrderNoteInput): Promise<{ success: boolean }> {
   if (!isSupabaseConfigured() || !content) return { success: false };
   try {
     const { workId } = await resolveWorkIdAndNumber(work_id || work_number);
@@ -1385,10 +1772,10 @@ export async function recordOrderNote({
 
     await supabase.from('washdoor_order_notes').insert([{
       work_id: workId,
-      note_type: note_type,
-      content: content,
-      created_by_name: author || 'Staff',
-      is_customer_visible: note_type === 'Customer_Instruction',
+      note_type: toStringValue(note_type, 'Customer_Instruction'),
+      content: toStringValue(content),
+      created_by_name: toStringValue(author, 'Staff'),
+      is_customer_visible: toStringValue(note_type, 'Customer_Instruction') === 'Customer_Instruction',
     }]);
     return { success: true };
   } catch {
@@ -1408,23 +1795,24 @@ export async function recordCustomerMessage({
   recipient_phone,
   message_body,
   sent_by = 'System Bot'
-}) {
+}: CustomerMessageInput): Promise<{ success: boolean }> {
   if (!isSupabaseConfigured() || !message_body) return { success: false };
   try {
     const { workId } = await resolveWorkIdAndNumber(work_id || work_number);
     if (!workId) return { success: false };
 
-    const cleanChannel = ['WhatsApp', 'SMS', 'Email'].includes(channel) ? channel : 'WhatsApp';
+    const channelStr = toStringValue(channel, 'WhatsApp');
+    const cleanChannel = ['WhatsApp', 'SMS', 'Email'].includes(channelStr) ? channelStr : 'WhatsApp';
 
     await supabase.from('washdoor_customer_messages').insert([{
       work_id: workId,
-      customer_id: customer_id || 'Counter Customer',
+      customer_id: toStringValue(customer_id, 'Counter Customer'),
       channel: cleanChannel,
-      template_category: category || 'orderReceived',
-      recipient_phone: recipient_phone || 'Customer Phone',
-      message_body: message_body,
+      template_category: toStringValue(category, 'orderReceived'),
+      recipient_phone: toStringValue(recipient_phone, 'Customer Phone'),
+      message_body: toStringValue(message_body),
       delivery_status: 'Sent',
-      sent_by: sent_by || 'System Bot',
+      sent_by: toStringValue(sent_by, 'System Bot'),
     }]);
     return { success: true };
   } catch {
@@ -1433,8 +1821,8 @@ export async function recordCustomerMessage({
 }
 
 // Helper to format any Customer ID into canonical CUST-00001 (5-digit padded) format
-export function formatCustomerId(id) {
-  if (!id) return 'CUST-00001';
+export function formatCustomerId(id: string | number | null | undefined): string {
+  if (id === null || id === undefined || id === '') return 'CUST-00001';
   const str = String(id).trim();
   const match = str.match(/CUST-(\d+)/i) || str.match(/\d+/);
   if (match) {
@@ -1445,8 +1833,8 @@ export function formatCustomerId(id) {
 }
 
 // Helper to format any Order ID into standardized ORD00001 (5-digit zero padded, starting with ORD)
-export function formatOrderId(id) {
-  if (!id) return 'ORD00001';
+export function formatOrderId(id: string | number | null | undefined): string {
+  if (id === null || id === undefined || id === '') return 'ORD00001';
   const str = String(id).trim();
   const match = str.match(/(?:ORD|ORDER|WORK)-?(\d+)/i) || str.match(/\d+/);
   if (match) {
@@ -1598,19 +1986,21 @@ export async function getNextCustomerId() {
 }
 
 // Convert customer_works row into UI Customer shape
-function extractCleanStaffNotes(raw) {
+function extractCleanStaffNotes(raw: unknown): string | null {
   if (raw === null || raw === undefined) return null;
   if (typeof raw === 'object') {
-    const nested = raw.staff_notes || raw.internal_comments || raw.notes;
+    const obj = asRecord(raw);
+    const nested = obj.staff_notes || obj.internal_comments || obj.notes;
     return typeof nested === 'string' && nested.trim() ? nested.trim() : null;
   }
   const str = String(raw).trim();
   if (!str) return null;
   if (str.startsWith('{') || str.startsWith('[')) {
     try {
-      const parsed = JSON.parse(str);
+      const parsed = JSON.parse(str) as unknown;
       if (parsed && typeof parsed === 'object') {
-        const nested = parsed.staff_notes || parsed.internal_comments || parsed.notes;
+        const obj = asRecord(parsed);
+        const nested = obj.staff_notes || obj.internal_comments || obj.notes;
         return typeof nested === 'string' && nested.trim() ? nested.trim() : null;
       }
     } catch {
@@ -1622,7 +2012,7 @@ function extractCleanStaffNotes(raw) {
   return str;
 }
 
-const GENERIC_CUSTOMER_DEFAULTS = {
+const GENERIC_CUSTOMER_DEFAULTS: Record<string, unknown> = {
   customer_classification: 'Regular Customer',
   customerClassification: 'Regular Customer',
   price_list: 'Standard',
@@ -1643,7 +2033,7 @@ const GENERIC_CUSTOMER_DEFAULTS = {
   service_category: 'Wash & Steam Press',
 };
 
-function isMeaningfulCustomerField(key, val) {
+function isMeaningfulCustomerField(key: string, val: unknown): boolean {
   if (val === undefined || val === null || val === '') return false;
   if (Array.isArray(val) && val.length === 0) return false;
   if (typeof val === 'number' && val === 0 && (
@@ -1663,16 +2053,16 @@ function isMeaningfulCustomerField(key, val) {
   )) {
     return false;
   }
-  if (GENERIC_CUSTOMER_DEFAULTS[key] && val === GENERIC_CUSTOMER_DEFAULTS[key]) {
+  if (GENERIC_CUSTOMER_DEFAULTS[key] !== undefined && val === GENERIC_CUSTOMER_DEFAULTS[key]) {
     return false;
   }
   return true;
 }
 
-function mergeCustomerData(target, source) {
+function mergeCustomerData<T extends UnknownRecord>(target: T | null | undefined, source: UnknownRecord | null | undefined): T | UnknownRecord | null | undefined {
   if (!source) return target;
   if (!target) return { ...source };
-  const merged = { ...target };
+  const merged: UnknownRecord = { ...target };
   Object.keys(source).forEach((key) => {
     const incomingVal = source[key];
     const currentVal = merged[key];
@@ -1680,18 +2070,18 @@ function mergeCustomerData(target, source) {
       merged[key] = incomingVal;
     }
   });
-  return merged;
+  return merged as T;
 }
 
-function finalizeCustomerRecord(c) {
+function finalizeCustomerRecord(c: UnknownRecord | null | undefined): UnknownRecord | null | undefined {
   if (!c) return c;
   const cleanInternal = extractCleanStaffNotes(c.internal_comments);
   const cleanNotes = extractCleanStaffNotes(c.notes) || cleanInternal;
-  const zone = c.service_zone || c.area_service_zone || c.areaServiceZone || 'Zone 1';
-  const lang = c.communication_lang || c.preferred_language || c.preferredCommunicationLanguage || 'English';
-  const commPref = c.communication_pref || c.communicationPreference || 'WhatsApp';
-  const classification = c.customer_classification || c.customerClassification || 'Regular Customer';
-  const status = c.customer_status || c.customerStatus || 'Active';
+  const zone = toStringValue(c.service_zone || c.area_service_zone || c.areaServiceZone, 'Zone 1');
+  const lang = toStringValue(c.communication_lang || c.preferred_language || c.preferredCommunicationLanguage, 'English');
+  const commPref = toStringValue(c.communication_pref || c.communicationPreference, 'WhatsApp');
+  const classification = toStringValue(c.customer_classification || c.customerClassification, 'Regular Customer');
+  const status = toStringValue(c.customer_status || c.customerStatus, 'Active');
 
   return {
     ...c,
@@ -1699,7 +2089,7 @@ function finalizeCustomerRecord(c) {
     customerClassification: classification,
     customer_status: status,
     customerStatus: status,
-    price_list: c.price_list || 'Standard',
+    price_list: toStringValue(c.price_list, 'Standard'),
     service_zone: zone,
     area_service_zone: zone,
     areaServiceZone: zone,
@@ -1708,7 +2098,7 @@ function finalizeCustomerRecord(c) {
     communication_lang: lang,
     preferred_language: lang,
     preferredCommunicationLanguage: lang,
-    marketing_source: c.marketing_source || 'Walk-in',
+    marketing_source: toStringValue(c.marketing_source, 'Walk-in'),
     default_discount: c.default_discount ?? c.default_discount_pct ?? 0,
     credit_limit: c.credit_limit ?? 0,
     internal_comments: cleanInternal,
@@ -1780,20 +2170,21 @@ function mapMasterCustomerRow(r) {
   };
 }
 
-export function mapCustomerWorkRow(row) {
+export function mapCustomerWorkRow(row: CustomerWorkRow | null | undefined): UnknownRecord | null {
   if (!row) return null;
   const custId = formatCustomerId(row.customer_id || 'CUST-00001');
 
   // Extract customer profile stored in items array (avoid treating garment line items as profile metadata)
-  const items = Array.isArray(row.items) ? row.items : [];
-  const profileItem = items.find((i) => i && (
-    i.type === 'customer_registration' ||
-    i.type === 'customer_profile' ||
-    i.company_name !== undefined ||
-    i.date_of_birth !== undefined ||
-    i.price_list !== undefined ||
-    i.gst_number !== undefined
-  )) || {};
+  const items = Array.isArray(row.items) ? (row.items as unknown[]) : [];
+  const profileItem = asRecord(items.find((i) => {
+    const rec = asRecord(i);
+    return rec.type === 'customer_registration' ||
+      rec.type === 'customer_profile' ||
+      rec.company_name !== undefined ||
+      rec.date_of_birth !== undefined ||
+      rec.price_list !== undefined ||
+      rec.gst_number !== undefined;
+  }));
 
   const cleanInternal =
     extractCleanStaffNotes(profileItem.internal_comments) ||
@@ -1803,61 +2194,62 @@ export function mapCustomerWorkRow(row) {
     extractCleanStaffNotes(row.special_instructions) ||
     cleanInternal ||
     null;
-  const zone = profileItem.area_service_zone || profileItem.service_zone || null;
-  const lang = profileItem.preferred_language || profileItem.communication_lang || null;
-  const commPref = profileItem.communication_pref || null;
+  const zone = toNullableString(profileItem.area_service_zone || profileItem.service_zone);
+  const lang = toNullableString(profileItem.preferred_language || profileItem.communication_lang);
+  const commPref = toNullableString(profileItem.communication_pref);
+  const additionalAddresses = Array.isArray(profileItem.additional_addresses) ? profileItem.additional_addresses : [];
 
   return {
     id: custId,
     customerId: custId,
     customer_id: custId,
     customer_code: custId,
-    customer_name: row.customer_name || '',
-    customerName: row.customer_name || '',
+    customer_name: toStringValue(row.customer_name),
+    customerName: toStringValue(row.customer_name),
     country_code: '+91',
     countryCode: '+91',
-    mobile_number: row.mobile_number || '',
-    mobileNumber: row.mobile_number || '',
-    alternate_phone: row.alternate_phone || null,
-    alternatePhoneNumber: row.alternate_phone || null,
-    email: row.email || null,
-    address: row.delivery_address || '',
-    streetArea: row.delivery_address || '',
-    city: profileItem.city || '',
-    pincode: profileItem.pincode || null,
-    additional_addresses: Array.isArray(profileItem.additional_addresses) ? profileItem.additional_addresses : [],
-    additionalAddresses: Array.isArray(profileItem.additional_addresses) ? profileItem.additional_addresses : [],
-    company_name: profileItem.company_name || null,
-    companyName: profileItem.company_name || null,
-    gst_number: profileItem.gst_number || null,
-    gstNumber: profileItem.gst_number || null,
-    service_zone: zone || 'Zone 1',
-    area_service_zone: zone || 'Zone 1',
-    areaServiceZone: zone || 'Zone 1',
+    mobile_number: toStringValue(row.mobile_number),
+    mobileNumber: toStringValue(row.mobile_number),
+    alternate_phone: toNullableString(row.alternate_phone),
+    alternatePhoneNumber: toNullableString(row.alternate_phone),
+    email: toNullableString(row.email),
+    address: toStringValue(row.delivery_address),
+    streetArea: toStringValue(row.delivery_address),
+    city: toStringValue(profileItem.city),
+    pincode: toNullableString(profileItem.pincode),
+    additional_addresses: additionalAddresses,
+    additionalAddresses,
+    company_name: toNullableString(profileItem.company_name),
+    companyName: toNullableString(profileItem.company_name),
+    gst_number: toNullableString(profileItem.gst_number),
+    gstNumber: toNullableString(profileItem.gst_number),
+    service_zone: toStringValue(zone, 'Zone 1'),
+    area_service_zone: toStringValue(zone, 'Zone 1'),
+    areaServiceZone: toStringValue(zone, 'Zone 1'),
     tax_exemption: Boolean(profileItem.tax_exemption),
-    date_of_birth: profileItem.date_of_birth || null,
-    anniversary_date: profileItem.anniversary_date || null,
-    special_occasion: profileItem.special_occasion || null,
-    special_occasion_date: profileItem.special_occasion_date || null,
-    map_link: profileItem.map_link || null,
-    communication_pref: commPref || 'WhatsApp',
-    communicationPreference: commPref || 'WhatsApp',
-    communication_lang: lang || 'English',
-    preferred_language: lang || 'English',
-    preferredCommunicationLanguage: lang || 'English',
+    date_of_birth: toNullableString(profileItem.date_of_birth),
+    anniversary_date: toNullableString(profileItem.anniversary_date),
+    special_occasion: toNullableString(profileItem.special_occasion),
+    special_occasion_date: toNullableString(profileItem.special_occasion_date),
+    map_link: toNullableString(profileItem.map_link),
+    communication_pref: toStringValue(commPref, 'WhatsApp'),
+    communicationPreference: toStringValue(commPref, 'WhatsApp'),
+    communication_lang: toStringValue(lang, 'English'),
+    preferred_language: toStringValue(lang, 'English'),
+    preferredCommunicationLanguage: toStringValue(lang, 'English'),
     dnd: profileItem.dnd !== undefined ? Boolean(profileItem.dnd) : false,
     internal_comments: cleanInternal,
     notes: cleanNotes,
-    order_preference: row.service_type || profileItem.order_preference || 'Wash & Steam Press',
-    orderPreference: row.service_type || profileItem.order_preference || 'Wash & Steam Press',
-    service_type: row.service_type || 'Wash & Steam Press',
-    service_category: row.service_type || 'Wash & Steam Press',
-    price_list: profileItem.price_list || 'Standard',
-    customer_classification: profileItem.customer_classification || 'Regular Customer',
-    customerClassification: profileItem.customer_classification || 'Regular Customer',
-    customer_status: profileItem.customer_status || 'Active',
-    tier: profileItem.tier || 'SILVER',
-    membership_id: profileItem.membership_id || null,
+    order_preference: toStringValue(row.service_type || profileItem.order_preference, 'Wash & Steam Press'),
+    orderPreference: toStringValue(row.service_type || profileItem.order_preference, 'Wash & Steam Press'),
+    service_type: toStringValue(row.service_type, 'Wash & Steam Press'),
+    service_category: toStringValue(row.service_type, 'Wash & Steam Press'),
+    price_list: toStringValue(profileItem.price_list, 'Standard'),
+    customer_classification: toStringValue(profileItem.customer_classification, 'Regular Customer'),
+    customerClassification: toStringValue(profileItem.customer_classification, 'Regular Customer'),
+    customer_status: toStringValue(profileItem.customer_status, 'Active'),
+    tier: toStringValue(profileItem.tier, 'SILVER'),
+    membership_id: toNullableString(profileItem.membership_id),
     membershipId: profileItem.membership_id || null,
     default_discount: profileItem.default_discount || 0,
     credit_limit: profileItem.credit_limit || 0,
@@ -2029,23 +2421,23 @@ export function mapCustomersTableRow(r) {
 }
 
 function createCustomerMerger() {
-  const orderedKeys = [];
-  const byKey = new Map();
-  const keyByPhone = new Map();
+  const orderedKeys: string[] = [];
+  const byKey = new Map<string, UnknownRecord>();
+  const keyByPhone = new Map<string, string>();
 
-  const normalizePhoneKey = (phone) => {
-    const digits = String(phone || '').replace(/\D/g, '');
+  const normalizePhoneKey = (phone: unknown): string => {
+    const digits = String(phone ?? '').replace(/\D/g, '');
     return digits.length >= 10 ? digits.slice(-10) : '';
   };
 
   return {
-    add(c) {
+    add(c: UnknownRecord | null | undefined) {
       if (!c) return;
-      const rawId = c.customer_id || c.customerId || c.customer_code || c.id;
+      const rawId = toNullableString(c.customer_id || c.customerId || c.customer_code || c.id);
       const phoneKey = normalizePhoneKey(c.mobile_number || c.mobileNumber);
       const existingKey =
         (rawId && byKey.has(rawId) ? rawId : null) ||
-        (phoneKey && keyByPhone.has(phoneKey) ? keyByPhone.get(phoneKey) : null);
+        (phoneKey && keyByPhone.has(phoneKey) ? keyByPhone.get(phoneKey) ?? null : null);
 
       if (existingKey) {
         byKey.set(existingKey, mergeCustomerData(byKey.get(existingKey), c));
@@ -2058,7 +2450,7 @@ function createCustomerMerger() {
         if (phoneKey) keyByPhone.set(phoneKey, key);
       }
     },
-    toList() {
+    toList(): UnknownRecord[] {
       return orderedKeys.map((k) => finalizeCustomerRecord(byKey.get(k)));
     },
   };
@@ -2068,7 +2460,7 @@ function createCustomerMerger() {
  * Searches real customer records in Supabase customers, customer_works, and washdoor_orders_master,
  * merging profile fields across rows so order records never mask full customer master details.
  */
-export async function searchCustomers(query) {
+export async function searchCustomers(query: string | null | undefined): Promise<{ data: UnknownRecord[]; error: unknown | null }> {
   if (!query || !query.trim()) {
     return getAllCustomers();
   }
@@ -2084,46 +2476,50 @@ export async function searchCustomers(query) {
 
     // Search all three tables in parallel while preserving master merge priority
     const [custResult, worksResult, masterResult] = await Promise.all([
-      supabase
-        .from('customers')
-        .select('*')
-        .or(`customer_name.ilike.%${q}%,mobile_number.ilike.%${q}%,address.ilike.%${q}%,customer_code.ilike.%${q}%`)
-        .order('created_at', { ascending: false })
-        .limit(30)
-        .then((res) => res)
-        .catch(() => ({ data: null })),
-      supabase
-        .from('customer_works')
-        .select('*')
-        .or(`customer_name.ilike.%${q}%,mobile_number.ilike.%${q}%,delivery_address.ilike.%${q}%,customer_id.ilike.%${q}%`)
-        .order('created_at', { ascending: false })
-        .limit(30)
-        .then((res) => res)
-        .catch((wErr) => {
-          console.warn('customer_works search note:', wErr);
-          return { data: null };
-        }),
-      supabase
-        .from('washdoor_orders_master')
-        .select('*')
-        .or(`customer_name.ilike.%${q}%,mobile_number.ilike.%${q}%,street_area.ilike.%${q}%,city.ilike.%${q}%,customer_id.ilike.%${q}%`)
-        .order('created_at', { ascending: false })
-        .limit(30)
-        .then((res) => res)
-        .catch((mErr) => {
-          console.warn('washdoor_orders_master search note:', mErr);
-          return { data: null };
-        }),
+      Promise.resolve(
+        supabase
+          .from('customers')
+          .select('*')
+          .or(`customer_name.ilike.%${q}%,mobile_number.ilike.%${q}%,address.ilike.%${q}%,customer_code.ilike.%${q}%`)
+          .order('created_at', { ascending: false })
+          .limit(30)
+      ).catch(() => ({ data: null, error: null })),
+      Promise.resolve(
+        supabase
+          .from('customer_works')
+          .select('*')
+          .or(`customer_name.ilike.%${q}%,mobile_number.ilike.%${q}%,delivery_address.ilike.%${q}%,customer_id.ilike.%${q}%`)
+          .order('created_at', { ascending: false })
+          .limit(30)
+      ).catch((wErr: unknown) => {
+        console.warn('customer_works search note:', wErr);
+        return { data: null, error: wErr };
+      }),
+      Promise.resolve(
+        supabase
+          .from('washdoor_orders_master')
+          .select('*')
+          .or(`customer_name.ilike.%${q}%,mobile_number.ilike.%${q}%,street_area.ilike.%${q}%,city.ilike.%${q}%,customer_id.ilike.%${q}%`)
+          .order('created_at', { ascending: false })
+          .limit(30)
+      ).catch((mErr: unknown) => {
+        console.warn('washdoor_orders_master search note:', mErr);
+        return { data: null, error: mErr };
+      }),
     ]);
 
-    if (custResult?.data && custResult.data.length > 0) {
-      custResult.data.forEach((r) => merger.add(mapMasterCustomerRow(r)));
+    const custData = asRecordArray((custResult as UnknownRecord | null)?.data);
+    const worksData = asRecordArray((worksResult as UnknownRecord | null)?.data);
+    const masterData = asRecordArray((masterResult as UnknownRecord | null)?.data);
+
+    if (custData.length > 0) {
+      custData.forEach((r) => merger.add(mapMasterCustomerRow(r)));
     }
-    if (!worksResult?.error && worksResult?.data) {
-      worksResult.data.forEach((r) => merger.add(mapCustomerWorkRow(r)));
+    if (worksData.length > 0) {
+      worksData.forEach((r) => merger.add(mapCustomerWorkRow(r)));
     }
-    if (!masterResult?.error && masterResult?.data) {
-      masterResult.data.forEach((r) => merger.add(mapMasterRowToOrder(r).customer));
+    if (masterData.length > 0) {
+      masterData.forEach((r) => merger.add(mapMasterRowToOrder(r).customer as UnknownRecord));
     }
 
     return { data: merger.toList(), error: null };
@@ -2137,8 +2533,8 @@ function mapCustomerWorkRowToOrder(row, factoryRow = null, scheduleRow = null, g
   const orderNum = row.work_number ? formatOrderId(row.work_number) : (row.work_id ? `ORD${String(row.work_id).slice(-5)}` : 'ORD00001');
   const custId = formatCustomerId(row.customer_id || 'CUST-00001');
   const rawStatus = row.work_status || 'order recived';
-  let internalNotesObj = {};
-  let garmentInspections = {};
+  let internalNotesObj: UnknownRecord = {};
+  let garmentInspections: Record<string, unknown> = {};
   if (row.internal_notes) {
     try {
       const parsed = typeof row.internal_notes === 'string' ? JSON.parse(row.internal_notes) : row.internal_notes;
@@ -2156,7 +2552,7 @@ function mapCustomerWorkRowToOrder(row, factoryRow = null, scheduleRow = null, g
 
   // Prefer customer_works.items, or reconstruct from washdoor_order_items; merge per-item careNotes
   const dbOrderItems = Array.isArray(garmentBundle?.orderItems) ? garmentBundle.orderItems : [];
-  let items = Array.isArray(row.items) && row.items.length > 0
+  const items = Array.isArray(row.items) && row.items.length > 0
     ? row.items.map((it, idx) => {
         const matchedDb = dbOrderItems[idx];
         return {
@@ -2188,13 +2584,13 @@ function mapCustomerWorkRowToOrder(row, factoryRow = null, scheduleRow = null, g
 
   // Hydrate & overlay normalized garment cards, inspections & photos from relational Supabase tables
   const dbCards = Array.isArray(garmentBundle?.cards) ? [...garmentBundle.cards].sort((a, b) => (a.unit_index || 0) - (b.unit_index || 0)) : [];
-  const dbInspectionsByCard = {};
+  const dbInspectionsByCard: Record<string, unknown> = {};
   (garmentBundle?.inspections || []).forEach((ins) => {
     if (ins.card_id && !dbInspectionsByCard[ins.card_id]) {
       dbInspectionsByCard[ins.card_id] = ins;
     }
   });
-  const dbPhotosByCard = {};
+  const dbPhotosByCard: Record<string, unknown> = {};
   (garmentBundle?.photos || []).forEach((ph) => {
     const key = ph.card_id || 'order';
     if (!dbPhotosByCard[key]) dbPhotosByCard[key] = [];
@@ -2215,7 +2611,7 @@ function mapCustomerWorkRowToOrder(row, factoryRow = null, scheduleRow = null, g
 
   if (dbCards.length > 0) {
     // Build unit_index -> cart piece key lookup
-    const unitKeyMap = {};
+    const unitKeyMap: Record<string, unknown> = {};
     let uIdx = 1;
     items.forEach((it) => {
       const q = Math.max(1, parseInt(it.qty || it.quantity || 1, 10));
@@ -2551,14 +2947,14 @@ export async function getOrders() {
       const workNumbers = realOrdersData.map((r) => r.work_number).filter(Boolean);
 
       // Hydrate dedicated logistics, schedules, garment cards, inspections, photos & line items
-      const factoryByWorkId = {};
-      const scheduleByWorkId = {};
-      const cardsByWorkId = {};
-      const inspByWorkId = {};
-      const photosByWorkId = {};
-      const itemsByOrderKey = {};
-      const statusHistByWorkId = {};
-      const liveActionsByWorkId = {};
+      const factoryByWorkId: Record<string, unknown> = {};
+      const scheduleByWorkId: Record<string, unknown> = {};
+      const cardsByWorkId: Record<string, unknown> = {};
+      const inspByWorkId: Record<string, unknown> = {};
+      const photosByWorkId: Record<string, unknown> = {};
+      const itemsByOrderKey: Record<string, unknown> = {};
+      const statusHistByWorkId: Record<string, unknown> = {};
+      const liveActionsByWorkId: Record<string, unknown> = {};
       if (workIds.length > 0) {
         try {
           const [facRes, schedRes, cardRes, inspRes, photoRes, orderItemsRes, histRes, actRes] = await Promise.all([
@@ -3120,7 +3516,7 @@ export async function deleteCustomer(id) {
  */
 export async function createOrderWithCustomer({
   existingCustomerId = null,
-  customerData = {},
+  customerData: UnknownRecord = {},
   orderType = 'walk-in',
   orderPreference = '',
   orderPreferenceNotes = '',
@@ -3369,7 +3765,7 @@ export async function createOrderWithCustomer({
         mode_of_transport: cleanCust.mode_of_transport || 'Mini Van',
         route_from_to: cleanCust.route_from_to || 'Store Central (Vellore Main) ➔ Factory Plant Unit 1',
         route_return: cleanCust.route_return || 'Factory Plant Unit 1 ➔ Store Central (Vellore Main)',
-        collected_by_staff: cleanCust.collected_by_staff || attendStaffVal,
+        collected_by_staff: cleanCust.collected_by_staff || cleanCust.attend_staff_name || cleanCust.assigned_staff || 'Counter Staff',
         plant_transit_status: cleanCust.plant_transit_status || 'Washing in Progress',
         garment_inspections: cleanCust.garment_inspections || cleanCust.inspections || {},
         expected_delivery_display: rawDelivery || '',
@@ -3532,7 +3928,7 @@ export async function createOrderWithCustomer({
         mode_of_transport: cleanCust.mode_of_transport || 'Mini Van',
         route_from_to: cleanCust.route_from_to || 'Store Central (Vellore Main) ➔ Factory Plant Unit 1',
         route_return: cleanCust.route_return || 'Factory Plant Unit 1 ➔ Store Central (Vellore Main)',
-        collected_by_staff: cleanCust.collected_by_staff || attendStaffVal,
+        collected_by_staff: cleanCust.collected_by_staff || cleanCust.attend_staff_name || cleanCust.assigned_staff || 'Counter Staff',
         assigned_driver: cleanCust.assigned_pickup_delivery_person || cleanCust.assigned_driver || cleanCust.assigned_staff || null,
         plant_transit_status: cleanCust.plant_transit_status || 'Order Intake Logged',
         rack_shelf_location: cleanCust.rack_shelf_location || cleanCust.rackShelfLocation || null,
@@ -3863,7 +4259,7 @@ function normalizeDbPaymentMethod(val) {
 /**
  * Updates order details, cart items, customer contact, service type and pricing in Supabase customer_works.
  */
-export async function updateOrder(orderIdentifier, updatePayload = {}) {
+export async function updateOrder(orderIdentifier: unknown, updatePayload: UnknownRecord = {}) {
   if (!isSupabaseConfigured()) {
     return { data: null, error: new Error('Supabase not configured') };
   }
@@ -4020,7 +4416,7 @@ export async function updateOrder(orderIdentifier, updatePayload = {}) {
       : `work_number.eq.${ordId},work_number.eq.${workIdPattern},work_number.eq.${orderIdPattern},work_number.eq.${formattedId}`;
 
     let existingRow = null;
-    let prevNotesObj = {};
+    let prevNotesObj: UnknownRecord = {};
     try {
       const { data: exData } = await supabase.from('customer_works').select('*').or(orFilter).limit(1).maybeSingle();
       if (exData) {
@@ -4514,7 +4910,7 @@ export async function updateOrder(orderIdentifier, updatePayload = {}) {
  * Guarantees immutability of canonical identifiers: order_id, work_id, order_number, work_number, created_at.
  * Automatically injects updated_at timestamp.
  */
-export async function updateOrderInSupabase(orderNumberOrId, updatePayload = {}) {
+export async function updateOrderInSupabase(orderNumberOrId: unknown, updatePayload: UnknownRecord = {}) {
   return updateOrder(orderNumberOrId, updatePayload);
 }
 
@@ -4653,7 +5049,7 @@ export async function fetchOrderGarmentBarcodes(identifier, cartItems = []) {
     const orderItems = Array.isArray(orderItemsRes.data) ? orderItemsRes.data : [];
     let cards = Array.isArray(cardsRes.data) ? [...cardsRes.data] : [];
     const expectedCards = [];
-    const unitKeyMap = {};
+    const unitKeyMap: Record<string, unknown> = {};
     const keyItems = Array.isArray(cartItems) && cartItems.length > 0 ? cartItems : orderItems;
     let unitIndex = 1;
 
@@ -4740,7 +5136,7 @@ export async function fetchOrderGarmentBarcodes(identifier, cartItems = []) {
       if (!refreshRes.error && Array.isArray(refreshRes.data)) cards = refreshRes.data;
     }
 
-    const patch = {};
+    const patch: UnknownRecord = {};
     cards
       .slice()
       .sort((a, b) => Number(a.unit_index || 0) - Number(b.unit_index || 0))

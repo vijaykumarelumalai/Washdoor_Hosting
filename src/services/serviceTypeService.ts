@@ -3,7 +3,7 @@
 // Supabase 'washdoor_service_types' is the source of truth; the shared local
 // service-type storage is kept in sync so existing modules keep working.
 
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.ts';
+import { supabase, isSupabaseConfigured } from './supabase/supabaseClient.ts';
 import {
   CUSTOM_SERVICE_TYPES_STORAGE_KEY,
   DEFAULT_SERVICE_TYPES,

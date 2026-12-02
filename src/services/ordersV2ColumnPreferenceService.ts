@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.ts';
+import { supabase, isSupabaseConfigured } from './supabase/supabaseClient.ts';
 import {
   ORDERS_V2_COLUMN_STORAGE_KEY,
   sanitizeOrdersV2Columns,

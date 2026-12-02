@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const dashPath = path.resolve(__dirname, '../components/DashboardModule.tsx');
-const auditPath = path.resolve(__dirname, '../components/AuditLogModule.tsx');
+const dashPath = path.resolve(__dirname, '../features/dashboard/components/DashboardModule.tsx');
+const auditPath = path.resolve(__dirname, '../features/audit-logs/components/AuditLogModule.tsx');
 const auditServicePath = path.resolve(__dirname, '../services/auditService.ts');
 const exportServicePath = path.resolve(__dirname, '../services/exportService.ts');
 
@@ -66,7 +66,7 @@ test('AuditLogModule.jsx includes Report Download audit events and multi-format 
 
 
 test('ReportsModule.jsx provides Report Download Audit Trail and multi-format exports', () => {
-  const reportsPath = path.resolve(__dirname, '../components/ReportsModule.tsx');
+  const reportsPath = path.resolve(__dirname, '../features/reports/components/ReportsModule.tsx');
   const content = fs.readFileSync(reportsPath, 'utf8');
 
   assert.match(content, /Report Download Audit Trail/i);
@@ -84,13 +84,13 @@ test('App.jsx provides topbar Reports & Audit button and renders ReportsModule o
   const appPath = path.resolve(__dirname, '../App.tsx');
   const content = fs.readFileSync(appPath, 'utf8');
 
-  assert.match(content, /import ReportsModule from '\.\/components\/ReportsModule'/);
+  assert.match(content, /import ReportsModule from '\.\/features\/reports'/);
   assert.match(content, /Reports &amp; Audit|Reports & Audit/);
   assert.match(content, /<ReportsModule/);
 });
 
 test('POSModule.jsx provides quick orders export button with Excel, PDF, and CSV options', () => {
-  const posPath = path.resolve(__dirname, '../components/POSModule.tsx');
+  const posPath = path.resolve(__dirname, '../features/orders/components/POSModule.tsx');
   const content = fs.readFileSync(posPath, 'utf8');
 
   assert.match(content, /handleExportPOSOrders/);
@@ -101,7 +101,7 @@ test('POSModule.jsx provides quick orders export button with Excel, PDF, and CSV
 });
 
 test('ReportsModule.jsx provides dynamic report date filters, live data preview, and dynamic download handling', () => {
-  const reportsPath = path.resolve(__dirname, '../components/ReportsModule.tsx');
+  const reportsPath = path.resolve(__dirname, '../features/reports/components/ReportsModule.tsx');
   const content = fs.readFileSync(reportsPath, 'utf8');
 
   assert.match(content, /reports-dynamic-filter-bar/);

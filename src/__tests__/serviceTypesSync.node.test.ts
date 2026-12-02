@@ -77,11 +77,11 @@ test('DEFAULT_SERVICE_TYPES matches the exact unified 6 options in order', async
 });
 
 test('Create, Edit, and SideEditPanel all use shared ServiceTypeSelect / useServiceTypes', () => {
-  const clothCart = fs.readFileSync(path.join(srcDir, 'components/ClothSelectionCart.tsx'), 'utf8');
-  const posModule = fs.readFileSync(path.join(srcDir, 'components/POSModule.tsx'), 'utf8');
-  const sideEdit = fs.readFileSync(path.join(srcDir, 'components/SideEditPanel.tsx'), 'utf8');
-  const editModal = fs.readFileSync(path.join(srcDir, 'components/EditOrderModal.tsx'), 'utf8');
-  const custForm = fs.readFileSync(path.join(srcDir, 'components/CustomerForm.tsx'), 'utf8');
+  const clothCart = fs.readFileSync(path.join(srcDir, 'features/garment-inspection/components/ClothSelectionCart.tsx'), 'utf8');
+  const posModule = fs.readFileSync(path.join(srcDir, 'features/orders/components/POSModule.tsx'), 'utf8');
+  const sideEdit = fs.readFileSync(path.join(srcDir, 'features/orders/components/SideEditPanel.tsx'), 'utf8');
+  const editModal = fs.readFileSync(path.join(srcDir, 'features/orders/components/EditOrderModal.tsx'), 'utf8');
+  const custForm = fs.readFileSync(path.join(srcDir, 'features/customers/components/CustomerForm.tsx'), 'utf8');
   const svcSelect = fs.readFileSync(path.join(srcDir, 'components/ServiceTypeSelect.tsx'), 'utf8');
 
   assert.match(clothCart, /<ServiceTypeSelect/);
@@ -118,8 +118,8 @@ test('formatServiceBreakdown formats per-service piece counts and total pieces a
 });
 
 test('POSModule and SideEditPanel preserve serviceType on services_allocated and use formatServiceBreakdown', () => {
-  const posModule = fs.readFileSync(path.join(srcDir, 'components/POSModule.tsx'), 'utf8');
-  const sideEdit = fs.readFileSync(path.join(srcDir, 'components/SideEditPanel.tsx'), 'utf8');
+  const posModule = fs.readFileSync(path.join(srcDir, 'features/orders/components/POSModule.tsx'), 'utf8');
+  const sideEdit = fs.readFileSync(path.join(srcDir, 'features/orders/components/SideEditPanel.tsx'), 'utf8');
 
   assert.match(posModule, /formatServiceBreakdown/);
   assert.match(sideEdit, /formatServiceBreakdown/);
@@ -129,7 +129,7 @@ test('POSModule and SideEditPanel preserve serviceType on services_allocated and
 });
 
 test('ClothSelectionCart uses catalog item price/base_price and spacious inline service input CSS', () => {
-  const clothCart = fs.readFileSync(path.join(srcDir, 'components/ClothSelectionCart.tsx'), 'utf8');
+  const clothCart = fs.readFileSync(path.join(srcDir, 'features/garment-inspection/components/ClothSelectionCart.tsx'), 'utf8');
   const clothCss = fs.readFileSync(path.join(srcDir, 'styles/ClothSelectionCart.css'), 'utf8');
 
   assert.doesNotMatch(clothCart, /resolveServicePrice/);
@@ -138,8 +138,8 @@ test('ClothSelectionCart uses catalog item price/base_price and spacious inline 
 });
 
 test('Orders v2 shares one canonical active service list with Inline Edit', () => {
-  const ordersV2 = fs.readFileSync(path.join(srcDir, 'components/OrdersV2.tsx'), 'utf8');
-  const ordersV2List = fs.readFileSync(path.join(srcDir, 'components/OrdersV2List.tsx'), 'utf8');
+  const ordersV2 = fs.readFileSync(path.join(srcDir, 'features/orders-v2/components/OrdersV2.tsx'), 'utf8');
+  const ordersV2List = fs.readFileSync(path.join(srcDir, 'features/orders-v2/components/OrdersV2List.tsx'), 'utf8');
 
   assert.match(ordersV2, /serviceTypes=\{serviceTypes\}/);
   assert.match(ordersV2, /isLoadingServiceTypes=\{isLoadingServiceTypes\}/);
@@ -157,12 +157,12 @@ test('Orders v2 shares one canonical active service list with Inline Edit', () =
 });
 
 test('Orders v2 service filtering covers multiple cart services and historical item aliases', () => {
-  const ordersV2List = fs.readFileSync(path.join(srcDir, 'components/OrdersV2List.tsx'), 'utf8');
+  const ordersV2Helpers = fs.readFileSync(path.join(srcDir, 'utils/ordersV2Helpers.ts'), 'utf8');
 
-  assert.match(ordersV2List, /getServiceFilterKeys[\s\S]*?svc\.names \|\| \[svc\.name\]/);
-  assert.match(ordersV2List, /raw\?\.service_category \|\| raw\?\.serviceCategory/);
-  assert.match(ordersV2List, /raw\?\.items, raw\?\.services_allocated, raw\?\.services/);
-  assert.match(ordersV2List, /item\?\.serviceType \|\| item\?\.service_type \|\| item\?\.service \|\| item\?\.category/);
+  assert.match(ordersV2Helpers, /getServiceFilterKeys[\s\S]*?svc\.names \|\| \[svc\.name\]/);
+  assert.match(ordersV2Helpers, /raw\?\.service_category \|\| raw\?\.serviceCategory/);
+  assert.match(ordersV2Helpers, /raw\?\.items, raw\?\.services_allocated, raw\?\.services/);
+  assert.match(ordersV2Helpers, /item\?\.serviceType \|\| item\?\.service_type \|\| item\?\.service \|\| item\?\.category/);
 });
 
 test('Shared ServiceTypeSelect persists new services through the Supabase master', () => {

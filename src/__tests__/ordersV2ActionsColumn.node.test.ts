@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const srcDir = path.resolve(__dirname, '..');
-const ordersV2List = fs.readFileSync(path.join(srcDir, 'components/OrdersV2List.tsx'), 'utf8').replace(/\r\n/g, '\n');
+const ordersV2List = fs.readFileSync(path.join(srcDir, 'features/orders-v2/components/OrdersV2List.tsx'), 'utf8').replace(/\r\n/g, '\n');
 const ordersV2Css = fs.readFileSync(path.join(srcDir, 'styles/OrdersV2.css'), 'utf8').replace(/\r\n/g, '\n');
 const columnsConfig = fs.readFileSync(path.join(srcDir, 'config/ordersV2ColumnsConfig.ts'), 'utf8').replace(/\r\n/g, '\n');
 
@@ -79,7 +79,7 @@ test('Orders v2 More Actions menu has one order-scoped anchor and closes on togg
   assert.ok(actionsBlock.includes('closeOrdersV2MoreMenu();'));
   assert.ok(actionsBlock.includes('openOrdersV2MoreMenu(event, orderId);'));
   assert.ok(actionsBlock.includes('aria-haspopup="true"'));
-  assert.ok(actionsBlock.includes('aria-expanded={ordersV2MoreMenu.anchorEl != null && String(ordersV2MoreMenu.orderId) === String(orderId)}'));
+  assert.ok(actionsBlock.includes('aria-expanded={ordersV2MoreMenu.anchorEl !== null && ordersV2MoreMenu.anchorEl !== undefined && String(ordersV2MoreMenu.orderId) === String(orderId)}'));
 });
 
 test('Orders v2 More Actions dropdown contains only View Order Details and Generate Invoice', () => {

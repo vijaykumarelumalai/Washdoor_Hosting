@@ -229,7 +229,7 @@ export function validateBusinessProfile(data: Partial<StoreSettings> = {}): Busi
   }
 
   // Phone (required, strictly 10 numeric digits)
-  const phoneVal = data.phone != null ? String(data.phone).trim() : '';
+  const phoneVal = data.phone !== null && data.phone !== undefined ? String(data.phone).trim() : '';
   const cleanPhone = normalizeMobileNumber(phoneVal);
   if (!phoneVal) {
     errors.phone = 'Phone number is required.';
@@ -242,7 +242,7 @@ export function validateBusinessProfile(data: Partial<StoreSettings> = {}): Busi
   }
 
   // Email (required, valid format)
-  const emailVal = data.email != null ? String(data.email).trim() : '';
+  const emailVal = data.email !== null && data.email !== undefined ? String(data.email).trim() : '';
   if (!emailVal) {
     errors.email = 'Email address is required.';
   } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
@@ -280,7 +280,7 @@ export function validateBusinessProfile(data: Partial<StoreSettings> = {}): Busi
   }
 
   // PIN Code (required, exactly 6 digits)
-  const pinVal = data.pinCode != null ? String(data.pinCode).trim() : '';
+  const pinVal = data.pinCode !== null && data.pinCode !== undefined ? String(data.pinCode).trim() : '';
   if (!pinVal) {
     errors.pinCode = 'PIN code is required.';
   } else if (!/^\d{6}$/.test(pinVal)) {

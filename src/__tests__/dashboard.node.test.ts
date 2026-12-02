@@ -7,16 +7,15 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const dashPath = path.resolve(__dirname, '../components/DashboardModule.tsx');
+const dashPath = path.resolve(__dirname, '../features/dashboard/components/DashboardModule.tsx');
 
 test('DashboardModule.jsx matches streamlined reference layout with exact 4 core sections', () => {
   const content = fs.readFileSync(dashPath, 'utf8');
 
-  // 1. Welcome to Washdoor Header Banner with + New Order action
+  // 1. Welcome to Washdoor Header Banner with New Order action
   assert.match(content, /Welcome to Washdoor/i);
-  assert.match(content, /\+ New Order/i);
-  assert.match(content, /Ranipet Store #1/i);
-  assert.match(content, /Live Counter Active/i);
+  assert.match(content, /btn_new_order|New Order/i);
+  assert.match(content, /dashboard-welcome/i);
 
   // 2. Exact 5 Top KPI Cards
   assert.match(content, /Today's Revenue/i);

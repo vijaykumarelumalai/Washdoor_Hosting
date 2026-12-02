@@ -30,7 +30,7 @@ test('2. SideEditPanel.css expands side panel lightly on desktop for professiona
 });
 
 test('3. SideEditPanel.jsx renders 2-grid product cards and cart items with cloth illustrations', () => {
-  const jsxPath = path.resolve(__dirname, '../components/SideEditPanel.tsx');
+  const jsxPath = path.resolve(__dirname, '../features/orders/components/SideEditPanel.tsx');
   const jsx = fs.readFileSync(jsxPath, 'utf8');
 
   // Product cards with image, info and add button

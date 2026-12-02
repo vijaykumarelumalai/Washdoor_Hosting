@@ -1,7 +1,9 @@
 ﻿import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { AuthProvider } from './features/authentication';
 import { LanguageProvider } from './context/LanguageContext';
+import { loggingService } from '@/services/logging/loggingService';
 import './styles/theme.css';
 import './styles/washdoor.css';
 
@@ -25,7 +27,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
-    console.error('Washdoor App ErrorBoundary caught an error:', error, errorInfo);
+    loggingService.forContext('ErrorBoundary').error(error, errorInfo);
   }
 
   handleReset = (): void => {
@@ -136,9 +138,11 @@ if (rootElement) {
   ReactDOM.createRoot(rootElement).render(
     <React.StrictMode>
       <ErrorBoundary>
-        <LanguageProvider>
-          <App />
-        </LanguageProvider>
+        <AuthProvider>
+          <LanguageProvider>
+            <App />
+          </LanguageProvider>
+        </AuthProvider>
       </ErrorBoundary>
     </React.StrictMode>
   );

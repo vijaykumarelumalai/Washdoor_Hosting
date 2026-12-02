@@ -71,28 +71,28 @@ test('2. App.jsx sidebar items and store card dynamically translate', () => {
   // Store card & Sign out
   assert.match(content, /t\('store_name_full',\s*['"]Ranipet Store #1['"]\)/);
   assert.match(content, /t\('live_counter_active',\s*['"]Live Counter Active['"]\)/);
-  assert.match(content, /t\('btn_sign_out',\s*['"]Sign Out['"]\)/);
+  assert.match(content, /t\('(btn_sign_out|btn_logout)',\s*['"](Sign Out|Logout)['"]\)/);
 });
 
 test('3. Modules (Dashboard, Reports, Settings, AuditLog) integrate useLanguage and t()', () => {
-  const dashPath = path.resolve(__dirname, '../components/DashboardModule.tsx');
+  const dashPath = path.resolve(__dirname, '../features/dashboard/components/DashboardModule.tsx');
   const dashContent = fs.readFileSync(dashPath, 'utf8');
   assert.match(dashContent, /useLanguage/);
   assert.match(dashContent, /t\('welcome_washdoor'/);
   assert.match(dashContent, /t\('kpi_today_revenue'/);
 
-  const repPath = path.resolve(__dirname, '../components/ReportsModule.tsx');
+  const repPath = path.resolve(__dirname, '../features/reports/components/ReportsModule.tsx');
   const repContent = fs.readFileSync(repPath, 'utf8');
   assert.match(repContent, /useLanguage/);
   assert.match(repContent, /t\('reports_center_title'/);
   assert.match(repContent, /t\('tab_available_reports'/);
 
-  const setPath = path.resolve(__dirname, '../components/SettingsModule.tsx');
+  const setPath = path.resolve(__dirname, '../features/settings/components/SettingsModule.tsx');
   const setContent = fs.readFileSync(setPath, 'utf8');
   assert.match(setContent, /useLanguage/);
   assert.match(setContent, /t\('tab_business_profile'/);
 
-  const auditPath = path.resolve(__dirname, '../components/AuditLogModule.tsx');
+  const auditPath = path.resolve(__dirname, '../features/audit-logs/components/AuditLogModule.tsx');
   const auditContent = fs.readFileSync(auditPath, 'utf8');
   assert.match(auditContent, /useLanguage/);
   assert.match(auditContent, /t\('audit_subtitle'/);

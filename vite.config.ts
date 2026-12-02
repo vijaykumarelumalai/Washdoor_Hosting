@@ -1,16 +1,9 @@
-﻿import { fileURLToPath } from 'node:url';
+﻿import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const prodAuthStub = fileURLToPath(new URL('./src/services/devLocalAuthService.prod.ts', import.meta.url));
-  const prodAuthAliases = mode === 'production'
-    ? [
-      { find: /^\.\.\/services\/devLocalAuthService(?:\.ts)?$/, replacement: prodAuthStub },
-      { find: /\/src\/services\/devLocalAuthService(?:\.ts)?$/, replacement: prodAuthStub },
-    ]
-    : [];
   const apiProxy = {
     '/api': {
       target: 'http://localhost:8080',
@@ -21,7 +14,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     resolve: {
-      alias: prodAuthAliases,
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+      },
     },
     define: {
       'process.env.REACT_APP_SUPABASE_URL': JSON.stringify(env.REACT_APP_SUPABASE_URL || env.VITE_SUPABASE_URL || ''),
@@ -51,4 +46,3 @@ export default defineConfig(({ mode }) => {
     },
   };
 });
-

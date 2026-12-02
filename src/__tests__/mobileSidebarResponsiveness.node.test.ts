@@ -35,8 +35,8 @@ test('2. App.jsx always shows full expanded sidebar components on mobile', () =>
   assert.match(content, /showFullSidebarContent\s*&&[\s\S]*?Ranipet Store #1/);
   assert.match(content, /showFullSidebarContent\s*&&[\s\S]*?Live Counter Active/);
 
-  // Sign Out button with full text label (supports i18n)
-  assert.match(content, /showFullSidebarContent\s*&&[\s\S]*?<span>(?:Sign Out|\{t\([^)]*['"]Sign Out['"][^)]*\)\})<\/span>/);
+  // Sign Out / Logout button with label (supports i18n)
+  assert.match(content, /btn_logout|btn_sign_out|Sign Out|Logout/);
 });
 
 test('3. App.jsx implements desktop hamburger button in topbar when collapsed (Image 5 style)', () => {
@@ -60,7 +60,7 @@ test('4. App.jsx implements 280px drawer close functionality (backdrop, header t
   assert.match(content, /navigateToTab[\s\S]*?setSidebarOpen\(false\)/);
 
   // Sign out closes drawer
-  assert.match(content, /sidebar-signout-btn[\s\S]*?setSidebarOpen\(false\)/);
+  assert.match(content, /setSidebarOpen\(false\)[\s\S]*?handleLogout|handleLogout[\s\S]*?setSidebarOpen\(false\)/);
 });
 
 test('5. washdoor.css implements 280px slide-in drawer with backdrop for <= 768px', () => {

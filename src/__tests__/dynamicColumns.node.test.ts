@@ -102,7 +102,7 @@ describe('Washdoor Dynamic Column Management System', () => {
   });
 
   test('8. POSModule.jsx: contains Column Category toolbar dropdown and WhatsApp button', () => {
-    const posPath = path.resolve(__dirname, '../components/POSModule.tsx');
+    const posPath = path.resolve(__dirname, '../features/orders/components/POSModule.tsx');
     const content = fs.readFileSync(posPath, 'utf8');
 
     // Column Category dropdown

@@ -1,21 +1,39 @@
 // src/components/OrdersTable.jsx
 // Displays the live orders list, refreshed after each new order.
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { supabase, supabaseConfigurationError } from '../lib/supabaseClient';
+import { useState, useEffect, useCallback } from 'react';
+import { supabase, supabaseConfigurationError } from '@/services/supabase/supabaseClient';
 
-function statusClass(status) {
-  return `status-pill status-${status?.replace(/\s+/g, '-')}`;
+interface OrdersTableRow {
+  id: string;
+  order_type: string;
+  status: string;
+  total_amount: number | string | null;
+  notes: string | null;
+  created_at: string;
+  customer: {
+    customer_name: string;
+    mobile_number: string;
+    city: string;
+  };
 }
 
-export default function OrdersTable({ refreshKey }) {
-  const [orders, setOrders]   = useState([]);
+interface OrdersTableProps {
+  refreshKey?: number | string;
+}
+
+function statusClass(status: string | null | undefined): string {
+  return `status-pill status-${String(status || '').replace(/\s+/g, '-')}`;
+}
+
+export default function OrdersTable({ refreshKey }: OrdersTableProps) {
+  const [orders, setOrders] = useState<OrdersTableRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError]     = useState('');
+  const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     if (!supabase) {
-      setError(supabaseConfigurationError);
+      setError(supabaseConfigurationError || 'Supabase is not configured.');
       return;
     }
 
@@ -30,19 +48,20 @@ export default function OrdersTable({ refreshKey }) {
 
     setLoading(false);
     if (err) {
-      setError(err.message);
+      setError(err.message || 'Failed to load orders.');
     } else {
-      const mapped = (data ?? []).map((w) => ({
-        id: w.work_number || w.work_id,
-        order_type: w.intake_method || 'Walk-In',
-        status: w.work_status || 'Received',
-        total_amount: w.total_amount,
-        notes: w.special_instructions,
-        created_at: w.created_at,
+      const rows = (data ?? []) as Array<Record<string, unknown>>;
+      const mapped: OrdersTableRow[] = rows.map((w) => ({
+        id: String(w.work_number || w.work_id || ''),
+        order_type: String(w.intake_method || 'Walk-In'),
+        status: String(w.work_status || 'Received'),
+        total_amount: (w.total_amount as number | string | null) ?? null,
+        notes: (w.special_instructions as string | null) ?? null,
+        created_at: String(w.created_at || ''),
         customer: {
-          customer_name: w.customer_name,
-          mobile_number: w.mobile_number,
-          city: w.delivery_address || '—',
+          customer_name: String(w.customer_name || '�?"'),
+          mobile_number: String(w.mobile_number || '�?"'),
+          city: String(w.delivery_address || '�?"'),
         },
       }));
       setOrders(mapped);

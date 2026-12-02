@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const settingsModulePath = path.resolve(__dirname, '../components/SettingsModule.tsx');
+const settingsModulePath = path.resolve(__dirname, '../features/settings/components/SettingsModule.tsx');
 const businessRulesPath = path.resolve(__dirname, '../config/businessRules.ts');
 const appPath = path.resolve(__dirname, '../App.tsx');
 
@@ -72,7 +72,7 @@ test('businessRules.js exports getStoredSettings and saveStoredSettings', () => 
 test('App.jsx renders SettingsModule on account / settings tab', () => {
   const content = fs.readFileSync(appPath, 'utf8');
 
-  assert.match(content, /import SettingsModule from '\.\/components\/SettingsModule'/);
+  assert.match(content, /import SettingsModule from '\.\/features\/settings'/);
   assert.match(content, /<SettingsModule/);
 });
 

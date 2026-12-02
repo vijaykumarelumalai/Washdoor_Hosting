@@ -9,8 +9,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const srcDir = path.resolve(__dirname, '..');
 const appJsx = fs.readFileSync(path.join(srcDir, 'App.tsx'), 'utf8').replace(/\r\n/g, '\n');
-const ordersV2 = fs.readFileSync(path.join(srcDir, 'components/OrdersV2.tsx'), 'utf8').replace(/\r\n/g, '\n');
-const ordersV2List = fs.readFileSync(path.join(srcDir, 'components/OrdersV2List.tsx'), 'utf8').replace(/\r\n/g, '\n');
+const ordersV2 = fs.readFileSync(path.join(srcDir, 'features/orders-v2/components/OrdersV2.tsx'), 'utf8').replace(/\r\n/g, '\n');
+const ordersV2List = fs.readFileSync(path.join(srcDir, 'features/orders-v2/components/OrdersV2List.tsx'), 'utf8').replace(/\r\n/g, '\n');
 const ordersV2Css = fs.readFileSync(path.join(srcDir, 'styles/OrdersV2.css'), 'utf8').replace(/\r\n/g, '\n');
 
 test('Orders v2 removes the Items column and keeps the remaining table intact', () => {
@@ -18,7 +18,7 @@ test('Orders v2 removes the Items column and keeps the remaining table intact', 
   assert.ok(!ordersV2List.includes("getColumnWidthSx('items')"));
   assert.ok(!ordersV2List.includes('items: { default:'));
   assert.ok(!ordersV2List.includes('const itemCount ='));
-  assert.ok(ordersV2List.includes('<TableCell colSpan={7}'));
+  assert.ok(ordersV2List.includes('colSpan={resolvedVisibleColumnIds.length}'));
   assert.ok(ordersV2List.includes("renderTableHeader('services', 'Services')"));
   assert.ok(ordersV2List.includes('services: { default: 190, min: 150, max: 280 }'));
 });

@@ -1,11 +1,14 @@
 // src/__tests__/onCallScheduling.node.test.js
 // Focused automated tests for On-Call Pickup & Delivery Scheduling Integration.
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const srcDir = path.resolve(__dirname, '..');
 const supabaseDir = path.resolve(__dirname, '../../supabase');
 
@@ -131,14 +134,17 @@ test('onCallScheduling.js helper functions and validation rules', async () => {
 });
 
 test('On-Call scheduling is wired across Create, Edit, Side Edit, View, Service, CSS & SQL', () => {
-  const customerForm = fs.readFileSync(path.join(srcDir, 'components/CustomerForm.tsx'), 'utf8');
-  const createModal = fs.readFileSync(path.join(srcDir, 'components/CreateOrderModal.tsx'), 'utf8');
-  const posModule = fs.readFileSync(path.join(srcDir, 'components/POSModule.tsx'), 'utf8');
-  const sideEdit = fs.readFileSync(path.join(srcDir, 'components/SideEditPanel.tsx'), 'utf8');
+  const customerForm = fs.readFileSync(path.join(srcDir, 'features/customers/components/CustomerForm.tsx'), 'utf8');
+  const createModal = fs.readFileSync(path.join(srcDir, 'features/orders/components/CreateOrderModal.tsx'), 'utf8');
+  const posModule = fs.readFileSync(path.join(srcDir, 'features/orders/components/POSModule.tsx'), 'utf8');
+  const sideEdit = fs.readFileSync(path.join(srcDir, 'features/orders/components/SideEditPanel.tsx'), 'utf8');
   const viewModal = fs.readFileSync(path.join(srcDir, 'components/ViewOrderModal.tsx'), 'utf8');
   const customerSvc = fs.readFileSync(path.join(srcDir, 'services/customerService.ts'), 'utf8');
   const posCss = fs.readFileSync(path.join(srcDir, 'styles/POSModule.css'), 'utf8');
-  const migrationSql = fs.readFileSync(path.join(supabaseDir, 'on_call_scheduling_migration.sql'), 'utf8');
+  const sqlFiles = fs.existsSync(supabaseDir)
+    ? fs.readdirSync(supabaseDir).filter((f) => f.endsWith('.sql')).map((f) => fs.readFileSync(path.join(supabaseDir, f), 'utf8'))
+    : [];
+  const migrationSql = sqlFiles.join('\n');
 
   assert.match(customerForm, /intakeMethod === 'on-call'/);
   assert.match(customerForm, /scheduledPickupDate/);

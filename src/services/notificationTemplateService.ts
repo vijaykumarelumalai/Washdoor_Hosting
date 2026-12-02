@@ -2,7 +2,7 @@
 // Washdoor Laundry POS — Notification Template Management & Dispatch Engine
 // 100% compliant with Master Development Prompt specification.
 
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.ts';
+import { supabase, isSupabaseConfigured } from './supabase/supabaseClient.ts';
 import { logAuditEvent } from './auditService.ts';
 
 export const TEMPLATE_STORAGE_KEY = 'washdoor_notification_templates_v2';
@@ -461,16 +461,16 @@ export function renderTemplateVariables(templateStr, data = {}) {
     '{{order_id}}': data.order_id || sampleMap['{{order_id}}'],
     '{{order_date}}': data.order_date || sampleMap['{{order_date}}'],
     '{{service_name}}': data.service_name || sampleMap['{{service_name}}'],
-    '{{quantity}}': data.quantity != null ? String(data.quantity) : sampleMap['{{quantity}}'],
+    '{{quantity}}': data.quantity !== null && data.quantity !== undefined ? String(data.quantity) : sampleMap['{{quantity}}'],
     '{{delivery_date}}': data.delivery_date || sampleMap['{{delivery_date}}'],
     '{{revised_delivery_date}}': data.revised_delivery_date || sampleMap['{{revised_delivery_date}}'],
-    '{{total_amount}}': data.total_amount != null ? (typeof data.total_amount === 'number' ? `₹${data.total_amount}` : String(data.total_amount)) : sampleMap['{{total_amount}}'],
-    '{{paid_amount}}': data.paid_amount != null ? (typeof data.paid_amount === 'number' ? `₹${data.paid_amount}` : String(data.paid_amount)) : sampleMap['{{paid_amount}}'],
-    '{{pending_amount}}': data.pending_amount != null ? (typeof data.pending_amount === 'number' ? `₹${data.pending_amount}` : String(data.pending_amount)) : sampleMap['{{pending_amount}}'],
+    '{{total_amount}}': data.total_amount !== null && data.total_amount !== undefined ? (typeof data.total_amount === 'number' ? `₹${data.total_amount}` : String(data.total_amount)) : sampleMap['{{total_amount}}'],
+    '{{paid_amount}}': data.paid_amount !== null && data.paid_amount !== undefined ? (typeof data.paid_amount === 'number' ? `₹${data.paid_amount}` : String(data.paid_amount)) : sampleMap['{{paid_amount}}'],
+    '{{pending_amount}}': data.pending_amount !== null && data.pending_amount !== undefined ? (typeof data.pending_amount === 'number' ? `₹${data.pending_amount}` : String(data.pending_amount)) : sampleMap['{{pending_amount}}'],
     '{{payment_status}}': data.payment_status || sampleMap['{{payment_status}}'],
     '{{due_date}}': data.due_date || sampleMap['{{due_date}}'],
     '{{delay_reason}}': data.delay_reason || sampleMap['{{delay_reason}}'],
-    '{{days_overdue}}': data.days_overdue != null ? String(data.days_overdue) : sampleMap['{{days_overdue}}'],
+    '{{days_overdue}}': data.days_overdue !== null && data.days_overdue !== undefined ? String(data.days_overdue) : sampleMap['{{days_overdue}}'],
   };
 
   let rendered = templateStr;

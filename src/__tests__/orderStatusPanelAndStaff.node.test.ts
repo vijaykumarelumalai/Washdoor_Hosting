@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const posPath = path.resolve(__dirname, '../components/POSModule.tsx');
+const posPath = path.resolve(__dirname, '../features/orders/components/POSModule.tsx');
 const posCssPath = path.resolve(__dirname, '../styles/POSModule.css');
-const customerFormPath = path.resolve(__dirname, '../components/CustomerForm.tsx');
-const sideEditPath = path.resolve(__dirname, '../components/SideEditPanel.tsx');
+const customerFormPath = path.resolve(__dirname, '../features/customers/components/CustomerForm.tsx');
+const sideEditPath = path.resolve(__dirname, '../features/orders/components/SideEditPanel.tsx');
 const servicePath = path.resolve(__dirname, '../services/customerService.ts');
 
 test('Step 1: POSModule Status column displays status, date/time, staff name and opens side panel', () => {

@@ -2,7 +2,7 @@
 // Supabase Persistence & Branding Audit History Service for Store Settings
 // Persists shop name, logo, business profile, previous branding details, and timestamps
 
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.ts';
+import { supabase, isSupabaseConfigured } from './supabase/supabaseClient.ts';
 import { DEFAULT_SETTINGS, getStoredSettings, saveStoredSettings } from '../config/businessRules.ts';
 import { logAuditEvent } from './auditService.ts';
 

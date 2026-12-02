@@ -1,5 +1,5 @@
 // src/utils/supabase.js
-// Backward-compatibility proxy for src/lib/supabaseClient.js
+// Backward-compatibility proxy for the shared Supabase client.
 
-export * from '../lib/supabaseClient.ts';
-export { default } from '../lib/supabaseClient.ts';
+export * from '../services/supabase/supabaseClient.ts';
+export { default } from '../services/supabase/supabaseClient.ts';

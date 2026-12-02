@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 
 const sqlPath = path.resolve(__dirname, '../../supabase/store_settings.sql');
 const servicePath = path.resolve(__dirname, '../services/storeSettingsService.ts');
-const settingsModulePath = path.resolve(__dirname, '../components/SettingsModule.tsx');
+const settingsModulePath = path.resolve(__dirname, '../features/settings/components/SettingsModule.tsx');
 const appPath = path.resolve(__dirname, '../App.tsx');
 const businessRulesPath = path.resolve(__dirname, '../config/businessRules.ts');
 

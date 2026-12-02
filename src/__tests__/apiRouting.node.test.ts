@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const apiConfig = await import('../config/apiConfig.ts');
-const { apiClient } = await import('../services/apiClient.ts');
+const apiConfig = await import('../app/config/apiConfig.ts');
+const { apiClient } = await import('../services/api/apiClient.ts');
 
 const originalNodeEnv = process.env.NODE_ENV;
 const originalApiBaseUrl = process.env.VITE_API_BASE_URL;

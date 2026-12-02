@@ -1,0 +1,15 @@
+# Dependencies & build output
+node_modules
+dist
+dist-ssr
+build
+coverage
+
+# Lockfiles & local environment
+package-lock.json
+*.local
+.env
+.env.*
+
+# Documentation artifacts
+*.pdf

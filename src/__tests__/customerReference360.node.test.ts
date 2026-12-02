@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const panelPath = path.resolve(__dirname, '../components/Customer360Panel.tsx');
-const muiPath = path.resolve(__dirname, '../components/CustomerMUI.tsx');
-const drawerPath = path.resolve(__dirname, '../components/CustomerDetailDrawer.tsx');
+const panelPath = path.resolve(__dirname, '../features/customers/components/Customer360Panel.tsx');
+const muiPath = path.resolve(__dirname, '../features/customers/components/CustomerMUI.tsx');
+const drawerPath = path.resolve(__dirname, '../features/customers/components/CustomerDetailDrawer.tsx');
 
 test('Step 1: Customer360Panel includes shared helpers, optional onViewFullProfile, and all 5 completed tabs', () => {
   const panel = fs.readFileSync(panelPath, 'utf8');
@@ -63,16 +63,16 @@ test('Part 2 Steps 1-2: CustomerMUI and customerService support status filter, c
   assert.match(mui, /if \(paginationModel\.page > maxGridPage\)/);
   assert.match(mui, /editingCustomer\?\.customerId \|\|\s*editingCustomer\?\.customer_id \|\|\s*editingCustomer\?\.customer_code/);
 
-  assert.match(service, /special_occasion:\s*profileItem\.special_occasion \|\| null/);
+  assert.match(service, /special_occasion:\s*toNullableString\(profileItem\.special_occasion\)/);
   assert.match(service, /preference_notes:\s*row\.order_notes/);
   assert.match(service, /special_occasion:\s*row\.special_occasion/);
   assert.match(service, /const custId = formatCustomerId\(r\.customer_code \|\| r\.customer_id/);
 });
 
 test('Code Merge Step 2: CustomerManagement, POS/SideEditPanel staff IDs, and Customer 360 -> POS navigation', () => {
-  const cmPath = path.resolve(__dirname, '../components/CustomerManagement.tsx');
-  const sideEditPath = path.resolve(__dirname, '../components/SideEditPanel.tsx');
-  const posPath = path.resolve(__dirname, '../components/POSModule.tsx');
+  const cmPath = path.resolve(__dirname, '../features/customers/components/CustomerManagement.tsx');
+  const sideEditPath = path.resolve(__dirname, '../features/orders/components/SideEditPanel.tsx');
+  const posPath = path.resolve(__dirname, '../features/orders/components/POSModule.tsx');
   const appPath = path.resolve(__dirname, '../App.tsx');
 
   const cm = fs.readFileSync(cmPath, 'utf8');

@@ -3,7 +3,7 @@
 // Run with: npm test
 
 // ── Mock supabase ────────────────────────────────────────────
-jest.mock('../lib/supabaseClient', () => {
+jest.mock('../services/supabase/supabaseClient', () => {
   const mockSingle = jest.fn();
   const mockSelect = jest.fn();
   const mockInsert = jest.fn();
@@ -40,7 +40,7 @@ jest.mock('../lib/supabaseClient', () => {
   return { supabase };
 });
 
-import { supabase } from '../lib/supabaseClient.ts';
+import { supabase } from '../services/supabase/supabaseClient.ts';
 import {
   searchCustomers,
   createCustomer,

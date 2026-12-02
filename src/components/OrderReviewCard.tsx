@@ -61,8 +61,8 @@ export default function OrderReviewCard({
   const rawStatus = (order.order_status || order.status || '').trim().toLowerCase();
 
   let activePipelineStage = 1;
-  let statusBadgeLabel = statusCfg.label;
-  let statusBadgeClass = 'in-progress';
+  const statusBadgeLabel = statusCfg.label;
+  const statusBadgeClass = 'in-progress';
   let statusPercentage = 30;
 
   if (normStatus === 'ready for delvier' || progress >= 75) {

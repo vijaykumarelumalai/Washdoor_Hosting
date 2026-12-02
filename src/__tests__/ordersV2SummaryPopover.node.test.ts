@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const srcDir = path.resolve(__dirname, '..');
-const ordersV2 = fs.readFileSync(path.join(srcDir, 'components/OrdersV2.tsx'), 'utf8').replace(/\r\n/g, '\n');
-const ordersV2List = fs.readFileSync(path.join(srcDir, 'components/OrdersV2List.tsx'), 'utf8').replace(/\r\n/g, '\n');
+const ordersV2 = fs.readFileSync(path.join(srcDir, 'features/orders-v2/components/OrdersV2.tsx'), 'utf8').replace(/\r\n/g, '\n');
+const ordersV2List = fs.readFileSync(path.join(srcDir, 'features/orders-v2/components/OrdersV2List.tsx'), 'utf8').replace(/\r\n/g, '\n');
 const ordersV2Css = fs.readFileSync(path.join(srcDir, 'styles/OrdersV2.css'), 'utf8').replace(/\r\n/g, '\n');
 
 const summaryButtonStart = ordersV2.indexOf('<Button\n              className="orders-v2-summary-button"');

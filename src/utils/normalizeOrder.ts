@@ -63,8 +63,8 @@ export const sanitizeAddress = (rawAddress: unknown): string => {
   return cleanBody ? `${primaryTag}: ${cleanBody}` : '';
 };
 
-const num = (v: unknown): number => (v == null || v === undefined ? 0 : Number(v) || 0);
-const str = (v: unknown): string => (v == null || v === undefined ? '' : String(v));
+const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v) || 0);
+const str = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
 
 export const normalizeOrder = (order: unknown): NormalizedOrder => {
   if (!order || typeof order !== 'object') {
@@ -95,7 +95,7 @@ export const normalizeOrder = (order: unknown): NormalizedOrder => {
   const taxAmount = num(o.tax_amount || o.tax || 0);
   const totalAmount = num(o.total_amount || o.grand_total || o.bill_amount || subtotal + taxAmount);
   const advancePaid = num(o.advance_paid || o.advancePaid || 0);
-  const balanceDue = (totalAmount > 0 && advancePaid >= totalAmount) ? 0 : num(o.balance_due != null ? o.balance_due : (o.balance != null ? o.balance : Math.max(0, totalAmount - advancePaid)));
+  const balanceDue = (totalAmount > 0 && advancePaid >= totalAmount) ? 0 : num(o.balance_due !== null && o.balance_due !== undefined ? o.balance_due : (o.balance !== null && o.balance !== undefined ? o.balance : Math.max(0, totalAmount - advancePaid)));
 
   return {
     id: num(o.id) || str(o.id || o.order_number || o.work_number || 0),
@@ -143,9 +143,9 @@ export const normalizeOrder = (order: unknown): NormalizedOrder => {
       return (raw === 'Counter Staff' || (o.assigned_staff && raw === o.assigned_staff && !o.assigned_pickup_delivery_person)) ? '' : raw;
     })(),
     assigned_staff: str(o.assigned_staff || o.status_updated_by || 'Counter Staff'),
-    attend_staff_id: o.attend_staff_id != null && o.attend_staff_id !== '' ? str(o.attend_staff_id) : null,
+    attend_staff_id: o.attend_staff_id !== null && o.attend_staff_id !== undefined && o.attend_staff_id !== '' ? str(o.attend_staff_id) : null,
     attend_staff_name: str(o.attend_staff_name || o.assigned_staff || 'Counter Staff'),
-    assigned_pickup_person_id: o.assigned_pickup_person_id != null && o.assigned_pickup_person_id !== '' ? str(o.assigned_pickup_person_id) : null,
+    assigned_pickup_person_id: o.assigned_pickup_person_id !== null && o.assigned_pickup_person_id !== undefined && o.assigned_pickup_person_id !== '' ? str(o.assigned_pickup_person_id) : null,
     assigned_pickup_delivery_person: (() => {
       const raw = str(o.assigned_pickup_delivery_person || o.assigned_driver || o.assigned_driver_full || '');
       return (raw === 'Counter Staff' || (o.assigned_staff && raw === o.assigned_staff && !o.assigned_pickup_delivery_person)) ? '' : raw;

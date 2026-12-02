@@ -1,19 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const authService = await import('../services/authService.ts');
-const devLocalAuth = await import('../services/devLocalAuthService.ts');
-const { getApiAccessToken, setApiAccessToken } = await import('../services/apiClient.ts');
+const authService = await import('../features/authentication/services/authService.ts');
+const { getApiAccessToken, setApiAccessToken } = await import('../services/api/apiClient.ts');
 
 const USER_KEY = 'washdoor_auth_user';
 const TOKEN_KEY = 'washdoor_auth_access_token';
-const DEV_SESSION_KEY = 'washdoor_dev_local_session';
 
 const originalNodeEnv = process.env.NODE_ENV;
 const originalApiBaseUrl = process.env.VITE_API_BASE_URL;
-const originalLocalLogin = process.env.VITE_ENABLE_DEV_LOCAL_LOGIN;
-const originalDevEmail = process.env.VITE_DEV_LOCAL_EMAIL;
-const originalDevPassword = process.env.VITE_DEV_LOCAL_PASSWORD;
 const originalFetch = globalThis.fetch;
 const originalLocalStorage = (globalThis as { localStorage?: Storage }).localStorage;
 const originalWindow = (globalThis as { window?: unknown }).window;
@@ -32,17 +27,14 @@ function installLocalStorage() {
   return values;
 }
 
-function setHostname(hostname) {
+function setHostname(hostname: string | undefined) {
   if (hostname === undefined) delete (globalThis as { window?: unknown }).window;
   else (globalThis as { window?: unknown }).window = { location: { hostname } };
 }
 
-function setAuthEnv({ mode = 'development', baseUrl = '/api/v1', localLogin = true } = {}) {
+function setAuthEnv({ mode = 'development', baseUrl = '/api/v1' } = {}) {
   process.env.NODE_ENV = mode;
   process.env.VITE_API_BASE_URL = baseUrl;
-  process.env.VITE_ENABLE_DEV_LOCAL_LOGIN = localLogin ? 'true' : 'false';
-  process.env.VITE_DEV_LOCAL_EMAIL = 'dev@washdoor.local';
-  process.env.VITE_DEV_LOCAL_PASSWORD = 'not-a-real-password';
 }
 
 function restoreEnv() {
@@ -50,12 +42,6 @@ function restoreEnv() {
   else process.env.NODE_ENV = originalNodeEnv;
   if (originalApiBaseUrl === undefined) delete process.env.VITE_API_BASE_URL;
   else process.env.VITE_API_BASE_URL = originalApiBaseUrl;
-  if (originalLocalLogin === undefined) delete process.env.VITE_ENABLE_DEV_LOCAL_LOGIN;
-  else process.env.VITE_ENABLE_DEV_LOCAL_LOGIN = originalLocalLogin;
-  if (originalDevEmail === undefined) delete process.env.VITE_DEV_LOCAL_EMAIL;
-  else process.env.VITE_DEV_LOCAL_EMAIL = originalDevEmail;
-  if (originalDevPassword === undefined) delete process.env.VITE_DEV_LOCAL_PASSWORD;
-  else process.env.VITE_DEV_LOCAL_PASSWORD = originalDevPassword;
   globalThis.fetch = originalFetch;
   if (originalLocalStorage === undefined) delete (globalThis as { localStorage?: Storage }).localStorage;
   else (globalThis as { localStorage?: Storage }).localStorage = originalLocalStorage;
@@ -64,7 +50,7 @@ function restoreEnv() {
   setApiAccessToken(null);
 }
 
-function jsonResponse(body, status = 200) {
+function jsonResponse(body: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,
     status,
@@ -89,27 +75,33 @@ test('registered localhost user authenticates through the Vite API proxy', async
   const values = installLocalStorage();
   try {
     setHostname('localhost');
-    setAuthEnv({ mode: 'development', baseUrl: '/api/v1', localLogin: true });
+    setAuthEnv({ mode: 'development', baseUrl: '/api/v1' });
 
     let requestedUrl = '';
-    let init;
+    let init: RequestInit | undefined;
     globalThis.fetch = (async (input, requestInit) => {
       requestedUrl = String(input);
       init = requestInit;
       return jsonResponse(apiSuccess());
     }) as typeof fetch;
 
-    const result = await authService.login({ email: 'admin@washdoor.com', password: 'not-a-real-password' });
+    const result = await authService.login({ email: 'admin@washdoor.com', password: 'test-password' });
 
     assert.equal(requestedUrl, '/api/v1/auth/login');
     assert.equal(init?.method, 'POST');
     assert.equal(init?.credentials, 'include');
-    assert.deepEqual(JSON.parse(String(init?.body)), { email: 'admin@washdoor.com', password: 'not-a-real-password' });
-    assert.equal(result.user?.authMode, 'api');
+    assert.deepEqual(JSON.parse(String(init?.body)), { email: 'admin@washdoor.com', password: 'test-password' });
+    assert.equal(result.user?.id, 42);
     assert.equal(result.user?.email, 'admin@washdoor.com');
     assert.equal(values.get(TOKEN_KEY), 'jwt-registered');
+    assert.equal(values.get(USER_KEY), JSON.stringify({
+      id: 42,
+      username: 'Registered User',
+      email: 'admin@washdoor.com',
+      roles: ['ADMIN'],
+      permissions: [],
+    }));
     assert.equal(getApiAccessToken(), 'jwt-registered');
-    assert.equal(values.has(DEV_SESSION_KEY), false);
   } finally {
     restoreEnv();
   }
@@ -119,7 +111,7 @@ test('invalid API credentials reject and do not store a session', async () => {
   const values = installLocalStorage();
   try {
     setHostname('localhost');
-    setAuthEnv({ mode: 'development', baseUrl: '/api/v1', localLogin: false });
+    setAuthEnv({ mode: 'development', baseUrl: '/api/v1' });
     globalThis.fetch = (async () => jsonResponse({ detail: 'Invalid email address or password.' }, 401)) as typeof fetch;
 
     await assert.rejects(
@@ -140,7 +132,7 @@ test('API session refresh stores the new token', async () => {
   const values = installLocalStorage();
   try {
     setHostname('localhost');
-    setAuthEnv({ mode: 'development', baseUrl: '/api/v1', localLogin: false });
+    setAuthEnv({ mode: 'development', baseUrl: '/api/v1' });
     values.set(TOKEN_KEY, 'old-jwt');
     setApiAccessToken('old-jwt');
 
@@ -155,7 +147,7 @@ test('API session refresh stores the new token', async () => {
     assert.equal(requestedUrl, '/api/v1/auth/refresh-token');
     assert.equal(values.get(TOKEN_KEY), 'refreshed-jwt');
     assert.equal(getApiAccessToken(), 'refreshed-jwt');
-    assert.equal(result.user?.authMode, 'api');
+    assert.equal(result.user?.email, 'admin@washdoor.com');
   } finally {
     restoreEnv();
   }
@@ -165,7 +157,7 @@ test('API logout clears the stored session', async () => {
   const values = installLocalStorage();
   try {
     setHostname('localhost');
-    setAuthEnv({ mode: 'development', baseUrl: '/api/v1', localLogin: false });
+    setAuthEnv({ mode: 'development', baseUrl: '/api/v1' });
     values.set(TOKEN_KEY, 'jwt-registered');
     values.set(USER_KEY, JSON.stringify(apiSuccess()));
     setApiAccessToken('jwt-registered');
@@ -187,14 +179,11 @@ test('API logout clears the stored session', async () => {
   }
 });
 
-test('live production login never uses the local development user', async () => {
+test('live production login uses the configured API base URL', async () => {
   installLocalStorage();
   try {
     setHostname('washdoor-hosting-lod9.vercel.app');
-    setAuthEnv({ mode: 'production', baseUrl: 'https://api.washdoor.test/api/v1', localLogin: true });
-
-    const localUser = devLocalAuth.loginDevLocal({ email: 'dev@washdoor.local', password: 'not-a-real-password' });
-    assert.equal(localUser, null);
+    setAuthEnv({ mode: 'production', baseUrl: 'https://api.washdoor.test/api/v1' });
 
     let requestedUrl = '';
     globalThis.fetch = (async (input) => {
@@ -202,10 +191,9 @@ test('live production login never uses the local development user', async () => 
       return jsonResponse(apiSuccess({ email: 'designated-live@washdoor.com' }));
     }) as typeof fetch;
 
-    const result = await authService.login({ email: 'designated-live@washdoor.com', password: 'not-a-real-password' });
+    const result = await authService.login({ email: 'designated-live@washdoor.com', password: 'test-password' });
 
     assert.equal(requestedUrl, 'https://api.washdoor.test/api/v1/auth/login');
-    assert.equal(result.user?.authMode, 'api');
     assert.equal(result.user?.email, 'designated-live@washdoor.com');
   } finally {
     restoreEnv();
