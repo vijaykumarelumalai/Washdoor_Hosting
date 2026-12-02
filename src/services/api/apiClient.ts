@@ -116,6 +116,36 @@ function createApiError(message: string, status: number, data: unknown): ApiErro
 async function doFetch(path: string, options: ApiRequestOptions = {}): Promise<unknown> {
   const { auth = true, headers = {}, body, ...rest } = options;
   const finalHeaders: Record<string, string> = { ...headers };
+  const csrfProtectedPaths = [
+  '/auth/register',
+  '/auth/login',
+  '/auth/refresh-token',
+  '/auth/logout',
+];
+
+if (
+  options.method?.toUpperCase() === 'POST' &&
+  csrfProtectedPaths.includes(path)
+) {
+  const csrfResponse = await fetch(buildUrl('/auth/csrf'), {
+    method: 'GET',
+    credentials: 'include',
+    cache: 'no-store',
+  });
+
+  if (!csrfResponse.ok) {
+    throw new Error('Unable to initialize CSRF protection.');
+  }
+
+  const csrf = await csrfResponse.json();
+
+  if (!csrf.token) {
+    throw new Error('Invalid CSRF token response.');
+  }
+
+  finalHeaders['X-XSRF-TOKEN'] = csrf.token;
+}
+
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   if (body !== undefined && !isFormData && !finalHeaders['Content-Type']) {
     finalHeaders['Content-Type'] = 'application/json';
