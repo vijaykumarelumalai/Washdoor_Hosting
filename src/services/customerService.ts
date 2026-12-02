@@ -3516,7 +3516,7 @@ export async function deleteCustomer(id) {
  */
 export async function createOrderWithCustomer({
   existingCustomerId = null,
-  customerData: UnknownRecord = {},
+  customerData = {},
   orderType = 'walk-in',
   orderPreference = '',
   orderPreferenceNotes = '',

@@ -71,21 +71,29 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderSuccess, show
   }) => {
     setIsSubmitting(true);
 
-    const { data, error } = await createOrderWithCustomer({
-      existingCustomerId,
-      customerData: {
-        ...customerData,
-        item_count: itemCount,
-        total_amount: totalAmount,
-      },
-      orderType,
-      orderPreference,
-      orderPreferenceNotes,
-      totalAmount: totalAmount,
-      items: cartItems,
-    });
+    let result;
+    try {
+      result = await createOrderWithCustomer({
+        existingCustomerId,
+        customerData: {
+          ...customerData,
+          item_count: itemCount,
+          total_amount: totalAmount,
+        },
+        orderType,
+        orderPreference,
+        orderPreferenceNotes,
+        totalAmount: totalAmount,
+        items: cartItems,
+      });
+    } catch (err) {
+      showToast(`⚠️ ${friendlySupabaseError(err)}`);
+      return;
+    } finally {
+      setIsSubmitting(false);
+    }
 
-    setIsSubmitting(false);
+    const { data, error } = result || {};
 
     if (error) {
       showToast(`⚠️ ${friendlySupabaseError(error)}`);
