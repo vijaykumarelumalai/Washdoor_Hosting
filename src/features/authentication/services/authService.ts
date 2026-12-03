@@ -5,6 +5,11 @@ import { apiClient, setApiAccessToken } from '../../../services/api/apiClient.ts
 const USER_KEY = 'washdoor_auth_user';
 const TOKEN_KEY = 'washdoor_auth_access_token';
 
+let refreshInFlight: Promise<{
+  response: AuthResponse;
+  user: AuthUser | null;
+}> | null = null;
+
 export function getStoredAuthUser(): AuthUser | null {
   try {
     const raw = localStorage.getItem(USER_KEY);
@@ -54,15 +59,42 @@ export async function login(credentials: AuthCredentials): Promise<{ response: A
   return { response, user };
 }
 
-export async function refreshSession(): Promise<{ response: AuthResponse; user: AuthUser | null }> {
-  try {
-    const response = await apiClient.post('/auth/refresh-token', {}, { auth: false }) as AuthResponse;
-    const user = storeAuthSession(response);
-    return { response, user };
-  } catch (error) {
-    clearAuthSession();
-    throw error;
+export function refreshSession(): Promise<{
+  response: AuthResponse;
+  user: AuthUser | null;
+}> {
+  if (refreshInFlight) {
+    return refreshInFlight;
   }
+
+  refreshInFlight = (async () => {
+    try {
+      const response = await apiClient.post(
+        '/auth/refresh-token',
+        {},
+        { auth: false }
+      ) as AuthResponse;
+
+      if (!response?.token) {
+        throw new Error('Access token missing from refresh response.');
+      }
+
+      const user = storeAuthSession(response);
+      return { response, user };
+    } catch (error) {
+      const status = (error as { status?: number })?.status;
+
+      if (status === 401) {
+        clearAuthSession();
+      }
+
+      throw error;
+    }
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+
+  return refreshInFlight;
 }
 
 export async function logout(): Promise<void> {

@@ -64,7 +64,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 async function parseResponse(response: Response): Promise<unknown> {
   const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
+  if (
+  contentType.includes('application/json') ||
+  contentType.includes('application/problem+json')
+) {
     try {
       return await response.json();
     } catch {
@@ -139,7 +142,10 @@ if (
 
   const csrf = await csrfResponse.json();
 
-  if (!csrf.token) {
+  if (
+  typeof csrf.token !== 'string' ||
+  !csrf.token.trim()
+) {
     throw new Error('Invalid CSRF token response.');
   }
 
