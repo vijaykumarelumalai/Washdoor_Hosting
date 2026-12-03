@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { bootstrapAuthToken, clearAuthSession, fetchCurrentUser, getStoredAuthUser, login as loginApi, logout as logoutApi, refreshSession } from '../services/authService';
+import { bootstrapAuthToken, clearAuthSession, fetchCurrentUser, login as loginApi, logout as logoutApi, refreshSession } from '../services/authService';
 import { setApiRefreshHandler, setApiUnauthorizedHandler } from '@/services/api/apiClient';
 import type { AuthCredentials, AuthUser } from '@/types/auth.ts';
 
@@ -29,7 +29,7 @@ function clearLegacySession(): void {
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [user, setUser] = useState<AuthUser | null>(() => getStoredAuthUser());
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const userRef = useRef<AuthUser | null>(user);
 
@@ -40,7 +40,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   useEffect(() => {
     clearLegacySession();
-    bootstrapAuthToken();
     setApiRefreshHandler(async () => {
       const { user: refreshedUser } = await refreshSession();
       applyUser(refreshedUser);

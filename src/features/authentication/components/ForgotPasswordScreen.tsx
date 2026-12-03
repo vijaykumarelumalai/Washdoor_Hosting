@@ -1,8 +1,6 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useMemo, useState } from 'react';
 import washdoorIcon from '@/assets/washdoor-icon.png';
 import '@/styles/LoginScreen.css';
-
-const THEME_KEY = 'washdoor_login_theme';
 
 function SunIcon() {
   return (
@@ -52,10 +50,6 @@ function ShieldIcon() {
 export default function ForgotPasswordScreen({ theme, onThemeChange, onBack }) {
   const [email, setEmail] = useState('');
   const [touched, setTouched] = useState(false);
-
-  useEffect(() => {
-    try { localStorage.setItem(THEME_KEY, theme); } catch {}
-  }, [theme]);
 
   const emailError = useMemo(() => {
     if (!touched) return '';

@@ -4,14 +4,11 @@ import ForgotPasswordScreen from './ForgotPasswordScreen';
 import washdoorIcon from '@/assets/washdoor-icon.png';
 import '@/styles/LoginScreen.css';
 
-const THEME_KEY = 'washdoor_login_theme';
-
 function getInitialTheme() {
-  try {
-    const stored = localStorage.getItem(THEME_KEY);
-    if (stored === 'light' || stored === 'dark') return stored;
-  } catch {}
-  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
 }
 
 function getErrorMessage(error) {
@@ -96,29 +93,23 @@ export default function LoginScreen() {
   const { login } = useAuth();
   const [theme, setTheme] = useState(getInitialTheme);
   const [view, setView] = useState('login');
-  const [email, setEmail] = useState(() => {
-    try { return localStorage.getItem('washdoor_remembered_email') || ''; } catch { return ''; }
-  });
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(() => {
-    try { return localStorage.getItem('washdoor_remember_me') !== 'false'; } catch { return true; }
-  });
+  const [remember, setRemember] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [touched, setTouched] = useState({ email: false, password: false });
 
-  useEffect(() => {
-    try { localStorage.setItem(THEME_KEY, theme); } catch {}
-  }, [theme]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('washdoor_remember_me', remember ? 'true' : 'false');
-      if (remember && email.trim()) localStorage.setItem('washdoor_remembered_email', email.trim());
-      if (!remember) localStorage.removeItem('washdoor_remembered_email');
-    } catch {}
-  }, [remember, email]);
+useEffect(() => {
+  try {
+    localStorage.removeItem('washdoor_remembered_email');
+    localStorage.removeItem('washdoor_remember_me');
+    localStorage.removeItem('washdoor_login_theme');
+  } catch {
+    // Browser storage unavailable.
+  }
+}, []);
 
   const emailError = useMemo(() => {
     if (!touched.email) return '';

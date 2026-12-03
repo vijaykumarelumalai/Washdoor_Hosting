@@ -1,9 +1,19 @@
 import { getApiConfigDiagnostics } from '../../../app/config/apiConfig.ts';
 import type { AuthCredentials, AuthResponse, AuthUser } from '../../../types/auth.ts';
-import { apiClient, setApiAccessToken } from '../../../services/api/apiClient.ts';
+import { apiClient, setApiAccessToken, getApiAccessToken } from '../../../services/api/apiClient.ts';
 
 const USER_KEY = 'washdoor_auth_user';
 const TOKEN_KEY = 'washdoor_auth_access_token';
+
+function clearLegacyAuthStorage(): void {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem('washdoor_dev_local_session');
+  } catch {
+    // Browser storage unavailable.
+  }
+}
 
 let refreshInFlight: Promise<{
   response: AuthResponse;
@@ -11,19 +21,14 @@ let refreshInFlight: Promise<{
 }> | null = null;
 
 export function getStoredAuthUser(): AuthUser | null {
-  try {
-    const raw = localStorage.getItem(USER_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export function storeAuthSession(authResponse: AuthResponse | null | undefined): AuthUser | null {
-  if (authResponse?.token) {
-    localStorage.setItem(TOKEN_KEY, authResponse.token);
-    setApiAccessToken(authResponse.token);
-  }
+  clearLegacyAuthStorage();
+
+  setApiAccessToken(authResponse?.token || null);
+
   const user: AuthUser | null = authResponse ? {
     id: authResponse.id ?? '',
     username: authResponse.username,
@@ -31,22 +36,17 @@ export function storeAuthSession(authResponse: AuthResponse | null | undefined):
     roles: authResponse.roles || [],
     permissions: authResponse.permissions || [],
   } : null;
-  if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+
   return user;
 }
 
-export function clearAuthSession() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
+export function clearAuthSession(): void {
+  clearLegacyAuthStorage();
   setApiAccessToken(null);
 }
 
-export function getStoredAccessToken() {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
+export function getStoredAccessToken(): string | null {
+  return getApiAccessToken();
 }
 
 export async function login(credentials: AuthCredentials): Promise<{ response: AuthResponse; user: AuthUser | null }> {
@@ -118,8 +118,7 @@ export function getAuthDiagnostics() {
   };
 }
 
-export function bootstrapAuthToken() {
-  const token = getStoredAccessToken();
-  if (token) setApiAccessToken(token);
-  return token;
+export function bootstrapAuthToken(): string | null {
+  clearLegacyAuthStorage();
+  return getApiAccessToken();
 }

@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -79,11 +81,16 @@ test('registered localhost user authenticates through the Vite API proxy', async
 
     let requestedUrl = '';
     let init: RequestInit | undefined;
-    globalThis.fetch = (async (input, requestInit) => {
-      requestedUrl = String(input);
-      init = requestInit;
-      return jsonResponse(apiSuccess());
-    }) as typeof fetch;
+   globalThis.fetch = (async (input, requestInit) => {
+  requestedUrl = String(input);
+  init = requestInit;
+
+  if (requestedUrl.endsWith('/auth/csrf')) {
+    return jsonResponse({ token: 'test-csrf-token' });
+  }
+
+  return jsonResponse(apiSuccess());
+}) as typeof fetch;
 
     const result = await authService.login({ email: 'admin@washdoor.com', password: 'test-password' });
 
@@ -93,15 +100,9 @@ test('registered localhost user authenticates through the Vite API proxy', async
     assert.deepEqual(JSON.parse(String(init?.body)), { email: 'admin@washdoor.com', password: 'test-password' });
     assert.equal(result.user?.id, 42);
     assert.equal(result.user?.email, 'admin@washdoor.com');
-    assert.equal(values.get(TOKEN_KEY), 'jwt-registered');
-    assert.equal(values.get(USER_KEY), JSON.stringify({
-      id: 42,
-      username: 'Registered User',
-      email: 'admin@washdoor.com',
-      roles: ['ADMIN'],
-      permissions: [],
-    }));
-    assert.equal(getApiAccessToken(), 'jwt-registered');
+  assert.equal(values.has(TOKEN_KEY), false);
+assert.equal(values.has(USER_KEY), false);
+assert.equal(getApiAccessToken(), 'jwt-registered');
   } finally {
     restoreEnv();
   }
@@ -109,45 +110,74 @@ test('registered localhost user authenticates through the Vite API proxy', async
 
 test('invalid API credentials reject and do not store a session', async () => {
   const values = installLocalStorage();
+
   try {
     setHostname('localhost');
     setAuthEnv({ mode: 'development', baseUrl: '/api/v1' });
-    globalThis.fetch = (async () => jsonResponse({ detail: 'Invalid email address or password.' }, 401)) as typeof fetch;
+
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/auth/csrf')) {
+        return jsonResponse({ token: 'test-csrf-token' });
+      }
+
+      return jsonResponse({
+        detail: 'Invalid email address or password.'
+      }, 401);
+    }) as typeof fetch;
 
     await assert.rejects(
-      () => authService.login({ email: 'admin@washdoor.com', password: 'wrong-password' }),
+      () => authService.login({
+        email: 'admin@washdoor.com',
+        password: 'wrong-password'
+      }),
       (error: { userMessage?: string }) => {
         assert.equal(error.userMessage, 'Invalid email or password.');
         return true;
       },
     );
+
     assert.equal(values.has(TOKEN_KEY), false);
     assert.equal(values.has(USER_KEY), false);
+    assert.equal(getApiAccessToken(), null);
+
   } finally {
     restoreEnv();
   }
 });
 
-test('API session refresh stores the new token', async () => {
+test('API session refresh stores the new token in memory only', async () => {
   const values = installLocalStorage();
+
   try {
     setHostname('localhost');
     setAuthEnv({ mode: 'development', baseUrl: '/api/v1' });
+
     values.set(TOKEN_KEY, 'old-jwt');
+    values.set(USER_KEY, JSON.stringify(apiSuccess()));
     setApiAccessToken('old-jwt');
 
     let requestedUrl = '';
+
     globalThis.fetch = (async (input) => {
       requestedUrl = String(input);
-      return jsonResponse(apiSuccess({ token: 'refreshed-jwt' }));
+
+      if (requestedUrl.endsWith('/auth/csrf')) {
+        return jsonResponse({ token: 'test-csrf-token' });
+      }
+
+      return jsonResponse(apiSuccess({
+        token: 'refreshed-jwt'
+      }));
     }) as typeof fetch;
 
     const result = await authService.refreshSession();
 
     assert.equal(requestedUrl, '/api/v1/auth/refresh-token');
-    assert.equal(values.get(TOKEN_KEY), 'refreshed-jwt');
+    assert.equal(values.has(TOKEN_KEY), false);
+    assert.equal(values.has(USER_KEY), false);
     assert.equal(getApiAccessToken(), 'refreshed-jwt');
     assert.equal(result.user?.email, 'admin@washdoor.com');
+
   } finally {
     restoreEnv();
   }
@@ -155,17 +185,27 @@ test('API session refresh stores the new token', async () => {
 
 test('API logout clears the stored session', async () => {
   const values = installLocalStorage();
+
   try {
     setHostname('localhost');
     setAuthEnv({ mode: 'development', baseUrl: '/api/v1' });
+
     values.set(TOKEN_KEY, 'jwt-registered');
     values.set(USER_KEY, JSON.stringify(apiSuccess()));
     setApiAccessToken('jwt-registered');
 
     let requestedUrl = '';
+
     globalThis.fetch = (async (input) => {
       requestedUrl = String(input);
-      return jsonResponse({ Message: 'Logged out successfully.' });
+
+      if (requestedUrl.endsWith('/auth/csrf')) {
+        return jsonResponse({ token: 'test-csrf-token' });
+      }
+
+      return jsonResponse({
+        Message: 'Logged out successfully.'
+      });
     }) as typeof fetch;
 
     await authService.logout();
@@ -174,27 +214,52 @@ test('API logout clears the stored session', async () => {
     assert.equal(values.has(TOKEN_KEY), false);
     assert.equal(values.has(USER_KEY), false);
     assert.equal(getApiAccessToken(), null);
+
   } finally {
     restoreEnv();
   }
 });
 
 test('live production login uses the configured API base URL', async () => {
-  installLocalStorage();
+  const values = installLocalStorage();
+
   try {
     setHostname('washdoor-hosting-lod9.vercel.app');
-    setAuthEnv({ mode: 'production', baseUrl: 'https://api.washdoor.test/api/v1' });
+
+    setAuthEnv({
+      mode: 'production',
+      baseUrl: 'https://api.washdoor.test/api/v1'
+    });
 
     let requestedUrl = '';
+
     globalThis.fetch = (async (input) => {
       requestedUrl = String(input);
-      return jsonResponse(apiSuccess({ email: 'designated-live@washdoor.com' }));
+
+      if (requestedUrl.endsWith('/auth/csrf')) {
+        return jsonResponse({ token: 'test-csrf-token' });
+      }
+
+      return jsonResponse(apiSuccess({
+        email: 'designated-live@washdoor.com'
+      }));
     }) as typeof fetch;
 
-    const result = await authService.login({ email: 'designated-live@washdoor.com', password: 'test-password' });
+    const result = await authService.login({
+      email: 'designated-live@washdoor.com',
+      password: 'test-password'
+    });
 
-    assert.equal(requestedUrl, 'https://api.washdoor.test/api/v1/auth/login');
+    assert.equal(
+      requestedUrl,
+      'https://api.washdoor.test/api/v1/auth/login'
+    );
+
     assert.equal(result.user?.email, 'designated-live@washdoor.com');
+    assert.equal(values.has(TOKEN_KEY), false);
+    assert.equal(values.has(USER_KEY), false);
+    assert.equal(getApiAccessToken(), 'jwt-registered');
+
   } finally {
     restoreEnv();
   }
