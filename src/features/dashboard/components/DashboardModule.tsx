@@ -1,3 +1,4 @@
+// dashboard
 // src/features/dashboard/components/DashboardModule.tsx
 // Washdoor Laundry & Dry Clean Management Dashboard
 // Clean, streamlined dashboard displaying exactly the 4 primary operational modules:
