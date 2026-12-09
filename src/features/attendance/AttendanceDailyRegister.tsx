@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { useAuth } from '@/features/authentication';
 import type {
   AttendanceDb,
+  DayStatusResult,
+  DecisionStatus,
   Employee,
   HalfDayPart,
   LeaveRecord,
@@ -20,14 +22,21 @@ import {
   hm,
   isMonthLocked,
   mins,
+  money,
   parseOtHours,
+  removeOvertimeRequest,
+  resolveEmployeeDateOvertime,
+  resolveRegisterRowStatus,
+  setStatus,
   shiftOf,
   todayStr,
   uid,
   upsertOvertimeRequest,
   upsertRec,
+  type EmployeeDateOvertimeInfo,
+  type RegisterRowStatus,
 } from './attendanceEngine';
-import { Badge, Card, EmpSelect, Fld, Icon, Tbl } from './attendanceUi';
+import { Approve, Badge, Card, EmpSelect, Fld, Icon, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
 
 type QuickKind = 'Present' | 'Late' | 'Absent' | 'Half-day' | 'Leave';
@@ -51,6 +60,7 @@ interface MarkForm {
   remarks: string;
   otHours: string;
   otReason: string;
+  otStatus: DecisionStatus;
 }
 
 const STATUS_OPTIONS: readonly string[] = [
@@ -58,6 +68,7 @@ const STATUS_OPTIONS: readonly string[] = [
   'Late',
   'Absent',
   'Half-day',
+  'Unmarked',
   'Leave',
   'Week Off',
   'Holiday',
@@ -83,11 +94,27 @@ function markTimes(db: AttendanceDb, emp: Employee | undefined, status: QuickKin
   return { in: start, out: end, breakMin };
 }
 
-function otDefaultsFor(db: AttendanceDb, empId: string, date: string): Pick<MarkForm, 'otHours' | 'otReason'> {
-  const existingOt = empId ? db.otRequests.find(r => r.empId === empId && r.date === date) : undefined;
+function otDefaultsFor(db: AttendanceDb, empId: string, date: string): Pick<MarkForm, 'otHours' | 'otReason' | 'otStatus'> {
+  const emp = empId ? empOf(db, empId) : undefined;
+  const existingOt = emp && date ? resolveEmployeeDateOvertime(db, emp, date) : null;
+  if (existingOt?.kind === 'req') {
+    return {
+      otHours: formatMinutesToHHMM(existingOt.minutes),
+      otReason: existingOt.requestReason,
+      otStatus: existingOt.status,
+    };
+  }
+  if (existingOt?.kind === 'rec') {
+    return {
+      otHours: '00:00',
+      otReason: '',
+      otStatus: existingOt.status,
+    };
+  }
   return {
-    otHours: existingOt ? formatMinutesToHHMM(existingOt.minutes) : '00:00',
-    otReason: existingOt?.reason ?? '',
+    otHours: '00:00',
+    otReason: '',
+    otStatus: 'Pending',
   };
 }
 
@@ -105,20 +132,49 @@ function blankMark(db: AttendanceDb, date: string, empId?: string): MarkForm {
   };
 }
 
-function activeKindOf(label: string): QuickKind | '' {
-  if (label === 'Present' || label === 'Late' || label === 'Absent' || label === 'Half-day' || label === 'Leave') {
-    return label;
-  }
-  if (label === 'Worked on Holiday') return 'Present';
-  return '';
+function populateMarkForm(db: AttendanceDb, date: string, empId?: string): MarkForm {
+  const emp = (empId ? empOf(db, empId) : undefined) ?? db.employees[0];
+  if (!emp) return blankMark(db, date, empId);
+  const st = dayStatus(db, emp, date);
+  const rowStatus = resolveRegisterRowStatus(st);
+  const resolvedStatus: QuickKind =
+    rowStatus === 'Unmarked'
+      ? (st.label === 'Leave' ? 'Leave' : 'Present')
+      : rowStatus;
+  const fallbackTimes = markTimes(db, emp, resolvedStatus);
+  return {
+    empId: emp.id,
+    date,
+    status: resolvedStatus,
+    in: st.rec ? st.rec.in : fallbackTimes.in,
+    out: st.rec ? st.rec.out : fallbackTimes.out,
+    breakMin: st.rec ? st.rec.breakMin : fallbackTimes.breakMin,
+    method: st.rec?.source ?? 'Manual',
+    remarks: st.rec?.remarks ?? st.leave?.reason ?? '',
+    ...otDefaultsFor(db, emp.id, date),
+  };
 }
 
-function quickCode(label: string): string {
-  if (label === 'Present' || label === 'Worked on Holiday') return 'P';
-  if (label === 'Late') return 'L';
-  if (label === 'Absent') return 'A';
-  if (label === 'Half-day') return 'HD';
-  if (label === 'Leave') return 'LV';
+function activeKindOf(s: DayStatusResult): QuickKind | '' {
+  const rowStatus = resolveRegisterRowStatus(s);
+  return rowStatus === 'Unmarked' ? '' : rowStatus;
+}
+
+function rowClassForStatus(status: RegisterRowStatus): string {
+  if (status === 'Present') return 'att-row-present';
+  if (status === 'Late') return 'att-row-late';
+  if (status === 'Absent') return 'att-row-absent';
+  if (status === 'Half-day') return 'att-row-halfday';
+  return 'att-row-unmarked';
+}
+
+function quickCode(s: DayStatusResult): string {
+  const status = resolveRegisterRowStatus(s);
+  if (status === 'Present') return 'P';
+  if (status === 'Late') return 'L';
+  if (status === 'Absent') return 'A';
+  if (status === 'Half-day') return 'HD';
+  if (s.label === 'Leave') return 'LV';
   return '-';
 }
 
@@ -154,8 +210,11 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
   const [applied, setApplied] = useState<RegisterFilters>(initialFilters);
   const [search, setSearch] = useState('');
   const [markOpen, setMarkOpen] = useState(false);
+  const [markMode, setMarkMode] = useState<'create' | 'edit'>('create');
   const [markForm, setMarkForm] = useState<MarkForm>(() => blankMark(db, todayStr()));
   const [viewEmpId, setViewEmpId] = useState('');
+  const [rejectTarget, setRejectTarget] = useState<{ empId: string; empName: string; ot: EmployeeDateOvertimeInfo } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   const locked = isMonthLocked(db, applied.date);
   const monthKey = applied.date.slice(0, 7);
@@ -167,33 +226,56 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     .filter(e => !applied.dept || e.dept === applied.dept)
     .filter(e => !needle || e.name.toLowerCase().includes(needle) || (e.code || '').toLowerCase().includes(needle))
     .map(e => ({ e, s: dayStatus(db, e, applied.date) }))
-    .filter(({ s }) => !applied.status || s.label === applied.status);
+    .filter(({ s }) => {
+      if (!applied.status) return true;
+      if (applied.status === 'Unmarked') return resolveRegisterRowStatus(s) === 'Unmarked';
+      if (applied.status === 'Absent') return resolveRegisterRowStatus(s) === 'Absent';
+      return s.label === applied.status;
+    });
 
   const registerHead = [
-    'Employee Name & Unique ID',
+    'Employee',
+    'Branch',
     'Quick Attendance Marking',
-    'Department',
     'Shift',
     'Check-in Time',
     'Check-out Time',
     'Working Hours',
+    'Overtime Details',
+    'Overtime Hours',
+    'Overtime Amount',
+    'Overtime Status',
     'Action',
   ];
   const registerCols = useTableColumns('daily-attendance-register', registerHead, {
-    required: ['Employee Name & Unique ID'],
+    required: ['Employee'],
   });
 
   useEffect(() => {
-    if (!markOpen && !viewEmpId) return undefined;
+    if (!markOpen && !viewEmpId && !rejectTarget) return undefined;
     const onKey = (ev: KeyboardEvent): void => {
       if (ev.key === 'Escape') {
         setMarkOpen(false);
         setViewEmpId('');
+        setRejectTarget(null);
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [markOpen, viewEmpId]);
+  }, [markOpen, viewEmpId, rejectTarget]);
+
+  useEffect(() => {
+    if (!viewEmpId) return undefined;
+    const prevBodyOverflow = document.body.style.overflow;
+    const mainEl = document.querySelector<HTMLElement>('.main');
+    const prevMainOverflow = mainEl?.style.overflowY ?? '';
+    document.body.style.overflow = 'hidden';
+    if (mainEl) mainEl.style.overflowY = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      if (mainEl) mainEl.style.overflowY = prevMainOverflow;
+    };
+  }, [viewEmpId]);
 
   const applyFilters = (): void => {
     if (!draft.date) {
@@ -223,22 +305,25 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     }
     act(
       `Leave marked: ${emp.name} (${date})`,
-      d => ({
-        ...d,
-        leaves: [
-          {
-            id: uid(),
-            empId: emp.id,
-            typeId,
-            from: date,
-            to: date,
-            reason: remarks.trim() || 'Marked from Daily Attendance Register',
-            status: 'Approved',
-            decidedAt: new Date().toLocaleString(),
-          },
-          ...d.leaves,
-        ],
-      }),
+      d => {
+        const cleaned = removeOvertimeRequest(d, emp.id, date);
+        return {
+          ...cleaned,
+          leaves: [
+            {
+              id: uid(),
+              empId: emp.id,
+              typeId,
+              from: date,
+              to: date,
+              reason: remarks.trim() || 'Marked from Daily Attendance Register',
+              status: 'Approved',
+              decidedAt: new Date().toLocaleString(),
+            },
+            ...cleaned.leaves,
+          ],
+        };
+      },
       { category: 'Leave', actor: 'Admin', newValue: 'Approved' }
     );
   };
@@ -308,11 +393,30 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       return;
     }
     const baseId = empId ?? rows[0]?.e.id ?? db.employees[0]?.id;
+    setMarkMode('create');
     setMarkForm(blankMark(db, applied.date, baseId));
     setMarkOpen(true);
   };
 
+  const openEdit = (empId: string): void => {
+    if (!canEditAttendance) {
+      onNotify?.('You are not authorized to edit attendance.');
+      return;
+    }
+    if (isMonthLocked(db, applied.date)) {
+      onNotify?.(`Month ${applied.date.slice(0, 7)} is locked. Unlock it in Employee Attendance first.`);
+      return;
+    }
+    setMarkMode('edit');
+    setMarkForm(populateMarkForm(db, applied.date, empId));
+    setMarkOpen(true);
+  };
+
   const changeMarkEmployee = (empId: string): void => {
+    if (markMode === 'edit') {
+      setMarkForm(prev => populateMarkForm(db, prev.date, empId));
+      return;
+    }
     const emp = empOf(db, empId);
     setMarkForm(prev => ({
       ...prev,
@@ -323,6 +427,10 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
   };
 
   const changeMarkDate = (date: string): void => {
+    if (markMode === 'edit') {
+      setMarkForm(prev => populateMarkForm(db, date, prev.empId));
+      return;
+    }
     setMarkForm(prev => ({
       ...prev,
       date,
@@ -338,7 +446,7 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
         ...prev,
         status,
         ...markTimes(db, emp, status),
-        ...(isNoWork ? { otHours: '00:00', otReason: '' } : {}),
+        ...(isNoWork ? { otHours: '00:00', otReason: '', otStatus: 'Pending' as DecisionStatus } : {}),
       };
     });
   };
@@ -400,8 +508,9 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     }
 
     const otLabel = otValidation.minutes > 0 ? ` • OT ${formatMinutesToHHMM(otValidation.minutes)}` : '';
+    const verb = markMode === 'edit' ? 'Updated' : 'Marked';
     act(
-      `Marked ${markForm.status}: ${emp.name} (${markForm.date})${otLabel}`,
+      `${verb} ${markForm.status}: ${emp.name} (${markForm.date})${otLabel}`,
       d => {
         const leaves = excludeLeaveDate(d.leaves, emp.id, markForm.date);
         const withRec = upsertRec({ ...d, leaves }, {
@@ -413,25 +522,102 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
           source: markForm.method,
           statusOverride,
           halfDayPart,
-          remarks: markForm.remarks.trim() || `Marked ${markForm.status} from Daily Attendance Register`,
+          remarks: markForm.remarks.trim() || `${verb} ${markForm.status} from Daily Attendance Register`,
         });
-        return otValidation.minutes > 0
-          ? upsertOvertimeRequest(withRec, {
-              empId: emp.id,
-              date: markForm.date,
-              minutes: otValidation.minutes,
-              reason: markForm.otReason,
-            })
-          : withRec;
+        if (otValidation.minutes > 0) {
+          return upsertOvertimeRequest(withRec, {
+            empId: emp.id,
+            date: markForm.date,
+            minutes: otValidation.minutes,
+            reason: markForm.otReason,
+            status: markForm.otStatus,
+          });
+        }
+        const cleaned = removeOvertimeRequest(withRec, emp.id, markForm.date);
+        const savedRec = cleaned.records.find(r => r.empId === emp.id && r.date === markForm.date);
+        if (!savedRec || markForm.status === 'Absent') return cleaned;
+        const savedCalc = calc(savedRec, sh, cleaned.settings);
+        if (savedCalc.ot <= 0) return cleaned;
+        const nextOtStatus = { ...cleaned.otStatus, [savedRec.id]: markForm.otStatus };
+        const nextOtReasons = { ...cleaned.otReasons };
+        if (markForm.otStatus === 'Pending') delete nextOtReasons[savedRec.id];
+        else nextOtReasons[savedRec.id] = markForm.otStatus === 'Approved' ? 'Approved' : 'Rejected from register';
+        return { ...cleaned, otStatus: nextOtStatus, otReasons: nextOtReasons };
       },
       {
-        category: otValidation.minutes > 0 ? 'Overtime' : 'Manual Entry',
+        category: otValidation.minutes > 0 ? 'Overtime' : (markMode === 'edit' ? 'Correction' : 'Manual Entry'),
         actor: 'Admin',
         newValue: `${markForm.status}${otLabel}`,
         reason: otValidation.minutes > 0 ? markForm.otReason.trim() : undefined,
       }
     );
     setMarkOpen(false);
+  };
+
+  const approveOvertime = (empName: string, ot: EmployeeDateOvertimeInfo): void => {
+    if (!canEditAttendance) {
+      onNotify?.('You are not authorized to approve overtime.');
+      return;
+    }
+    if (isMonthLocked(db, applied.date)) {
+      onNotify?.(`Month ${applied.date.slice(0, 7)} is locked. Unlock it in Employee Attendance first.`);
+      return;
+    }
+    if (ot.kind === 'rec') {
+      act(
+        `Overtime approved: ${empName}`,
+        d => ({
+          ...d,
+          otStatus: { ...d.otStatus, [ot.id]: 'Approved' },
+          otReasons: { ...d.otReasons, [ot.id]: 'Approved' },
+        }),
+        { category: 'Overtime', actor: 'Admin', oldValue: 'Pending', newValue: 'Approved' }
+      );
+    } else {
+      act(
+        `Overtime request approved: ${empName}`,
+        d => ({ ...d, otRequests: setStatus(d.otRequests, ot.id, 'Approved', 'Approved') }),
+        { category: 'Overtime', actor: 'Admin', oldValue: 'Pending', newValue: 'Approved' }
+      );
+    }
+  };
+
+  const startRejectOvertime = (empId: string, empName: string, ot: EmployeeDateOvertimeInfo): void => {
+    if (!canEditAttendance) {
+      onNotify?.('You are not authorized to reject overtime.');
+      return;
+    }
+    if (isMonthLocked(db, applied.date)) {
+      onNotify?.(`Month ${applied.date.slice(0, 7)} is locked. Unlock it in Employee Attendance first.`);
+      return;
+    }
+    setRejectTarget({ empId, empName, ot });
+    setRejectReason('');
+  };
+
+  const confirmRejectOvertime = (): void => {
+    if (!rejectTarget) return;
+    const reason = rejectReason.trim();
+    if (!reason) return;
+    if (rejectTarget.ot.kind === 'rec') {
+      act(
+        `Overtime rejected: ${rejectTarget.empName}`,
+        d => ({
+          ...d,
+          otStatus: { ...d.otStatus, [rejectTarget.ot.id]: 'Rejected' },
+          otReasons: { ...d.otReasons, [rejectTarget.ot.id]: reason },
+        }),
+        { category: 'Overtime', actor: 'Admin', oldValue: 'Pending', newValue: 'Rejected', reason }
+      );
+    } else {
+      act(
+        `Overtime request rejected: ${rejectTarget.empName}`,
+        d => ({ ...d, otRequests: setStatus(d.otRequests, rejectTarget.ot.id, 'Rejected', reason) }),
+        { category: 'Overtime', actor: 'Admin', oldValue: 'Pending', newValue: 'Rejected', reason }
+      );
+    }
+    setRejectTarget(null);
+    setRejectReason('');
   };
 
   const exportRegister = (): void => {
@@ -442,15 +628,20 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     const plainRows: (string | number)[][] = rows.map(({ e, s }) => {
       const sh = shiftOf(db, e);
       const c = s.rec ? calc(s.rec, sh, db.settings) : null;
+      const ot = resolveEmployeeDateOvertime(db, e, applied.date);
       return [
-        `${e.name} (${e.code?.trim() || '-'})`,
-        quickCode(s.label),
-        e.dept,
+        `${e.name} (${e.dept})`,
+        branchName(db, e.branchId),
+        quickCode(s),
         sh.name,
         s.rec?.in || '-',
         s.rec?.out || '-',
         c && s.rec?.out ? hm(c.worked) : '-',
-        'View',
+        ot ? ot.details : '-',
+        ot ? hm(ot.minutes) : '-',
+        ot ? money(ot.amount) : '-',
+        ot ? ot.status : '-',
+        'Edit / View',
       ];
     });
     exportTabularData(
@@ -508,9 +699,49 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
   const viewStatus = viewEmp ? dayStatus(db, viewEmp, applied.date) : null;
   const viewShift = viewEmp ? shiftOf(db, viewEmp) : null;
   const viewCalc = viewStatus?.rec && viewShift ? calc(viewStatus.rec, viewShift, db.settings) : null;
+  const viewOt = viewEmp ? resolveEmployeeDateOvertime(db, viewEmp, applied.date) : null;
   const viewLeaveType = viewStatus?.leave
     ? db.leaveTypes.find(t => t.id === viewStatus.leave?.typeId)?.name ?? 'Leave'
     : '';
+  const modalEmp = markForm.empId ? empOf(db, markForm.empId) : undefined;
+  const modalExistingOt = modalEmp && markForm.date ? resolveEmployeeDateOvertime(db, modalEmp, markForm.date) : null;
+  const modalHourlyBase = modalEmp && db.settings.workHours > 0 ? modalEmp.rate / db.settings.workHours : 0;
+  const modalEffectiveIn = (() => {
+    if (!modalEmp || isOtDisabled) return '';
+    if (markForm.status === 'Late') {
+      const sh = shiftOf(db, modalEmp);
+      if (!markForm.in || mins(markForm.in) <= mins(sh.start) + db.settings.graceMin) {
+        return fmt(mins(sh.start) + db.settings.graceMin + 15);
+      }
+    }
+    return markForm.in;
+  })();
+  const modalAutoShiftOtMin = (() => {
+    if (!modalEmp || isOtDisabled || !modalEffectiveIn || !markForm.out) return 0;
+    const previewBreak = Math.max(0, Number.isFinite(markForm.breakMin) ? markForm.breakMin : 0);
+    const previewCalc = calc(
+      {
+        id: 'preview',
+        empId: modalEmp.id,
+        date: markForm.date,
+        in: modalEffectiveIn,
+        out: markForm.out,
+        breakMin: previewBreak,
+        source: markForm.method,
+        statusOverride: markForm.status === 'Half-day' ? 'Half-day' : 'Present',
+      },
+      shiftOf(db, modalEmp),
+      db.settings
+    );
+    return previewCalc.ot;
+  })();
+  const modalBillableOtMin = otValidation.valid && otValidation.minutes > 0
+    ? (otValidation.minutes >= db.settings.minOtMin ? otValidation.minutes : 0)
+    : modalAutoShiftOtMin;
+  const modalCalculatedOtAmount = isOtDisabled
+    ? 0
+    : (modalBillableOtMin / 60) * modalHourlyBase * db.settings.otRate;
+  const modalHasOvertimeEntry = !isOtDisabled && (otValidation.minutes > 0 || modalAutoShiftOtMin > 0);
 
   return (
     <>
@@ -521,6 +752,24 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
             <span>Attendance for <strong>{monthKey}</strong> is locked. Unlock it from Employee Attendance to mark or edit.</span>
           </div>
         </div>
+      )}
+
+      {rejectTarget && !viewEmpId && (
+        <Card title={`Reject overtime: ${rejectTarget.empName} (${applied.date})`}>
+          <div className="att-form">
+            <Fld label="Rejection reason *">
+              <input
+                value={rejectReason}
+                onChange={e => setRejectReason(e.target.value)}
+                placeholder="Unapproved extra stay"
+              />
+            </Fld>
+            <button type="button" className="primary" disabled={!rejectReason.trim()} onClick={confirmRejectOvertime}>
+              Confirm Rejection
+            </button>
+            <button type="button" className="mini" onClick={() => setRejectTarget(null)}>Cancel</button>
+          </div>
+        </Card>
       )}
 
       <Card
@@ -595,16 +844,19 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
           head={registerHead}
           visibleIndices={registerCols.visibleIndices}
           empty="No employees match the selected filters."
+          rowClasses={rows.map(({ s }) => rowClassForStatus(resolveRegisterRowStatus(s)))}
           rows={rows.map(({ e, s }) => {
             const sh = shiftOf(db, e);
             const c = s.rec ? calc(s.rec, sh, db.settings) : null;
-            const active = activeKindOf(s.label);
+            const ot = resolveEmployeeDateOvertime(db, e, applied.date);
+            const active = activeKindOf(s);
             const disabled = !canEditAttendance || locked;
             return [
-              <span key={`${e.id}-emp`} className="att-emp-cell">
+              <span key={`${e.id}-emp`} className="att-emp-cell" data-emp-id={e.code?.trim() || e.id}>
                 <strong>{e.name}</strong>
-                <span>{e.code?.trim() || '-'}</span>
+                <span>{e.dept}</span>
               </span>,
+              branchName(db, e.branchId),
               <span key={`${e.id}-quick`} className="att-qmarks">
                 {([
                   ['P', 'Present', 'p'],
@@ -626,17 +878,72 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
                   </button>
                 ))}
               </span>,
-              e.dept,
               sh.name,
               s.rec?.in || '-',
               s.rec?.out || '-',
               c && s.rec?.out ? hm(c.worked) : '-',
-              <button key={`${e.id}-view`} type="button" className="mini" onClick={() => setViewEmpId(e.id)} aria-label={`View attendance details for ${e.name}`}>
-                View
-              </button>,
+              <span key={`${e.id}-ot-det`} className="att-ot-details" title={ot?.details}>{ot ? ot.details : '-'}</span>,
+              ot ? hm(ot.minutes) : '-',
+              ot ? money(ot.amount) : '-',
+              ot ? (
+                <span key={`${e.id}-ot-st`} className="att-ot-status-cell">
+                  <Badge t={ot.status} />
+                  {ot.status === 'Pending' && !disabled && (
+                    <span className="att-ot-decisions">
+                      <button
+                        type="button"
+                        className="att-ot-icon ok"
+                        onClick={() => approveOvertime(e.name, ot)}
+                        title={`Approve overtime for ${e.name}`}
+                        aria-label={`Approve overtime for ${e.name}`}
+                      >
+                        <Icon name="check" size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="att-ot-icon no"
+                        onClick={() => startRejectOvertime(e.id, e.name, ot)}
+                        title={`Reject overtime for ${e.name}`}
+                        aria-label={`Reject overtime for ${e.name}`}
+                      >
+                        <Icon name="close" size={13} />
+                      </button>
+                    </span>
+                  )}
+                </span>
+              ) : '-',
+              <span key={`${e.id}-actions`} className="att-row-actions">
+                <button
+                  type="button"
+                  className="att-icon-action"
+                  onClick={() => openEdit(e.id)}
+                  disabled={disabled}
+                  title={disabled ? 'Edit disabled (locked or unauthorized)' : `Edit attendance & overtime for ${e.name}`}
+                  aria-label={`Edit attendance and overtime for ${e.name}`}
+                >
+                  <Icon name="pencil" size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="att-icon-action"
+                  onClick={() => setViewEmpId(e.id)}
+                  title={`View attendance & overtime details for ${e.name}`}
+                  aria-label={`View attendance and overtime details for ${e.name}`}
+                >
+                  <Icon name="eye" size={15} />
+                </button>
+              </span>,
             ];
           })}
         />
+        </div>
+        <div className="att-reg-legend" aria-label="Attendance row color legend">
+          <span className="att-reg-legend-lbl">Legend:</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch present" aria-hidden="true" /> <strong>P</strong> Present</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch late" aria-hidden="true" /> <strong>L</strong> Late</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch absent" aria-hidden="true" /> <strong>A</strong> Absent</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch halfday" aria-hidden="true" /> <strong>HD</strong> Half-day</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch unmarked" aria-hidden="true" /> Unmarked</span>
         </div>
       </Card>
 
@@ -648,15 +955,15 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
             if (ev.target === ev.currentTarget) setMarkOpen(false);
           }}
         >
-          <div className="att-modal" role="dialog" aria-modal="true" aria-labelledby="att-mark-title">
+          <div className="att-modal att-mark-modal" role="dialog" aria-modal="true" aria-labelledby="att-mark-title">
             <div className="att-modal-head">
-              <h3 id="att-mark-title">Mark Attendance</h3>
+              <h3 id="att-mark-title">{markMode === 'edit' ? 'Edit Attendance' : 'Mark Attendance'}</h3>
               <button type="button" className="att-modal-close" onClick={() => setMarkOpen(false)} aria-label="Close mark attendance dialog">
                 <Icon name="close" size={16} />
               </button>
             </div>
             <div className="att-modal-body">
-              <div className="att-form">
+              <div className="att-form att-form-grid-4">
                 <Fld label="Employee">
                   <EmpSelect db={db} value={markForm.empId} onChange={changeMarkEmployee} />
                 </Fld>
@@ -670,6 +977,12 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
                     <option value="Absent">Absent</option>
                     <option value="Half-day">Half-day</option>
                     <option value="Leave">Leave</option>
+                  </select>
+                </Fld>
+                <Fld label="Attendance Method">
+                  <select value={markForm.method} onChange={e => setMarkForm({ ...markForm, method: e.target.value as MarkMethod })}>
+                    <option value="Manual">Manual</option>
+                    <option value="Device">Device</option>
                   </select>
                 </Fld>
                 <Fld label="Check-in">
@@ -688,42 +1001,72 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
                     disabled={markForm.status === 'Absent' || markForm.status === 'Leave'}
                   />
                 </Fld>
-                <Fld label="Attendance Method">
-                  <select value={markForm.method} onChange={e => setMarkForm({ ...markForm, method: e.target.value as MarkMethod })}>
-                    <option value="Manual">Manual</option>
-                    <option value="Device">Device</option>
-                  </select>
-                </Fld>
-                <Fld label="Remarks">
+                <label className="att-fld att-fld-span-2">
+                  <span>Remarks</span>
                   <input
                     value={markForm.remarks}
                     onChange={e => setMarkForm({ ...markForm, remarks: e.target.value })}
                     placeholder="Optional note"
                   />
-                </Fld>
-                <Fld label="OT Hours (HH:mm)">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={5}
-                    value={markForm.otHours}
-                    onChange={e => setMarkForm({ ...markForm, otHours: e.target.value })}
-                    placeholder="00:00"
-                    disabled={isOtDisabled}
-                    aria-label="OT Hours in HH:mm format"
-                  />
-                </Fld>
-                <Fld label={otRequiresReason ? 'OT Reason *' : 'OT Reason'}>
-                  <input
-                    value={markForm.otReason}
-                    onChange={e => setMarkForm({ ...markForm, otReason: e.target.value })}
-                    placeholder={otRequiresReason ? 'Required for overtime' : 'Reason if overtime entered'}
-                    disabled={isOtDisabled}
-                    aria-label="OT Reason"
-                  />
-                </Fld>
+                </label>
               </div>
-              {markOtError && <p className="att-ot-error" role="alert">{markOtError}</p>}
+
+              <div className="att-modal-edit">
+                <div className="att-view-section-head">
+                  <h4>Overtime Details</h4>
+                </div>
+                <div className="att-form att-form-grid-4">
+                  <Fld label="OT Hours (HH:mm)">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={5}
+                      value={markForm.otHours}
+                      onChange={e => setMarkForm({ ...markForm, otHours: e.target.value })}
+                      placeholder="00:00"
+                      disabled={isOtDisabled}
+                      aria-label="OT Hours in HH:mm format"
+                    />
+                  </Fld>
+                  <Fld label={otRequiresReason ? 'OT Reason *' : 'OT Reason'}>
+                    <input
+                      value={markForm.otReason}
+                      onChange={e => setMarkForm({ ...markForm, otReason: e.target.value })}
+                      placeholder={otRequiresReason ? 'Required for overtime' : 'Reason if overtime entered'}
+                      disabled={isOtDisabled}
+                      aria-label="OT Reason"
+                    />
+                  </Fld>
+                  <Fld label="OT Status">
+                    <select
+                      value={markForm.otStatus}
+                      onChange={e => setMarkForm({ ...markForm, otStatus: e.target.value as DecisionStatus })}
+                      disabled={isOtDisabled || !modalHasOvertimeEntry}
+                      aria-label="OT Status"
+                    >
+                      <option value="Pending">Pending</option>
+                      <option value="Approved">Approved</option>
+                      <option value="Rejected">Rejected</option>
+                    </select>
+                  </Fld>
+                  <Fld label="OT Amount">
+                    <input
+                      type="text"
+                      value={money(modalCalculatedOtAmount)}
+                      readOnly
+                      aria-readonly="true"
+                      className="att-readonly-input"
+                      aria-label="Calculated OT Amount"
+                    />
+                  </Fld>
+                </div>
+                {modalExistingOt && modalExistingOt.kind === 'rec' && otValidation.minutes === 0 && !isOtDisabled && (
+                  <p className="att-note">
+                    {`Auto-calculated shift overtime: ${hm(modalExistingOt.minutes)} (${money(modalExistingOt.amount)} • ${modalExistingOt.status}). Enter OT Hours & OT Reason to override.`}
+                  </p>
+                )}
+                {markOtError && <p className="att-ot-error" role="alert">{markOtError}</p>}
+              </div>
             </div>
             <div className="att-modal-foot">
               <button type="button" className="mini" onClick={() => setMarkOpen(false)}>Cancel</button>
@@ -737,13 +1080,13 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
 
       {viewEmp && viewStatus && viewShift && (
         <div
-          className="att-modal-overlay"
+          className="att-modal-overlay att-view-modal-overlay"
           role="presentation"
           onClick={ev => {
             if (ev.target === ev.currentTarget) setViewEmpId('');
           }}
         >
-          <div className="att-modal" role="dialog" aria-modal="true" aria-labelledby="att-view-title">
+          <div className="att-modal att-view-modal" role="dialog" aria-modal="true" aria-labelledby="att-view-title">
             <div className="att-modal-head">
               <h3 id="att-view-title">Attendance Details</h3>
               <button type="button" className="att-modal-close" onClick={() => setViewEmpId('')} aria-label="Close attendance details dialog">
@@ -773,6 +1116,41 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
                     <div><span>Leave Type</span><strong>{viewLeaveType}</strong></div>
                     <div><span>Leave Reason</span><strong>{viewStatus.leave.reason || '-'}</strong></div>
                   </>
+                )}
+              </div>
+
+              <div className="att-modal-edit">
+                <div className="att-view-section-head">
+                  <h4>Overtime Details</h4>
+                  {viewOt && viewOt.status === 'Pending' && canEditAttendance && !locked && (
+                    <Approve
+                      onOk={() => approveOvertime(viewEmp.name, viewOt)}
+                      onNo={() => startRejectOvertime(viewEmp.id, viewEmp.name, viewOt)}
+                    />
+                  )}
+                </div>
+                <div className="att-view-grid">
+                  <div><span>Overtime Duration</span><strong>{viewOt ? hm(viewOt.minutes) : '-'}</strong></div>
+                  <div><span>Overtime Rate</span><strong>{`${db.settings.otRate}x (min ${db.settings.minOtMin} min)`}</strong></div>
+                  <div><span>Overtime Amount</span><strong>{viewOt ? money(viewOt.amount) : '-'}</strong></div>
+                  <div><span>Overtime Status</span><strong>{viewOt ? <Badge t={viewOt.status} /> : '-'}</strong></div>
+                  <div><span>Overtime Request / Details</span><strong>{viewOt ? viewOt.details : '-'}</strong></div>
+                  <div><span>Overtime Decision Note</span><strong>{viewOt?.decisionNote || '-'}</strong></div>
+                </div>
+                {rejectTarget && rejectTarget.empId === viewEmp.id && (
+                  <div className="att-form att-view-reject">
+                    <Fld label="Rejection reason *">
+                      <input
+                        value={rejectReason}
+                        onChange={e => setRejectReason(e.target.value)}
+                        placeholder="Unapproved extra stay"
+                      />
+                    </Fld>
+                    <button type="button" className="primary" disabled={!rejectReason.trim()} onClick={confirmRejectOvertime}>
+                      Confirm Rejection
+                    </button>
+                    <button type="button" className="mini" onClick={() => setRejectTarget(null)}>Cancel</button>
+                  </div>
                 )}
               </div>
             </div>

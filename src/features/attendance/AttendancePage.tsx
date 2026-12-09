@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TabKey } from './attendance.types';
-import { getNotes, useAttendanceDb } from './attendanceEngine';
+import { /* getNotes, */ useAttendanceDb } from './attendanceEngine';
 import { Icon } from './attendanceUi';
 import { Daily, Dashboard, Leaves, Shifts, Tracking } from './AttendanceOpsViews';
 import { Activity, Branches, Holidays, Notices, Overtime, Payroll, Regularize, Reports, SettingsView } from './AttendanceAdminViews';
@@ -27,14 +27,16 @@ const TITLES: Record<TabKey, [string, string]> = {
 };
 
 const NAV_GROUPS: { label: string; keys: TabKey[] }[] = [
-  { label: 'OVERVIEW', keys: ['dashboard', 'notifications'] },
-  { label: 'ATTENDANCE OPERATIONS', keys: ['register', 'daily', 'tracking', 'regularize', 'overtime', 'shifts'] },
+  /* TEMPORARY: Notifications tab hidden from Attendance sidebar; restore 'notifications' to re-enable. */
+  { label: 'OVERVIEW', keys: ['dashboard' /* , 'notifications' */] },
+  /* TEMPORARY: Overtime Management tab hidden from Attendance sidebar (integrated into Daily Attendance Register); restore 'overtime' to re-enable. */
+  { label: 'ATTENDANCE OPERATIONS', keys: ['register', 'daily', 'tracking', 'regularize', /* 'overtime', */ 'shifts'] },
   { label: 'LEAVE & SCHEDULE', keys: ['leave', 'holidays'] },
   { label: 'ADMINISTRATION', keys: ['branches', 'reports', 'payroll', 'activity', 'settings'] },
 ];
 
 /* Tabs hidden from sidebar navigation only; components and logic remain available. */
-const HIDDEN_NAV_TABS = new Set<TabKey>(['leave', 'settings', 'reports', 'payroll']);
+const HIDDEN_NAV_TABS = new Set<TabKey>(['leave', 'settings', 'reports', 'payroll', 'notifications', 'overtime']);
 
 const VISIBLE_NAV_GROUPS = NAV_GROUPS
   .map(g => ({ ...g, keys: g.keys.filter(k => !HIDDEN_NAV_TABS.has(k)) }))
@@ -64,7 +66,8 @@ export default function AttendancePage(): ReactNode {
     settings: <SettingsView {...p} />,
   };
 
-  const alerts = getNotes(db).length;
+  /* TEMPORARY: Attendance sidebar notification count hidden while Notifications tab is commented out.
+   * const alerts = getNotes(db).length; */
   const [title, desc] = TITLES[tab];
 
   return (
@@ -107,7 +110,8 @@ export default function AttendancePage(): ReactNode {
                     aria-current={tab === k ? 'page' : undefined}
                   >
                     <span className="att-nav-lbl"><Icon name={k} size={16} /><span>{label}</span></span>
-                    {k === 'notifications' && alerts > 0 && <em>{alerts}</em>}
+                    {/* TEMPORARY: Notification count badge hidden with Notifications tab.
+                        {k === 'notifications' && alerts > 0 && <em>{alerts}</em>} */}
                   </button>
                 );
               })}

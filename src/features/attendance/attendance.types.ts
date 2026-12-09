@@ -273,6 +273,8 @@ export type IconName =
   | 'lock'
   | 'unlock'
   | 'edit'
+  | 'pencil'
+  | 'eye'
   | 'search'
   | 'reset';
 
@@ -302,6 +304,7 @@ export interface AlertItem {
 export interface TblProps {
   head: string[];
   rows: ReactNode[][];
+  rowClasses?: readonly string[];
   empty?: string;
   defaultPageSize?: number;
   visibleIndices?: readonly number[];

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 const {
   computeVisibleIndices,
+  dayStatus,
   dedupeOtRequests,
   formatDateDDMMYYYY,
   formatMinutesToHHMM,
@@ -12,6 +13,9 @@ const {
   monthRange,
   parseOtHours,
   range,
+  removeOvertimeRequest,
+  resolveEmployeeDateOvertime,
+  resolveRegisterRowStatus,
   seed,
   summary,
   upsertOvertimeRequest,
@@ -122,4 +126,89 @@ test('upsertOvertimeRequest updates existing employee+date request without dupli
   const empSum = summary(approvedDb, emp, date, date);
   assert.equal(empSum.ot, 120);
   assert.equal(empSum.otApproved, 120);
+});
+
+test('resolveEmployeeDateOvertime synchronizes manual & shift OT and preserves unchanged approvals', () => {
+  const base = seed();
+  const emp = base.employees[0];
+  const date = '2026-12-08';
+
+  const shiftOnlyDb = {
+    ...base,
+    records: [
+      { id: 'rec-ot-1', empId: emp.id, date, in: '09:00', out: '19:00', breakMin: 60, source: 'Manual' as const },
+    ],
+    otRequests: [],
+    otStatus: {},
+    otReasons: {},
+  };
+
+  const autoOt = resolveEmployeeDateOvertime(shiftOnlyDb, emp, date);
+  assert.ok(autoOt);
+  assert.equal(autoOt.kind, 'rec');
+  assert.equal(autoOt.minutes, 60);
+  assert.equal(autoOt.status, 'Pending');
+  assert.ok(autoOt.amount > 0);
+
+  const reqCreated = upsertOvertimeRequest(shiftOnlyDb, { empId: emp.id, date, minutes: 90, reason: 'Urgent order' });
+  const reqApproved = {
+    ...reqCreated,
+    otRequests: reqCreated.otRequests.map(r => ({ ...r, status: 'Approved' as const, decisionReason: 'Approved by manager' })),
+  };
+  const sameReSaved = upsertOvertimeRequest(reqApproved, { empId: emp.id, date, minutes: 90, reason: 'Urgent order' });
+  const resolved = resolveEmployeeDateOvertime(sameReSaved, emp, date);
+  assert.ok(resolved);
+  assert.equal(resolved.kind, 'req');
+  assert.equal(resolved.minutes, 90);
+  assert.equal(resolved.status, 'Approved');
+  assert.equal(resolved.decisionNote, 'Approved by manager');
+
+  const explicitRejected = upsertOvertimeRequest(sameReSaved, {
+    empId: emp.id,
+    date,
+    minutes: 90,
+    reason: 'Urgent order',
+    status: 'Rejected',
+  });
+  const rejectedResolved = resolveEmployeeDateOvertime(explicitRejected, emp, date);
+  assert.ok(rejectedResolved);
+  assert.equal(rejectedResolved.status, 'Rejected');
+
+  const cleared = removeOvertimeRequest(explicitRejected, emp.id, date);
+  const backToAuto = resolveEmployeeDateOvertime(cleared, emp, date);
+  assert.ok(backToAuto);
+  assert.equal(backToAuto.kind, 'rec');
+});
+
+test('resolveRegisterRowStatus distinguishes Present, Late, Absent, Half-day, and Unmarked without treating unmarked as Absent', () => {
+  const base = seed();
+  const emp = base.employees[0];
+  const date = '2026-12-09';
+
+  const unmarkedDb = { ...base, records: [], leaves: [], holidays: [] };
+  assert.equal(resolveRegisterRowStatus(dayStatus(unmarkedDb, emp, date)), 'Unmarked');
+
+  const presentDb = {
+    ...unmarkedDb,
+    records: [{ id: 'p1', empId: emp.id, date, in: '09:00', out: '18:00', breakMin: 60, source: 'Manual' as const, statusOverride: 'Present' as const }],
+  };
+  assert.equal(resolveRegisterRowStatus(dayStatus(presentDb, emp, date)), 'Present');
+
+  const lateDb = {
+    ...unmarkedDb,
+    records: [{ id: 'l1', empId: emp.id, date, in: '09:45', out: '18:00', breakMin: 60, source: 'Manual' as const, statusOverride: 'Present' as const }],
+  };
+  assert.equal(resolveRegisterRowStatus(dayStatus(lateDb, emp, date)), 'Late');
+
+  const absentDb = {
+    ...unmarkedDb,
+    records: [{ id: 'a1', empId: emp.id, date, in: '', out: '', breakMin: 0, source: 'Manual' as const, statusOverride: 'Absent' as const }],
+  };
+  assert.equal(resolveRegisterRowStatus(dayStatus(absentDb, emp, date)), 'Absent');
+
+  const halfDb = {
+    ...unmarkedDb,
+    records: [{ id: 'h1', empId: emp.id, date, in: '09:00', out: '13:00', breakMin: 0, source: 'Manual' as const, statusOverride: 'Half-day' as const, halfDayPart: 'First-half' as const }],
+  };
+  assert.equal(resolveRegisterRowStatus(dayStatus(halfDb, emp, date)), 'Half-day');
 });

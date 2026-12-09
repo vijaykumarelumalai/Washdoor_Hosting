@@ -21,6 +21,11 @@
   --head-grad: linear-gradient(135deg, #f5f8ff 0%, #e7f0ff 100%);
   --scroll-thumb: rgba(100, 116, 139, 0.35);
   --scroll-thumb-hover: rgba(100, 116, 139, 0.58);
+  --row-present-bg: #E8F5E9;
+  --row-late-bg: #FFF8E1;
+  --row-absent-bg: #FFEBEE;
+  --row-halfday-bg: #FFF0DB;
+  --row-unmarked-bg: #F5F6F8;
   display: grid;
   grid-template-columns: 268px minmax(0, 1fr);
   gap: 22px;
@@ -54,6 +59,14 @@
   --head-grad: linear-gradient(135deg, #17233d 0%, #1c2c4d 100%);
   --scroll-thumb: rgba(148, 163, 184, 0.35);
   --scroll-thumb-hover: rgba(148, 163, 184, 0.58);
+}
+
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att {
+  --row-present-bg: #132c21;
+  --row-late-bg: #2d2612;
+  --row-absent-bg: #321920;
+  --row-halfday-bg: #332112;
+  --row-unmarked-bg: #182238;
 }
 
 .att *, .att *::before, .att *::after { box-sizing: border-box; }
@@ -1417,18 +1430,122 @@
   min-width: 980px;
 }
 
+.att-ot-details {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.att-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.att-icon-action {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(29, 100, 242, 0.22);
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.att-icon-action:hover:not(:disabled) {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+
+.att-icon-action:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.att-icon-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.att-ot-status-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.att-ot-decisions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.att-ot-icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.att-ot-icon.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: rgba(22, 163, 74, 0.22);
+}
+
+.att-ot-icon.ok:hover:not(:disabled) {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #ffffff;
+}
+
+.att-ot-icon.no {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-color: rgba(220, 38, 38, 0.22);
+}
+
+.att-ot-icon.no:hover:not(:disabled) {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #ffffff;
+}
+
+.att-ot-icon:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 .att-register-table td {
   white-space: nowrap;
 }
 
 .att-register-table td:first-child {
-  min-width: 170px;
+  min-width: 160px;
 }
 
 .att-emp-cell {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   line-height: 1.25;
 }
 
@@ -1453,7 +1570,7 @@
   min-width: 30px;
   height: 28px;
   padding: 0 7px;
-  border: 1px solid transparent;
+  border: 1px solid rgba(15, 23, 42, 0.12);
   border-radius: 7px;
   background: var(--soft);
   color: var(--mut);
@@ -1475,13 +1592,92 @@
 .att-qmarks button.l.on { background: var(--warn); color: #fff; border-color: var(--warn); }
 .att-qmarks button.a { background: var(--bad-bg); color: var(--bad); }
 .att-qmarks button.a.on { background: var(--bad); color: #fff; border-color: var(--bad); }
-.att-qmarks button.hd { background: #fffbeb; color: #b45309; }
-.att-qmarks button.hd.on { background: #d97706; color: #fff; border-color: #d97706; }
+.att-qmarks button.hd { background: #fff3e0; color: #c2410c; }
+.att-qmarks button.hd.on { background: #ea580c; color: #fff; border-color: #ea580c; }
 .att-qmarks button.lv { background: var(--info-bg); color: var(--info); }
 .att-qmarks button.lv.on { background: var(--info); color: #fff; border-color: var(--info); }
 
-:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att-qmarks button.hd { background: #3c2f12; color: #fbbf24; }
-:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att-qmarks button.hd.on { background: #fbbf24; color: #131c30; border-color: #fbbf24; }
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att-qmarks button {
+  border-color: rgba(148, 163, 184, 0.22);
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att-qmarks button.hd { background: #332112; color: #fb923c; }
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att-qmarks button.hd.on { background: #ea580c; color: #fff; border-color: #ea580c; }
+
+/* Full-row attendance status tinting & compact footer legend in Daily Attendance Register */
+.att-register-table tbody tr.att-row-present,
+.att-register-table tbody tr.att-row-present > td,
+.att-register-table tbody tr.att-row-present:hover,
+.att-register-table tbody tr.att-row-present:hover > td {
+  background-color: var(--row-present-bg);
+}
+
+.att-register-table tbody tr.att-row-late,
+.att-register-table tbody tr.att-row-late > td,
+.att-register-table tbody tr.att-row-late:hover,
+.att-register-table tbody tr.att-row-late:hover > td {
+  background-color: var(--row-late-bg);
+}
+
+.att-register-table tbody tr.att-row-absent,
+.att-register-table tbody tr.att-row-absent > td,
+.att-register-table tbody tr.att-row-absent:hover,
+.att-register-table tbody tr.att-row-absent:hover > td {
+  background-color: var(--row-absent-bg);
+}
+
+.att-register-table tbody tr.att-row-halfday,
+.att-register-table tbody tr.att-row-halfday > td,
+.att-register-table tbody tr.att-row-halfday:hover,
+.att-register-table tbody tr.att-row-halfday:hover > td {
+  background-color: var(--row-halfday-bg);
+}
+
+.att-register-table tbody tr.att-row-unmarked,
+.att-register-table tbody tr.att-row-unmarked > td,
+.att-register-table tbody tr.att-row-unmarked:hover,
+.att-register-table tbody tr.att-row-unmarked:hover > td {
+  background-color: var(--row-unmarked-bg);
+}
+
+.att-reg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.att-reg-legend-lbl {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.att-reg-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.att-reg-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  flex: none;
+}
+
+.att-reg-swatch.present { background: var(--row-present-bg); border-color: rgba(22, 163, 74, 0.35); }
+.att-reg-swatch.late { background: var(--row-late-bg); border-color: rgba(217, 119, 6, 0.35); }
+.att-reg-swatch.absent { background: var(--row-absent-bg); border-color: rgba(220, 38, 38, 0.35); }
+.att-reg-swatch.halfday { background: var(--row-halfday-bg); border-color: rgba(234, 88, 12, 0.35); }
+.att-reg-swatch.unmarked { background: var(--row-unmarked-bg); border-color: rgba(100, 116, 139, 0.35); }
 
 /* Attendance modal */
 .att-modal-overlay {
@@ -1548,6 +1744,11 @@
   margin-bottom: 0;
 }
 
+.att-modal-body .att-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+}
+
 .att-modal-foot {
   display: flex;
   justify-content: flex-end;
@@ -1555,6 +1756,136 @@
   padding: 14px 18px;
   background: var(--soft);
   border-top: 1px solid var(--line);
+}
+
+/* Attendance Details (View) scrollable modal */
+.att-view-modal-overlay {
+  align-items: center;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.att-view-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: 90vh;
+  overflow: hidden;
+}
+
+.att-view-modal .att-modal-head,
+.att-view-modal .att-modal-foot {
+  flex: none;
+}
+
+.att-view-modal .att-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--scroll-thumb) transparent !important;
+  -ms-overflow-style: auto !important;
+}
+
+.att-view-modal .att-modal-body::-webkit-scrollbar {
+  display: block !important;
+  width: 6px !important;
+  height: 6px !important;
+}
+
+.att-view-modal .att-modal-body::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+.att-view-modal .att-modal-body::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb) !important;
+  border-radius: 999px !important;
+}
+
+.att-view-modal .att-modal-body::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover) !important;
+}
+
+/* Mark / Edit Attendance 4-column responsive dialog */
+.att-mark-modal {
+  width: min(860px, 100%);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.att-mark-modal .att-modal-head,
+.att-mark-modal .att-modal-foot {
+  flex: none;
+}
+
+.att-mark-modal .att-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--scroll-thumb) transparent !important;
+  -ms-overflow-style: auto !important;
+}
+
+.att-mark-modal .att-modal-body::-webkit-scrollbar {
+  display: block !important;
+  width: 6px !important;
+  height: 6px !important;
+}
+
+.att-mark-modal .att-modal-body::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb) !important;
+  border-radius: 999px !important;
+}
+
+.att-form-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: end;
+}
+
+.att-form-grid-4 .att-fld {
+  min-width: 0;
+  width: 100%;
+}
+
+.att-form-grid-4 .att-fld input,
+.att-form-grid-4 .att-fld select {
+  width: 100%;
+  min-width: 0;
+}
+
+.att-form-grid-4 .att-fld-span-2 {
+  grid-column: span 2;
+}
+
+.att-readonly-input {
+  background: var(--soft) !important;
+  color: var(--ink) !important;
+  font-weight: 600;
+  cursor: default;
+}
+
+@media (max-width: 900px) {
+  .att-form-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .att-form-grid-4 {
+    grid-template-columns: 1fr;
+  }
+
+  .att-form-grid-4 .att-fld-span-2 {
+    grid-column: span 1;
+  }
 }
 
 .att-view-grid {
@@ -1990,6 +2321,25 @@
   font-size: 14px;
   font-weight: 700;
   color: var(--ink);
+}
+
+.att-view-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.att-view-section-head h4 {
+  margin: 0;
+}
+
+.att-view-reject {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
 }
 
 @media (max-width: 720px) {

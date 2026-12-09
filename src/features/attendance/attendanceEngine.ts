@@ -419,6 +419,21 @@ export function dayStatus(db: AttendanceDb, e: Employee, date: string): DayStatu
   return { label: 'Absent' };
 }
 
+export type RegisterRowStatus = 'Present' | 'Late' | 'Absent' | 'Half-day' | 'Unmarked';
+
+/**
+ * Resolves the actual marked attendance status for the Daily Attendance Register row.
+ * Unmarked rows (`!s.rec`) are returned as `'Unmarked'` rather than `'Absent'`.
+ */
+export function resolveRegisterRowStatus(s: DayStatusResult): RegisterRowStatus {
+  if (!s.rec) return 'Unmarked';
+  if (s.rec.statusOverride === 'Absent') return 'Absent';
+  if (s.label === 'Half-day' || s.rec.statusOverride === 'Half-day') return 'Half-day';
+  if (s.label === 'Late') return 'Late';
+  if (s.label === 'Present' || s.label === 'Worked on Holiday') return 'Present';
+  return 'Unmarked';
+}
+
 export type MatrixStatusCode = 'Present' | 'Absent' | 'Half-day' | 'No Entry';
 
 export interface MatrixCellStatus {
@@ -584,20 +599,34 @@ export function dedupeOtRequests(list: readonly OvertimeRequest[]): OvertimeRequ
 /** Creates or updates a single overtime request for the given employee and attendance date. */
 export function upsertOvertimeRequest(
   d: AttendanceDb,
-  req: { empId: Id; date: string; minutes: number; reason: string }
+  req: { empId: Id; date: string; minutes: number; reason: string; status?: DecisionStatus }
 ): AttendanceDb {
   const cleanReason = req.reason.trim();
   if (req.minutes <= 0 || !cleanReason) return d;
   const existing = d.otRequests.find(x => x.empId === req.empId && x.date === req.date);
+  const unchanged = Boolean(existing && existing.minutes === req.minutes && existing.reason === cleanReason);
   const remaining = d.otRequests.filter(x => !(x.empId === req.empId && x.date === req.date));
+  const resolvedStatus: DecisionStatus = req.status ?? (existing && unchanged ? existing.status : 'Pending');
+  const nextDecisionReason =
+    resolvedStatus === 'Pending'
+      ? undefined
+      : req.status && (!existing || req.status !== existing.status)
+        ? (resolvedStatus === 'Approved' ? 'Approved' : 'Rejected from register')
+        : (existing?.decisionReason ?? (resolvedStatus === 'Approved' ? 'Approved' : 'Rejected from register'));
+  const nextDecidedAt =
+    resolvedStatus === 'Pending'
+      ? undefined
+      : (existing?.status === resolvedStatus && existing?.decidedAt
+          ? existing.decidedAt
+          : new Date().toLocaleString());
   const nextItem: OvertimeRequest = existing
     ? {
         ...existing,
         minutes: req.minutes,
         reason: cleanReason,
-        status: 'Pending',
-        decisionReason: undefined,
-        decidedAt: undefined,
+        status: resolvedStatus,
+        decisionReason: nextDecisionReason,
+        decidedAt: nextDecidedAt,
       }
     : {
         id: uid(),
@@ -605,11 +634,74 @@ export function upsertOvertimeRequest(
         date: req.date,
         minutes: req.minutes,
         reason: cleanReason,
-        status: 'Pending',
+        status: resolvedStatus,
+        decisionReason: nextDecisionReason,
+        decidedAt: nextDecidedAt,
       };
   return {
     ...d,
     otRequests: [nextItem, ...remaining],
+  };
+}
+
+/** Removes any overtime request for the given employee and attendance date. */
+export function removeOvertimeRequest(d: AttendanceDb, empId: Id, date: string): AttendanceDb {
+  const filtered = d.otRequests.filter(x => !(x.empId === empId && x.date === date));
+  if (filtered.length === d.otRequests.length) return d;
+  return { ...d, otRequests: filtered };
+}
+
+export interface EmployeeDateOvertimeInfo {
+  kind: 'req' | 'rec';
+  id: string;
+  minutes: number;
+  billableMinutes: number;
+  amount: number;
+  status: DecisionStatus;
+  details: string;
+  requestReason: string;
+  decisionNote: string;
+}
+
+/** Resolves synchronized overtime details, billable amount, and approval status for an employee date. */
+export function resolveEmployeeDateOvertime(
+  db: AttendanceDb,
+  emp: Employee,
+  date: string
+): EmployeeDateOvertimeInfo | null {
+  const manual = dedupeOtRequests(db.otRequests).find(r => r.empId === emp.id && r.date === date);
+  const hourlyBase = db.settings.workHours > 0 ? emp.rate / db.settings.workHours : 0;
+  if (manual) {
+    const billableMinutes = manual.minutes >= db.settings.minOtMin ? manual.minutes : 0;
+    const amount = (billableMinutes / 60) * hourlyBase * db.settings.otRate;
+    return {
+      kind: 'req',
+      id: manual.id,
+      minutes: manual.minutes,
+      billableMinutes,
+      amount,
+      status: manual.status,
+      details: `Request: ${manual.reason}`,
+      requestReason: manual.reason,
+      decisionNote: manual.decisionReason ?? '',
+    };
+  }
+  const rec = db.records.find(r => r.empId === emp.id && r.date === date);
+  if (!rec) return null;
+  const sh = shiftOf(db, emp);
+  const c = calc(rec, sh, db.settings);
+  if (c.ot <= 0) return null;
+  const amount = (c.ot / 60) * hourlyBase * db.settings.otRate;
+  return {
+    kind: 'rec',
+    id: rec.id,
+    minutes: c.ot,
+    billableMinutes: c.ot,
+    amount,
+    status: db.otStatus[rec.id] ?? 'Pending',
+    details: `Shift ended ${sh.end} (left ${rec.out})`,
+    requestReason: '',
+    decisionNote: db.otReasons[rec.id] ?? '',
   };
 }
 
