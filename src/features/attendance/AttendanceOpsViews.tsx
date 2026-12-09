@@ -1,0 +1,1358 @@
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useAuth } from '@/features/authentication';
+import type {
+  Employee,
+  HalfDayPart,
+  ViewProps,
+} from './attendance.types';
+import {
+  DAYS,
+  addDays,
+  branchName,
+  calc,
+  dayCount,
+  dayStatus,
+  dow,
+  empOf,
+  fmt,
+  fmtDur,
+  formatDateDDMMYYYY,
+  getMatrixCellStatus,
+  hm,
+  isMonthLocked,
+  mins,
+  monthRange,
+  nameOf,
+  range,
+  setStatus,
+  shiftOf,
+  summary,
+  todayStr,
+  uid,
+  upsertRec,
+} from './attendanceEngine';
+import { Approve, Badge, Card, EmpSelect, Fld, Icon, LockedBanner, ProgressRing, Stat, Tbl } from './attendanceUi';
+import { useTableColumns } from './attendanceColumns';
+
+/* ---------- 1. dashboard ---------- */
+export function Dashboard({ db, act }: ViewProps): ReactNode {
+  const today = todayStr();
+  const [branch, setBranch] = useState('');
+  const [dept, setDept] = useState('');
+
+  const depts = [...new Set(db.employees.map(e => e.dept))];
+  const filteredEmps = db.employees.filter(e => (!branch || e.branchId === branch) && (!dept || e.dept === dept));
+  const st = filteredEmps.map(e => ({ e, s: dayStatus(db, e, today) }));
+  const count = (...l: string[]): number => st.filter(x => l.includes(x.s.label)).length;
+
+  const presentCount = count('Present', 'Late', 'Worked on Holiday');
+  const halfDayCount = count('Half-day');
+  const absentCount = count('Absent');
+  const lateCount = count('Late');
+  const onLeaveCount = count('Leave');
+  const totalHeadcount = filteredEmps.length;
+  const pct = totalHeadcount ? ((presentCount + halfDayCount * 0.5) / totalHeadcount) * 100 : 0;
+
+  const checkedIn = st.filter(x => Boolean(x.s.rec?.in)).length;
+  const checkedOut = st.filter(x => Boolean(x.s.rec?.in && x.s.rec?.out)).length;
+  const pendingOut = st.filter(x => Boolean(x.s.rec?.in && !x.s.rec?.out)).length;
+
+  const weekDays = range(addDays(today, -6), today);
+  const trend = weekDays.map(d => ({
+    d,
+    present: filteredEmps.filter(e => ['Present', 'Late', 'Half-day', 'Worked on Holiday'].includes(dayStatus(db, e, d).label)).length,
+    late: filteredEmps.filter(e => dayStatus(db, e, d).label === 'Late').length,
+  }));
+  const maxPop = Math.max(1, totalHeadcount);
+  const maxLate = Math.max(1, ...trend.map(t => t.late));
+
+  const flagged = st.filter(x => ['Absent', 'Late', 'Half-day'].includes(x.s.label));
+  const onLeave = st.filter(x => x.s.label === 'Leave').map(x => {
+    const leaveType = db.leaveTypes.find(t => t.id === x.s.leave?.typeId)?.name ?? 'Approved Leave';
+    return {
+      emp: x.e,
+      leaveType,
+      dates: x.s.leave ? `${x.s.leave.from} to ${x.s.leave.to}` : today,
+      reason: x.s.leave?.reason || '-',
+    };
+  });
+  const upcomingHolidays = db.holidays.filter(h => h.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
+  const pendingLeaves = db.leaves.filter(l => l.status === 'Pending');
+  const pendingRegs = db.regs.filter(r => r.status === 'Pending');
+  const pendingOtReqs = db.otRequests.filter(r => r.status === 'Pending');
+  const pendingCount = pendingLeaves.length + pendingRegs.length + pendingOtReqs.length;
+
+  const unlockMonth = (monthKey: string, reason: string): void => {
+    act(
+      `Attendance period unlocked: ${monthKey}`,
+      d => ({
+        ...d,
+        monthLocks: {
+          ...d.monthLocks,
+          [monthKey]: { locked: false, reason, updatedAt: new Date().toLocaleString(), updatedBy: 'Admin' },
+        },
+      }),
+      { category: 'System', actor: 'Admin', oldValue: 'Locked', newValue: 'Reopened', reason }
+    );
+  };
+
+  const attentionHead = ['Employee', 'Branch', 'Status', 'Check-in', 'Details'];
+  const attentionCols = useTableColumns('dash-attention', attentionHead);
+  const onLeaveHead = ['Employee', 'Leave type', 'Dates', 'Reason'];
+  const onLeaveCols = useTableColumns('dash-on-leave', onLeaveHead);
+
+  return (
+    <>
+      {isMonthLocked(db, today) && (
+        <LockedBanner month={today.slice(0, 7)} onUnlock={reason => unlockMonth(today.slice(0, 7), reason)} />
+      )}
+
+      <div className="att-filter-bar">
+        <div className="att-inline">
+          <Fld label="Branch">
+            <select value={branch} onChange={e => setBranch(e.target.value)} aria-label="Filter dashboard by branch">
+              <option value="">All branches</option>
+              {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Fld>
+          <Fld label="Department">
+            <select value={dept} onChange={e => setDept(e.target.value)} aria-label="Filter dashboard by department">
+              <option value="">All departments</option>
+              {depts.map(d => <option key={d} value={d}>{d}</option>)}
+            </select>
+          </Fld>
+        </div>
+        <div className="att-today-summary">
+          <span>Today&apos;s summary:</span>
+          <strong>{checkedIn} checked in</strong>
+          <span>•</span>
+          <strong>{checkedOut} checked out</strong>
+          <span>•</span>
+          <strong>{pendingOut} pending out</strong>
+        </div>
+      </div>
+
+      <div className="att-stats att-stats-7">
+        <Stat label="Total Staff" value={totalHeadcount} icon={<Icon name="daily" size={18} />} />
+        <Stat label="Present Today" value={presentCount} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label="Absent" value={absentCount} tone="bad" icon={<Icon name="close" size={18} />} />
+        <Stat label="Late Arrivals" value={lateCount} tone="warn" icon={<Icon name="overtime" size={18} />} />
+        <Stat label="On Leave" value={onLeaveCount} tone="info" icon={<Icon name="plane" size={18} />} />
+        <Stat label="Half-day" value={halfDayCount} tone="warn" icon={<Icon name="shifts" size={18} />} />
+        <ProgressRing percent={pct} label="Attendance" />
+      </div>
+
+      <div className="att-grid2">
+        <Card title="Weekly attendance chart" icon={<Icon name="reports" size={16} />}>
+          <div className="att-bars">
+            {trend.map(t => (
+              <div key={t.d} className="bar">
+                <div className="bar-track">
+                  <small>{t.present}</small>
+                  <i className={t.present === 0 ? 'zero' : ''} style={{ height: `${(t.present / maxPop) * 100}%` }} />
+                </div>
+                <em>{DAYS[dow(t.d)]}</em>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card title="Late arrival trend (7 days)" icon={<Icon name="overtime" size={16} />}>
+          <div className="att-bars">
+            {trend.map(t => (
+              <div key={t.d} className="bar">
+                <div className="bar-track">
+                  <small>{t.late}</small>
+                  <i className={t.late === 0 ? 'zero' : 'warn-bar'} style={{ height: `${(t.late / maxLate) * 100}%` }} />
+                </div>
+                <em>{DAYS[dow(t.d)]}</em>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      <div className="att-grid2">
+        <Card title="Branches today" icon={<Icon name="branches" size={16} />}>
+          {db.branches.map(b => {
+            const list = st.filter(x => x.e.branchId === b.id);
+            const p = list.filter(x => ['Present', 'Late', 'Half-day', 'Worked on Holiday'].includes(x.s.label)).length;
+            return (
+              <div key={b.id} className="att-prog">
+                <div><b>{b.name}</b><span>{p} of {list.length} present</span></div>
+                <div className="track"><i style={{ width: `${list.length ? (p / list.length) * 100 : 0}%` }} /></div>
+              </div>
+            );
+          })}
+        </Card>
+
+        <Card title={`Pending approvals (${pendingCount})`} icon={<Icon name="regularize" size={16} />}>
+          {pendingCount === 0 ? (
+            <p className="att-empty">No pending approvals.</p>
+          ) : (
+            <ul className="att-notes">
+              {pendingLeaves.slice(0, 3).map(l => (
+                <li key={l.id} className="info">
+                  <i />
+                  <span className="att-note-text">Leave: {nameOf(db, l.empId)} ({l.from} to {l.to})</span>
+                  <Approve
+                    onOk={() => act(`Leave approved: ${nameOf(db, l.empId)}`, d => ({ ...d, leaves: setStatus(d.leaves, l.id, 'Approved') }), { category: 'Leave' })}
+                    onNo={() => act(`Leave rejected: ${nameOf(db, l.empId)}`, d => ({ ...d, leaves: setStatus(d.leaves, l.id, 'Rejected', 'Rejected from dashboard') }), { category: 'Leave' })}
+                  />
+                </li>
+              ))}
+              {pendingRegs.slice(0, 3).map(r => (
+                <li key={r.id} className="warn">
+                  <i />
+                  <span className="att-note-text">{r.type}: {nameOf(db, r.empId)} ({r.date})</span>
+                  <Approve
+                    onOk={() => act(`Regularization approved: ${nameOf(db, r.empId)}`, d => {
+                      const e = empOf(d, r.empId);
+                      return {
+                        ...upsertRec(d, { empId: r.empId, date: r.date, in: r.in, out: r.out, breakMin: e ? shiftOf(d, e).breakMin : 60, source: 'Manual', remarks: r.reason }),
+                        regs: setStatus(d.regs, r.id, 'Approved'),
+                      };
+                    }, { category: 'Correction' })}
+                    onNo={() => act(`Regularization rejected: ${nameOf(db, r.empId)}`, d => ({ ...d, regs: setStatus(d.regs, r.id, 'Rejected', 'Rejected from dashboard') }), { category: 'Correction' })}
+                  />
+                </li>
+              ))}
+              {pendingOtReqs.slice(0, 2).map(o => (
+                <li key={o.id} className="info">
+                  <i />
+                  <span className="att-note-text">Overtime: {nameOf(db, o.empId)} ({hm(o.minutes)})</span>
+                  <Approve
+                    onOk={() => act(`Overtime approved: ${nameOf(db, o.empId)}`, d => ({ ...d, otRequests: setStatus(d.otRequests, o.id, 'Approved') }), { category: 'Overtime' })}
+                    onNo={() => act(`Overtime rejected: ${nameOf(db, o.empId)}`, d => ({ ...d, otRequests: setStatus(d.otRequests, o.id, 'Rejected', 'Rejected from dashboard') }), { category: 'Overtime' })}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <Card title="Needs attention today" icon={<Icon name="listAlert" size={16} />} right={attentionCols.control}>
+        <Tbl
+          head={attentionHead}
+          visibleIndices={attentionCols.visibleIndices}
+          empty="Everyone is on time today."
+          defaultPageSize={5}
+          rows={flagged.map(x => {
+            const c = x.s.rec ? calc(x.s.rec, shiftOf(db, x.e), db.settings) : null;
+            const detail = x.s.label === 'Late' && c ? `${fmtDur(c.late)} late` : x.s.label === 'Half-day' ? (x.s.rec?.halfDayPart ?? 'Half-day') : 'Not checked in';
+            return [x.e.name, branchName(db, x.e.branchId), <Badge t={x.s.label} />, x.s.rec?.in || '-', detail];
+          })}
+        />
+      </Card>
+
+      <Card title="Employees on leave & upcoming holidays" icon={<Icon name="holidays" size={16} />} right={onLeaveCols.control}>
+        <Tbl
+          head={onLeaveHead}
+          visibleIndices={onLeaveCols.visibleIndices}
+          empty="No employees on leave today."
+          defaultPageSize={5}
+          rows={onLeave.map(x => [x.emp.name, x.leaveType, x.dates, x.reason])}
+        />
+        {upcomingHolidays.length > 0 && (
+          <div className="att-sublist">
+            <strong>Upcoming holidays</strong>
+            <div className="att-inline">
+              {upcomingHolidays.map(h => (
+                <span key={h.id} className="att-badge">{h.date} • {h.name} ({h.category})</span>
+              ))}
+            </div>
+          </div>
+        )}
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 2. employee attendance ---------- */
+interface MatrixFilterState {
+  month: string;
+  from: string;
+  to: string;
+  branch: string;
+  status: string;
+  search: string;
+}
+
+function defaultMatrixFilters(): MatrixFilterState {
+  const today = todayStr();
+  const [from, to] = monthRange(today);
+  return { month: today.slice(0, 7), from, to, branch: '', status: '', search: '' };
+}
+
+export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
+  const { user } = useAuth();
+  const normalizeClaim = (v: string): string => v.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const roleTokens = (user?.roles ?? []).map(normalizeClaim);
+  const permTokens = (user?.permissions ?? []).map(normalizeClaim);
+  const allowedRoles = new Set([
+    'ADMIN', 'ROLE_ADMIN', 'OWNER', 'ROLE_OWNER', 'STORE_OWNER', 'ROLE_STORE_OWNER',
+    'MANAGER', 'ROLE_MANAGER', 'STORE_MANAGER', 'ROLE_STORE_MANAGER', 'BRANCH_MANAGER',
+    'SUPERVISOR', 'SUPER_USER', 'SUPERUSER', 'SUPER_ADMIN',
+  ]);
+  const allowedPerms = new Set([
+    'ATTENDANCE_MARK', 'MARK_ATTENDANCE', 'ATTENDANCE_BULK_MARK', 'ATTENDANCE_WRITE',
+    'ATTENDANCE_MANAGE', 'ATTENDANCE:MARK', 'ATTENDANCE:*', '*',
+  ]);
+  const hasClaims = roleTokens.length > 0 || permTokens.length > 0;
+  const canEditAttendance = !hasClaims || roleTokens.some(r => allowedRoles.has(r)) || permTokens.some(p => allowedPerms.has(p));
+  const canBulkMark = canEditAttendance;
+  const scopedUser = user as (typeof user & {
+    allowedBranchIds?: string[] | null;
+    branchIds?: string[] | null;
+    allowedEmployeeIds?: string[] | null;
+  }) | null;
+  const allowedBranchIds = scopedUser?.allowedBranchIds ?? scopedUser?.branchIds ?? null;
+  const allowedEmployeeIds = scopedUser?.allowedEmployeeIds ?? null;
+  const canMarkEmp = (e: Employee): boolean =>
+    canEditAttendance &&
+    (!allowedBranchIds || allowedBranchIds.includes(e.branchId)) &&
+    (!allowedEmployeeIds || allowedEmployeeIds.includes(e.id));
+
+  const today = todayStr();
+  const [draft, setDraft] = useState<MatrixFilterState>(defaultMatrixFilters);
+  const [applied, setApplied] = useState<MatrixFilterState>(defaultMatrixFilters);
+  const [resetCount, setResetCount] = useState(0);
+  const [bulkDate, setBulkDate] = useState(today);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [activeCell, setActiveCell] = useState<{ empId: string; date: string } | null>(null);
+  const [editForm, setEditForm] = useState<{
+    in: string; out: string; breakMin: number; statusOverride: 'Present' | 'Absent' | 'Half-day';
+    halfDayPart: HalfDayPart; remarks: string; reason: string;
+  }>({ in: '09:00', out: '18:00', breakMin: 60, statusOverride: 'Present', halfDayPart: 'First-half', remarks: '', reason: '' });
+
+  const [m, setM] = useState<{
+    empId: string; date: string; in: string; out: string; breakMin: number;
+    statusOverride: 'Present' | 'Absent' | 'Half-day'; halfDayPart: HalfDayPart; remarks: string;
+  }>({
+    empId: db.employees[0]?.id ?? '', date: today, in: '09:00', out: '18:00',
+    breakMin: 60, statusOverride: 'Present', halfDayPart: 'First-half', remarks: '',
+  });
+  const [markEmp, setMarkEmp] = useState(db.employees[0]?.id ?? '');
+  const [markStatus, setMarkStatus] = useState<'Present' | 'Absent' | 'Half-day'>('Present');
+  const [markHalfPart, setMarkHalfPart] = useState<HalfDayPart>('First-half');
+
+  const now = (): string => new Date().toTimeString().slice(0, 5);
+  const permittedBranches = allowedBranchIds
+    ? db.branches.filter(b => allowedBranchIds.includes(b.id))
+    : db.branches;
+  const authorizedEmployees = db.employees.filter(e =>
+    (!allowedBranchIds || allowedBranchIds.includes(e.branchId)) &&
+    (!allowedEmployeeIds || allowedEmployeeIds.includes(e.id))
+  );
+  const activeMarkEmpId = authorizedEmployees.some(e => e.id === markEmp) ? markEmp : (authorizedEmployees[0]?.id ?? '');
+  const activeManualEmpId = authorizedEmployees.some(e => e.id === m.empId) ? m.empId : (authorizedEmployees[0]?.id ?? '');
+
+  const dates = [...new Set(range(applied.from, applied.to))];
+  const dateHeaders = dates.map(formatDateDDMMYYYY);
+  const metaColumns = ['Employee ID', 'Employee Name', 'Branch', 'Department', 'Shift', 'Attendance Status', 'Working Hours'];
+  const matrixHead = canEditAttendance
+    ? ['', ...metaColumns, ...dateHeaders]
+    : [...metaColumns, ...dateHeaders];
+  const matrixCols = useTableColumns('daily-matrix-v2', matrixHead, {
+    required: ['Employee ID', 'Employee Name'],
+    excluded: dateHeaders,
+  });
+
+  const needle = applied.search.trim().toLowerCase();
+  const filteredEmps = authorizedEmployees
+    .filter(e => !applied.branch || e.branchId === applied.branch)
+    .filter(e => !needle || e.name.toLowerCase().includes(needle) || (e.code || '').toLowerCase().includes(needle))
+    .filter(e => !applied.status || dates.some(d => getMatrixCellStatus(db, e, d, today).status === applied.status));
+
+  const markableRowIds = filteredEmps.filter(e => canMarkEmp(e)).map(e => e.id);
+  const activeSelected = selected.filter(id => markableRowIds.includes(id));
+
+  const activeMonthKey = (activeCell?.date ?? bulkDate ?? applied.from).slice(0, 7);
+  const isBulkLocked = isMonthLocked(db, bulkDate);
+
+  const toggleSelect = (id: string): void => {
+    setSelected(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  };
+
+  const handleApplyFilters = (ev: React.FormEvent<HTMLFormElement>): void => {
+    ev.preventDefault();
+    const safeTo = draft.to < draft.from ? draft.from : draft.to;
+    setApplied({ ...draft, to: safeTo });
+  };
+
+  const handleResetFilters = (): void => {
+    const def = defaultMatrixFilters();
+    setDraft(def);
+    setApplied(def);
+    setResetCount(c => c + 1);
+  };
+
+  const handleQuickMark = (): void => {
+    if (!canEditAttendance) {
+      onNotify?.('You are not authorized to mark attendance.');
+      return;
+    }
+    const emp = empOf(db, activeMarkEmpId);
+    if (!emp || !canMarkEmp(emp)) return;
+    if (isMonthLocked(db, today)) {
+      onNotify?.('Current month is locked. Reopen it in Regularization & Approvals first.');
+      return;
+    }
+    const sh = shiftOf(db, emp);
+    act(
+      `Dashboard mark: ${emp.name} -> ${markStatus}${markStatus === 'Half-day' ? ` (${markHalfPart})` : ''}`,
+      d => upsertRec(d, {
+        empId: emp.id,
+        date: today,
+        in: markStatus === 'Absent' ? '' : sh.start,
+        out: markStatus === 'Absent' ? '' : markStatus === 'Half-day' ? fmt(mins(sh.start) + db.settings.halfDayHours * 60) : sh.end,
+        breakMin: markStatus === 'Present' ? sh.breakMin : 0,
+        source: 'Manual',
+        statusOverride: markStatus,
+        halfDayPart: markStatus === 'Half-day' ? markHalfPart : undefined,
+        remarks: `Quick marked ${markStatus} from Employee Attendance`,
+      }),
+      { category: 'Manual Entry', actor: 'Admin', newValue: markStatus }
+    );
+  };
+
+  const handleBulkMark = (targetStatus: 'Present' | 'Absent' | 'Half-day', part?: HalfDayPart): void => {
+    if (!canBulkMark) {
+      onNotify?.('You are not authorized for bulk attendance marking.');
+      return;
+    }
+    if (isBulkLocked) {
+      onNotify?.(`Month ${bulkDate.slice(0, 7)} is locked.`);
+      return;
+    }
+    if (!activeSelected.length) return;
+    act(
+      `Bulk marked ${activeSelected.length} employee(s) as ${targetStatus} on ${bulkDate}`,
+      d => {
+        let next = d;
+        activeSelected.forEach(id => {
+          const emp = empOf(next, id);
+          if (!emp || !canMarkEmp(emp)) return;
+          const sh = shiftOf(next, emp);
+          next = upsertRec(next, {
+            empId: id,
+            date: bulkDate,
+            in: targetStatus === 'Absent' ? '' : sh.start,
+            out: targetStatus === 'Absent' ? '' : targetStatus === 'Half-day' ? fmt(mins(sh.start) + next.settings.halfDayHours * 60) : sh.end,
+            breakMin: targetStatus === 'Present' ? sh.breakMin : 0,
+            source: 'Manual',
+            statusOverride: targetStatus,
+            halfDayPart: targetStatus === 'Half-day' ? (part ?? 'First-half') : undefined,
+            remarks: `Bulk marked ${targetStatus}`,
+          });
+        });
+        return next;
+      },
+      { category: 'Manual Entry', newValue: `${activeSelected.length}x ${targetStatus}` }
+    );
+    setSelected([]);
+  };
+
+  const openCellDetail = (empId: string, cellDate: string): void => {
+    const emp = empOf(db, empId);
+    if (!emp) return;
+    const s = dayStatus(db, emp, cellDate);
+    const sh = shiftOf(db, emp);
+    setActiveCell({ empId, date: cellDate });
+    setEditForm({
+      in: s.rec?.in ?? sh.start,
+      out: s.rec?.out ?? sh.end,
+      breakMin: s.rec?.breakMin ?? sh.breakMin,
+      statusOverride: s.label === 'Absent' ? 'Absent' : s.label === 'Half-day' ? 'Half-day' : 'Present',
+      halfDayPart: s.rec?.halfDayPart ?? 'First-half',
+      remarks: s.rec?.remarks ?? '',
+      reason: s.rec ? '' : 'Attendance entry from register',
+    });
+  };
+
+  useEffect(() => {
+    if (!activeCell) return undefined;
+    const onEsc = (ev: KeyboardEvent): void => {
+      if (ev.key === 'Escape') setActiveCell(null);
+    };
+    document.addEventListener('keydown', onEsc);
+    return () => document.removeEventListener('keydown', onEsc);
+  }, [activeCell]);
+
+  const saveCellCorrection = (): void => {
+    if (!activeCell || !canEditAttendance) return;
+    const emp = empOf(db, activeCell.empId);
+    if (!emp || !canMarkEmp(emp)) return;
+    if (isMonthLocked(db, activeCell.date)) {
+      onNotify?.(`Month ${activeCell.date.slice(0, 7)} is locked.`);
+      return;
+    }
+    const prev = dayStatus(db, emp, activeCell.date);
+    const reason = editForm.reason.trim();
+    if (prev.rec && !reason) return;
+    const oldVal = `${prev.label} (${prev.rec?.in || '-'} - ${prev.rec?.out || '-'})`;
+    const newVal = `${editForm.statusOverride} (${editForm.in || '-'} - ${editForm.out || '-'})`;
+    act(
+      `Attendance updated: ${emp.name} (${formatDateDDMMYYYY(activeCell.date)})`,
+      d => upsertRec(d, {
+        empId: emp.id,
+        date: activeCell.date,
+        in: editForm.statusOverride === 'Absent' ? '' : editForm.in,
+        out: editForm.statusOverride === 'Absent' ? '' : editForm.out,
+        breakMin: editForm.breakMin,
+        source: 'Manual',
+        statusOverride: editForm.statusOverride,
+        halfDayPart: editForm.statusOverride === 'Half-day' ? editForm.halfDayPart : undefined,
+        remarks: editForm.remarks.trim(),
+      }),
+      {
+        category: prev.rec ? 'Correction' : 'Manual Entry',
+        actor: 'Admin',
+        oldValue: oldVal,
+        newValue: newVal,
+        reason: reason || 'Manual attendance entry',
+      }
+    );
+    setActiveCell(null);
+  };
+
+  const inspectedEmp = activeCell ? empOf(db, activeCell.empId) : undefined;
+  const inspectedStatus = activeCell && inspectedEmp ? dayStatus(db, inspectedEmp, activeCell.date) : null;
+  const inspectedShift = inspectedEmp ? shiftOf(db, inspectedEmp) : null;
+  const inspectedCalc = inspectedStatus?.rec && inspectedShift ? calc(inspectedStatus.rec, inspectedShift, db.settings) : null;
+  const canEditActiveCell = Boolean(
+    activeCell && inspectedEmp && canEditAttendance && canMarkEmp(inspectedEmp)
+  );
+  const activeCellLocked = activeCell ? isMonthLocked(db, activeCell.date) : false;
+
+  return (
+    <>
+      {isMonthLocked(db, activeMonthKey) && (
+        <LockedBanner
+          month={activeMonthKey}
+          onUnlock={reason => act(
+            `Attendance period unlocked: ${activeMonthKey}`,
+            d => ({
+              ...d,
+              monthLocks: {
+                ...d.monthLocks,
+                [activeMonthKey]: { locked: false, reason, updatedAt: new Date().toLocaleString(), updatedBy: 'Admin' },
+              },
+            }),
+            { category: 'System', actor: 'Admin', oldValue: 'Locked', newValue: 'Reopened', reason }
+          )}
+        />
+      )}
+
+      <Card>
+        <form className="att-matrix-toolbar" onSubmit={handleApplyFilters}>
+          <Fld label="Month">
+            <input
+              type="month"
+              value={draft.month}
+              aria-label="Filter by month"
+              onChange={e => {
+                const mVal = e.target.value;
+                if (!mVal) return;
+                const [fDate, tDate] = monthRange(`${mVal}-01`);
+                setDraft(prev => ({ ...prev, month: mVal, from: fDate, to: tDate }));
+              }}
+            />
+          </Fld>
+          <Fld label="From Date">
+            <input
+              type="date"
+              value={draft.from}
+              aria-label="From date"
+              onChange={e => {
+                const v = e.target.value;
+                if (!v) return;
+                setDraft(prev => ({ ...prev, from: v, month: v.slice(0, 7), to: prev.to < v ? v : prev.to }));
+              }}
+            />
+          </Fld>
+          <Fld label="To Date">
+            <input
+              type="date"
+              value={draft.to}
+              min={draft.from}
+              aria-label="To date"
+              onChange={e => {
+                const v = e.target.value;
+                if (!v) return;
+                setDraft(prev => ({ ...prev, to: v, from: prev.from > v ? v : prev.from }));
+              }}
+            />
+          </Fld>
+          <Fld label="Branch">
+            <select
+              value={draft.branch}
+              aria-label="Filter by branch"
+              onChange={e => setDraft(prev => ({ ...prev, branch: e.target.value }))}
+            >
+              <option value="">All branches</option>
+              {permittedBranches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Fld>
+          <Fld label="Status">
+            <select
+              value={draft.status}
+              aria-label="Filter by attendance status"
+              onChange={e => setDraft(prev => ({ ...prev, status: e.target.value }))}
+            >
+              <option value="">All statuses</option>
+              <option value="Present">Present</option>
+              <option value="Absent">Absent</option>
+              <option value="Half-day">Half-day</option>
+              <option value="No Entry">No Entry</option>
+            </select>
+          </Fld>
+          <div className="att-matrix-search">
+            <Icon name="search" size={14} />
+            <input
+              type="search"
+              value={draft.search}
+              onChange={e => setDraft(prev => ({ ...prev, search: e.target.value }))}
+              placeholder="Search by ID or name"
+              aria-label="Search employees by ID or name"
+            />
+          </div>
+          <div className="att-matrix-action-row">
+            <div className="att-matrix-actions">
+              <button type="submit" className="primary">
+                <Icon name="search" size={14} /> Apply
+              </button>
+              <button type="button" className="mini att-reset-btn" onClick={handleResetFilters}>
+                <Icon name="reset" size={14} /> Reset
+              </button>
+            </div>
+            {matrixCols.control}
+          </div>
+        </form>
+
+        <div className="att-legend-bar" aria-label="Attendance status legend">
+          <span className="att-legend-lbl">Legend:</span>
+          <span className="att-leg-pill present"><strong>X</strong> Present</span>
+          <span className="att-leg-pill absent"><strong>A</strong> Absent</span>
+          <span className="att-leg-pill half"><strong>/</strong> Half-day</span>
+          <span className="att-leg-pill empty"><strong>—</strong> No Entry</span>
+        </div>
+
+        {canBulkMark && (
+          <div className="att-bulk-bar">
+            <label className="att-check-all">
+              <input
+                type="checkbox"
+                checked={markableRowIds.length > 0 && markableRowIds.every(id => activeSelected.includes(id))}
+                onChange={e => setSelected(e.target.checked ? markableRowIds : [])}
+              />
+              <span>Select all ({activeSelected.length} selected)</span>
+            </label>
+            <div className="att-inline">
+              <label className="att-bulk-date">
+                <span>Date</span>
+                <input type="date" value={bulkDate} onChange={e => setBulkDate(e.target.value)} aria-label="Bulk attendance date" />
+              </label>
+              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked} onClick={() => handleBulkMark('Present')}>Mark Present</button>
+              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked} onClick={() => handleBulkMark('Absent')}>Mark Absent</button>
+              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked} onClick={() => handleBulkMark('Half-day', 'First-half')}>First Half</button>
+              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked} onClick={() => handleBulkMark('Half-day', 'Second-half')}>Second Half</button>
+            </div>
+          </div>
+        )}
+
+        <Tbl
+          key={`${applied.from}-${applied.to}-${applied.branch}-${applied.status}-${applied.search}-${resetCount}`}
+          className={`att-matrix${canEditAttendance ? '' : ' att-matrix-ro'}`}
+          head={matrixHead}
+          visibleIndices={matrixCols.visibleIndices}
+          empty="No employees match the selected filters."
+          rows={filteredEmps.map(e => {
+            const rowPermitted = canEditAttendance && canMarkEmp(e);
+            const empPeriod = summary(db, e, applied.from, applied.to);
+            const refDate = applied.from === applied.to
+              ? applied.from
+              : (today >= applied.from && today <= applied.to ? today : applied.to);
+            const hasAnyInPeriod = dates.some(d => getMatrixCellStatus(db, e, d, today).status !== 'No Entry');
+            const refDay = dayStatus(db, e, refDate);
+            const rowStatusLabel = !hasAnyInPeriod && !refDay.rec && !refDay.leave ? 'No Entry' : refDay.label;
+            const dateCells = dates.map(d => {
+              const cell = getMatrixCellStatus(db, e, d, today);
+              const isSelectedCell = activeCell?.empId === e.id && activeCell?.date === d;
+              const recHint = cell.detail.rec
+                ? `${cell.detail.label} (${cell.detail.rec.in || '-'} – ${cell.detail.rec.out || '-'})`
+                : cell.detail.label !== 'Absent'
+                  ? cell.detail.label
+                  : cell.status;
+              return (
+                <button
+                  key={`${e.id}-${d}`}
+                  type="button"
+                  className={`att-mcell t-${cell.tone}${isSelectedCell ? ' active' : ''}`}
+                  onClick={() => openCellDetail(e.id, d)}
+                  title={`${e.name} (${e.code}) • ${formatDateDDMMYYYY(d)}: ${recHint}`}
+                  aria-label={`${e.name}, ${formatDateDDMMYYYY(d)}: ${cell.status}`}
+                >
+                  {cell.symbol}
+                </button>
+              );
+            });
+            const baseCells: ReactNode[] = [
+              <span key={`${e.id}-code`} className="att-matrix-id">{e.code?.trim() || '-'}</span>,
+              <span key={`${e.id}-name`} className="att-matrix-name">{e.name}</span>,
+              <span key={`${e.id}-branch`} className="att-matrix-text">{branchName(db, e.branchId)}</span>,
+              <span key={`${e.id}-dept`} className="att-matrix-text">{e.dept}</span>,
+              <span key={`${e.id}-shift`} className="att-matrix-text">{shiftOf(db, e).name}</span>,
+              <span key={`${e.id}-status`} className="att-matrix-text"><Badge t={rowStatusLabel} /></span>,
+              <span key={`${e.id}-hours`} className="att-matrix-text num">{empPeriod.worked > 0 ? hm(empPeriod.worked) : '-'}</span>,
+              ...dateCells,
+            ];
+            if (!canEditAttendance) return baseCells;
+            return [
+              <input
+                key={`${e.id}-chk`}
+                type="checkbox"
+                disabled={!rowPermitted}
+                checked={rowPermitted && activeSelected.includes(e.id)}
+                onChange={() => toggleSelect(e.id)}
+                aria-label={`Select ${e.name}`}
+              />,
+              ...baseCells,
+            ];
+          })}
+        />
+      </Card>
+
+      {canEditAttendance && (
+        <Card title="Mark Attendance" icon={<Icon name="edit" size={16} />}>
+          <div className="att-form compact">
+            <Fld label="Employee"><EmpSelect db={db} employees={authorizedEmployees} value={activeMarkEmpId} onChange={setMarkEmp} /></Fld>
+            <Fld label="Status">
+              <select value={markStatus} onChange={e => setMarkStatus(e.target.value as 'Present' | 'Absent' | 'Half-day')}>
+                <option value="Present">Present</option>
+                <option value="Absent">Absent</option>
+                <option value="Half-day">Half-day</option>
+              </select>
+            </Fld>
+            {markStatus === 'Half-day' && (
+              <Fld label="Half">
+                <select value={markHalfPart} onChange={e => setMarkHalfPart(e.target.value as HalfDayPart)}>
+                  <option value="First-half">First-half</option>
+                  <option value="Second-half">Second-half</option>
+                </select>
+              </Fld>
+            )}
+            <button type="button" className="primary" disabled={!activeMarkEmpId} onClick={handleQuickMark}>Mark Today</button>
+            <button
+              type="button"
+              className="mini"
+              disabled={!activeMarkEmpId || (() => {
+                const rec = db.records.find(r => r.empId === activeMarkEmpId && r.date === today);
+                return Boolean(rec?.in && rec?.out);
+              })()}
+              onClick={() => {
+                const emp = empOf(db, activeMarkEmpId);
+                if (!emp || !canMarkEmp(emp)) return;
+                if (isMonthLocked(db, today)) {
+                  onNotify?.('Current month is locked.');
+                  return;
+                }
+                const existing = db.records.find(r => r.empId === emp.id && r.date === today);
+                if (existing?.in && !existing.out) {
+                  act(
+                    `Quick check-out: ${emp.name} at ${now()}`,
+                    d => upsertRec(d, { ...existing, out: now() }),
+                    { category: 'Attendance Change' }
+                  );
+                } else if (!existing?.in) {
+                  act(
+                    `Quick check-in: ${emp.name} at ${now()}`,
+                    d => upsertRec(d, { empId: emp.id, date: today, in: now(), out: '', breakMin: shiftOf(d, emp).breakMin, source: 'Manual' }),
+                    { category: 'Attendance Change' }
+                  );
+                }
+              }}
+            >
+              {(() => {
+                const rec = db.records.find(r => r.empId === activeMarkEmpId && r.date === today);
+                if (rec?.in && rec?.out) return 'Checked Out';
+                if (rec?.in) return 'Check-out Now';
+                return 'Check-in Now';
+              })()}
+            </button>
+          </div>
+        </Card>
+      )}
+
+      {canEditAttendance && (
+        <Card title="Manual attendance entry">
+          <div className="att-form">
+            <Fld label="Employee"><EmpSelect db={db} employees={authorizedEmployees} value={activeManualEmpId} onChange={v => setM({ ...m, empId: v })} /></Fld>
+            <Fld label="Date"><input type="date" value={m.date} onChange={e => setM({ ...m, date: e.target.value })} /></Fld>
+            <Fld label="Status">
+              <select value={m.statusOverride} onChange={e => setM({ ...m, statusOverride: e.target.value as 'Present' | 'Absent' | 'Half-day' })}>
+                <option value="Present">Present</option>
+                <option value="Half-day">Half-day</option>
+                <option value="Absent">Absent</option>
+              </select>
+            </Fld>
+            {m.statusOverride === 'Half-day' && (
+              <Fld label="Half">
+                <select value={m.halfDayPart} onChange={e => setM({ ...m, halfDayPart: e.target.value as HalfDayPart })}>
+                  <option value="First-half">First-half</option>
+                  <option value="Second-half">Second-half</option>
+                </select>
+              </Fld>
+            )}
+            <Fld label="Check-in"><input type="time" value={m.in} onChange={e => setM({ ...m, in: e.target.value })} /></Fld>
+            <Fld label="Check-out"><input type="time" value={m.out} onChange={e => setM({ ...m, out: e.target.value })} /></Fld>
+            <Fld label="Break (min)"><input type="number" min={0} value={m.breakMin} onChange={e => setM({ ...m, breakMin: Number(e.target.value) })} /></Fld>
+            <Fld label="Remarks"><input value={m.remarks} onChange={e => setM({ ...m, remarks: e.target.value })} placeholder="Optional note" /></Fld>
+            <button
+              type="button"
+              className="primary"
+              disabled={isMonthLocked(db, m.date) || !activeManualEmpId}
+              onClick={() => {
+                const targetEmp = empOf(db, activeManualEmpId);
+                if (!targetEmp || !canMarkEmp(targetEmp)) return;
+                act(
+                  `Manual entry: ${targetEmp.name} on ${m.date}`,
+                  d => upsertRec(d, {
+                    empId: targetEmp.id,
+                    date: m.date,
+                    in: m.statusOverride === 'Absent' ? '' : m.in,
+                    out: m.statusOverride === 'Absent' ? '' : m.out,
+                    breakMin: m.breakMin,
+                    source: 'Manual',
+                    statusOverride: m.statusOverride,
+                    halfDayPart: m.statusOverride === 'Half-day' ? m.halfDayPart : undefined,
+                    remarks: m.remarks.trim(),
+                  }),
+                  { category: 'Manual Entry', actor: 'Admin', newValue: `${m.statusOverride} (${m.in}-${m.out})`, reason: m.remarks || 'Manual entry' }
+                );
+              }}
+            >
+              Save entry
+            </button>
+          </div>
+        </Card>
+      )}
+
+      {activeCell && inspectedEmp && inspectedStatus && inspectedShift && (
+        <div className="att-modal-overlay" role="dialog" aria-modal="true" aria-label="Attendance cell details" onClick={() => setActiveCell(null)}>
+          <div className="att-modal" onClick={e => e.stopPropagation()}>
+            <div className="att-modal-head">
+              <h3>{inspectedEmp.name} ({inspectedEmp.code}) — {formatDateDDMMYYYY(activeCell.date)}</h3>
+              <button type="button" className="att-modal-close" onClick={() => setActiveCell(null)} aria-label="Close details">
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+            <div className="att-modal-body">
+              <div className="att-view-grid">
+                <div><span>Employee ID</span><strong>{inspectedEmp.code}</strong></div>
+                <div><span>Branch / Dept</span><strong>{branchName(db, inspectedEmp.branchId)} • {inspectedEmp.dept}</strong></div>
+                <div><span>Shift</span><strong>{inspectedShift.name} ({inspectedShift.start} – {inspectedShift.end})</strong></div>
+                <div>
+                  <span>Status</span>
+                  <strong>
+                    <Badge t={inspectedStatus.label} />
+                    {inspectedStatus.rec?.halfDayPart ? ` (${inspectedStatus.rec.halfDayPart})` : ''}
+                  </strong>
+                </div>
+                <div><span>Check-in</span><strong>{inspectedStatus.rec?.in || '-'}</strong></div>
+                <div><span>Check-out</span><strong>{inspectedStatus.rec?.out || '-'}</strong></div>
+                <div><span>Working Hours</span><strong>{inspectedCalc && inspectedStatus.rec?.out ? hm(inspectedCalc.worked) : '-'}</strong></div>
+                <div><span>Remarks</span><strong>{inspectedStatus.rec?.remarks || (inspectedStatus.leave ? inspectedStatus.leave.reason : '-')}</strong></div>
+              </div>
+
+              {canEditActiveCell && (
+                <div className="att-modal-edit">
+                  <h4>{inspectedStatus.rec ? 'Correct Attendance' : 'Mark Attendance'}</h4>
+                  {activeCellLocked && (
+                    <p className="att-note">Month {activeCell.date.slice(0, 7)} is locked. Reopen the month to save changes.</p>
+                  )}
+                  <div className="att-form">
+                    <Fld label="Status">
+                      <select value={editForm.statusOverride} disabled={activeCellLocked} onChange={e => setEditForm({ ...editForm, statusOverride: e.target.value as 'Present' | 'Absent' | 'Half-day' })}>
+                        <option value="Present">Present (X)</option>
+                        <option value="Half-day">Half-day (/)</option>
+                        <option value="Absent">Absent (A)</option>
+                      </select>
+                    </Fld>
+                    {editForm.statusOverride === 'Half-day' && (
+                      <Fld label="Half-day">
+                        <select value={editForm.halfDayPart} disabled={activeCellLocked} onChange={e => setEditForm({ ...editForm, halfDayPart: e.target.value as HalfDayPart })}>
+                          <option value="First-half">First-half</option>
+                          <option value="Second-half">Second-half</option>
+                        </select>
+                      </Fld>
+                    )}
+                    <Fld label="Check-in"><input type="time" disabled={activeCellLocked || editForm.statusOverride === 'Absent'} value={editForm.in} onChange={e => setEditForm({ ...editForm, in: e.target.value })} /></Fld>
+                    <Fld label="Check-out"><input type="time" disabled={activeCellLocked || editForm.statusOverride === 'Absent'} value={editForm.out} onChange={e => setEditForm({ ...editForm, out: e.target.value })} /></Fld>
+                    <Fld label="Break (min)"><input type="number" min={0} disabled={activeCellLocked} value={editForm.breakMin} onChange={e => setEditForm({ ...editForm, breakMin: Number(e.target.value) })} /></Fld>
+                    <Fld label="Remarks"><input disabled={activeCellLocked} value={editForm.remarks} onChange={e => setEditForm({ ...editForm, remarks: e.target.value })} placeholder="Notes" /></Fld>
+                    <Fld label={inspectedStatus.rec ? 'Correction reason *' : 'Reason'}>
+                      <input disabled={activeCellLocked} value={editForm.reason} onChange={e => setEditForm({ ...editForm, reason: e.target.value })} placeholder="Why was this updated?" />
+                    </Fld>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="att-modal-foot">
+              <button type="button" className="mini" onClick={() => setActiveCell(null)}>Close</button>
+              {canEditActiveCell && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={activeCellLocked || Boolean(inspectedStatus.rec && !editForm.reason.trim())}
+                  onClick={saveCellCorrection}
+                >
+                  Save Attendance
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ---------- 3. tracking ---------- */
+export function Tracking({ db }: ViewProps): ReactNode {
+  const [from, setFrom] = useState(addDays(todayStr(), -6));
+  const [to, setTo] = useState(todayStr());
+  const [emp, setEmp] = useState('');
+  const [search, setSearch] = useState('');
+  const [onlyMissing, setOnlyMissing] = useState(false);
+
+  const needle = search.trim().toLowerCase();
+  const rows = db.records
+    .filter(r => r.date >= from && r.date <= to && (!emp || r.empId === emp))
+    .sort((a, b) => b.date.localeCompare(a.date) || (a.in || '').localeCompare(b.in || ''))
+    .flatMap(r => {
+      const e = empOf(db, r.empId);
+      if (!e) return [];
+      if (needle && !e.name.toLowerCase().includes(needle) && !(e.code || '').toLowerCase().includes(needle)) return [];
+      const sh = shiftOf(db, e);
+      return [{ r, e, sh, c: calc(r, sh, db.settings), s: dayStatus(db, e, r.date) }];
+    })
+    .filter(x => !onlyMissing || x.c.missingIn || x.c.missingOut);
+
+  const trackingHead = ['Employee ID', 'Employee', 'Attendance Date', 'Status', 'Check-in', 'Check-out', 'Break Duration', 'Worked Hours', 'Late Arrival', 'Early Departure', 'Extra Hours', 'Flags'];
+  const trackingCols = useTableColumns('tracking-hours', trackingHead, { required: ['Employee'] });
+
+  /* Summary stat cards temporarily commented out
+  const sum = (k: 'worked' | 'late' | 'early' | 'ot') => rows.reduce((a, x) => a + x.c[k], 0);
+  const totalBreak = rows.reduce((a, x) => a + x.r.breakMin, 0);
+  const missingPunches = rows.filter(x => x.c.missingIn || x.c.missingOut).length;
+  */
+
+  return (
+    <>
+      {/* Summary stat cards temporarily commented out
+      <div className="att-stats">
+        <Stat label="Total working hours" value={hm(sum('worked'))} icon={<Icon name="overtime" size={18} />} />
+        <Stat label="Total break time" value={hm(totalBreak)} tone="info" icon={<Icon name="shifts" size={18} />} />
+        <Stat label="Late time" value={fmtDur(sum('late'))} tone="warn" icon={<Icon name="tracking" size={18} />} />
+        <Stat label="Early departure" value={fmtDur(sum('early'))} tone="bad" icon={<Icon name="close" size={18} />} />
+        <Stat label="Extra working hours" value={hm(sum('ot'))} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label="Missing punches" value={missingPunches} tone={missingPunches ? 'bad' : ''} icon={<Icon name="listAlert" size={18} />} />
+      </div>
+      */}
+
+      <Card
+        title="Working hours, breaks & punctuality"
+        right={trackingCols.control}
+      >
+        <div className="att-form compact" style={{ marginBottom: 12 }}>
+          <Fld label="From"><input type="date" value={from} onChange={e => setFrom(e.target.value)} /></Fld>
+          <Fld label="To"><input type="date" value={to} onChange={e => setTo(e.target.value)} /></Fld>
+          <Fld label="Employee"><EmpSelect all db={db} value={emp} onChange={setEmp} /></Fld>
+          <Fld label="Search"><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search ID or name" aria-label="Search tracking by employee ID or name" /></Fld>
+          <label className="att-check-all" style={{ minHeight: 36, alignSelf: 'flex-end' }}>
+            <input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} />
+            <span>Missing punch only</span>
+          </label>
+        </div>
+        <div className="att-tracking">
+        <Tbl
+          head={trackingHead}
+          visibleIndices={trackingCols.visibleIndices}
+          empty="No attendance in this range."
+          rows={rows.map(({ r, e, c, s }) => {
+            const flag = c.missingIn ? <Badge t="Missing In" /> : c.missingOut ? <Badge t="Missing Out" /> : <Badge t="Complete" />;
+            return [
+              <span key={`${r.id}-code`} style={{ fontVariantNumeric: 'tabular-nums' }}>{e.code?.trim() || '-'}</span>,
+              <span key={`${r.id}-name`}>{e.name}</span>,
+              r.date,
+              <Badge key={`${r.id}-status`} t={s.label} />,
+              r.in || '-',
+              r.out || '-',
+              `${r.breakMin}m`,
+              r.out ? hm(c.worked) : '-',
+              fmtDur(c.late),
+              fmtDur(c.early),
+              hm(c.ot),
+              flag,
+            ];
+          })}
+        />
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 4. shifts ---------- */
+export function Shifts({ db, act }: ViewProps): ReactNode {
+  const [f, setF] = useState({ name: '', start: '09:00', end: '18:00', breakMin: 60, breakStart: '13:00', breakEnd: '14:00', branchId: '' });
+  const [editShiftId, setEditShiftId] = useState('');
+  const [sf, setSf] = useState({ name: '', start: '09:00', end: '18:00', breakMin: 60, breakStart: '13:00', breakEnd: '14:00', branchId: '' });
+  const [effDate, setEffDate] = useState(todayStr());
+  const coverageHead = ['Shift', 'Timing', 'Break timing', 'Break', 'Work hours', 'Branch', 'Employees', 'Action'];
+  const coverageCols = useTableColumns('shifts-coverage', coverageHead);
+  const assignHead = ['Employee', 'Department', 'Branch', 'Current shift', 'Change to'];
+  const assignCols = useTableColumns('shifts-assign', assignHead);
+  const historyHead = ['When', 'Employee', 'From shift', 'To shift', 'Effective date'];
+  const historyCols = useTableColumns('shifts-history', historyHead, { required: ['Employee'] });
+
+  return (
+    <>
+      <Card title="Create shift">
+        <div className="att-form">
+          <Fld label="Shift name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Night" /></Fld>
+          <Fld label="Start"><input type="time" value={f.start} onChange={e => setF({ ...f, start: e.target.value })} /></Fld>
+          <Fld label="End"><input type="time" value={f.end} onChange={e => setF({ ...f, end: e.target.value })} /></Fld>
+          <Fld label="Break start"><input type="time" value={f.breakStart} onChange={e => setF({ ...f, breakStart: e.target.value })} /></Fld>
+          <Fld label="Break end"><input type="time" value={f.breakEnd} onChange={e => setF({ ...f, breakEnd: e.target.value })} /></Fld>
+          <Fld label="Break (min)"><input type="number" min={0} value={f.breakMin} onChange={e => setF({ ...f, breakMin: Number(e.target.value) })} /></Fld>
+          <Fld label="Branch">
+            <select value={f.branchId} onChange={e => setF({ ...f, branchId: e.target.value })}>
+              <option value="">All branches</option>
+              {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Fld>
+          <button
+            type="button"
+            className="primary"
+            disabled={!f.name.trim()}
+            onClick={() => {
+              act(
+                `Shift created: ${f.name.trim()}`,
+                d => ({ ...d, shifts: [...d.shifts, { id: uid(), ...f, name: f.name.trim(), branchId: f.branchId || undefined }] }),
+                { category: 'System', newValue: `${f.name} (${f.start}-${f.end})` }
+              );
+              setF({ ...f, name: '' });
+            }}
+          >
+            Add shift
+          </button>
+        </div>
+      </Card>
+
+      {editShiftId && (
+        <Card title="Edit shift configuration">
+          <div className="att-form">
+            <Fld label="Shift name"><input value={sf.name} onChange={e => setSf({ ...sf, name: e.target.value })} /></Fld>
+            <Fld label="Start"><input type="time" value={sf.start} onChange={e => setSf({ ...sf, start: e.target.value })} /></Fld>
+            <Fld label="End"><input type="time" value={sf.end} onChange={e => setSf({ ...sf, end: e.target.value })} /></Fld>
+            <Fld label="Break start"><input type="time" value={sf.breakStart} onChange={e => setSf({ ...sf, breakStart: e.target.value })} /></Fld>
+            <Fld label="Break end"><input type="time" value={sf.breakEnd} onChange={e => setSf({ ...sf, breakEnd: e.target.value })} /></Fld>
+            <Fld label="Break (min)"><input type="number" min={0} value={sf.breakMin} onChange={e => setSf({ ...sf, breakMin: Number(e.target.value) })} /></Fld>
+            <button
+              type="button"
+              className="primary"
+              disabled={!sf.name.trim()}
+              onClick={() => {
+                act(
+                  `Shift updated: ${sf.name.trim()}`,
+                  d => ({
+                    ...d,
+                    shifts: d.shifts.map(x => (x.id === editShiftId ? { ...x, ...sf, name: sf.name.trim(), branchId: sf.branchId || undefined } : x)),
+                  }),
+                  { category: 'System', newValue: `${sf.name} (${sf.start}-${sf.end})` }
+                );
+                setEditShiftId('');
+              }}
+            >
+              Save shift
+            </button>
+            <button type="button" className="mini" onClick={() => setEditShiftId('')}>Cancel</button>
+          </div>
+        </Card>
+      )}
+
+      <Card title="Shifts & branch coverage" right={coverageCols.control}>
+        <Tbl
+          head={coverageHead}
+          visibleIndices={coverageCols.visibleIndices}
+          rows={db.shifts.map(s => {
+            const count = db.employees.filter(e => e.shiftId === s.id).length;
+            const dur = Math.max(0, mins(s.end) - mins(s.start) - s.breakMin);
+            return [
+              s.name,
+              `${s.start} - ${s.end}`,
+              `${s.breakStart} - ${s.breakEnd}`,
+              `${s.breakMin} min`,
+              hm(dur),
+              s.branchId ? branchName(db, s.branchId) : 'All branches',
+              count,
+              <span className="att-btns">
+                <button
+                  type="button"
+                  className="mini"
+                  onClick={() => {
+                    setEditShiftId(s.id);
+                    setSf({ name: s.name, start: s.start, end: s.end, breakMin: s.breakMin, breakStart: s.breakStart, breakEnd: s.breakEnd, branchId: s.branchId ?? '' });
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="mini no"
+                  disabled={count > 0 || db.shifts.length < 2}
+                  title={count > 0 ? 'Reassign employees before removing' : 'Remove shift'}
+                  onClick={() => act(`Shift removed: ${s.name}`, d => ({ ...d, shifts: d.shifts.filter(x => x.id !== s.id) }), { category: 'System' })}
+                >
+                  Remove
+                </button>
+              </span>,
+            ];
+          })}
+        />
+      </Card>
+
+      <Card
+        title="Assign shifts to employees"
+        right={
+          <div className="att-inline end">
+            {assignCols.control}
+            <Fld label="Effective date"><input type="date" value={effDate} onChange={e => setEffDate(e.target.value)} /></Fld>
+          </div>
+        }
+      >
+        <Tbl
+          head={assignHead}
+          visibleIndices={assignCols.visibleIndices}
+          rows={db.employees.map(e => [
+            e.name,
+            e.dept,
+            branchName(db, e.branchId),
+            shiftOf(db, e).name,
+            <select
+              value={e.shiftId}
+              onChange={ev => {
+                const nextId = ev.target.value;
+                const oldSh = shiftOf(db, e);
+                const newSh = db.shifts.find(s => s.id === nextId);
+                act(
+                  `Shift changed: ${e.name} (${oldSh.name} -> ${newSh?.name ?? ''}, eff. ${effDate})`,
+                  d => ({
+                    ...d,
+                    employees: d.employees.map(x => (x.id === e.id ? { ...x, shiftId: nextId } : x)),
+                    shiftChanges: [
+                      { id: uid(), empId: e.id, fromShiftId: oldSh.id, toShiftId: nextId, effectiveDate: effDate, at: new Date().toLocaleString() },
+                      ...d.shiftChanges,
+                    ],
+                  }),
+                  { category: 'System', oldValue: oldSh.name, newValue: newSh?.name }
+                );
+              }}
+            >
+              {db.shifts.map(s => <option key={s.id} value={s.id}>{s.name} ({s.start}-{s.end})</option>)}
+            </select>,
+          ])}
+        />
+      </Card>
+
+      <Card title="Shift change history" right={historyCols.control}>
+        <Tbl
+          head={historyHead}
+          visibleIndices={historyCols.visibleIndices}
+          empty="No shift changes recorded yet."
+          rows={db.shiftChanges.map(sc => [
+            sc.at,
+            nameOf(db, sc.empId),
+            db.shifts.find(s => s.id === sc.fromShiftId)?.name ?? '-',
+            db.shifts.find(s => s.id === sc.toShiftId)?.name ?? '-',
+            sc.effectiveDate,
+          ])}
+        />
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 5. leave ---------- */
+export function Leaves({ db, act }: ViewProps): ReactNode {
+  const t = todayStr();
+  const [f, setF] = useState({ empId: db.employees[0]?.id ?? '', typeId: db.leaveTypes[0]?.id ?? '', from: t, to: t, reason: '' });
+  const [statusFilter, setStatusFilter] = useState('');
+  const [rejectId, setRejectId] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
+  const [lt, setLt] = useState({ name: '', days: 10, isPaid: true, carryForward: 2 });
+
+  const used = (empId: string, typeId: string): number =>
+    db.leaves.filter(l => l.empId === empId && l.typeId === typeId && l.status === 'Approved').reduce((a, l) => a + dayCount(l.from, l.to), 0);
+  const typeName = (id: string): string => db.leaveTypes.find(x => x.id === id)?.name ?? '-';
+  const filteredLeaves = db.leaves.filter(l => !statusFilter || l.status === statusFilter);
+  const leaveAppsHead = ['Employee', 'Type', 'Payroll', 'Dates', 'Days', 'Reason', 'Status', 'Decision Note', 'Action'];
+  const leaveAppsCols = useTableColumns('leaves-history', leaveAppsHead);
+  const leaveBalHead = ['Employee', ...db.leaveTypes.map(x => `${x.name} (${x.isPaid ? 'Paid' : 'Unpaid'})`)];
+  const leaveBalCols = useTableColumns('leaves-balance', leaveBalHead);
+  const leaveTypesHead = ['Leave type', 'Payroll', 'Days / year', 'Carry forward', ''];
+  const leaveTypesCols = useTableColumns('leaves-types', leaveTypesHead);
+
+  return (
+    <>
+      <Card title="Apply for leave">
+        <div className="att-form">
+          <Fld label="Employee"><EmpSelect db={db} value={f.empId} onChange={v => setF({ ...f, empId: v })} /></Fld>
+          <Fld label="Leave type">
+            <select value={f.typeId} onChange={e => setF({ ...f, typeId: e.target.value })}>
+              {db.leaveTypes.map(x => <option key={x.id} value={x.id}>{x.name} ({x.isPaid ? 'Paid' : 'Unpaid'})</option>)}
+            </select>
+          </Fld>
+          <Fld label="From"><input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Fld>
+          <Fld label="To"><input type="date" min={f.from} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Fld>
+          <Fld label="Reason"><input value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="Reason for leave" /></Fld>
+          <button
+            type="button"
+            className="primary"
+            disabled={f.to < f.from}
+            onClick={() => {
+              act(
+                `Leave applied: ${nameOf(db, f.empId)} (${f.from} to ${f.to})`,
+                d => ({ ...d, leaves: [{ id: uid(), ...f, status: 'Pending' }, ...d.leaves] }),
+                { category: 'Leave', newValue: `${typeName(f.typeId)} ${f.from}..${f.to}` }
+              );
+              setF({ ...f, reason: '' });
+            }}
+          >
+            Submit request
+          </button>
+        </div>
+      </Card>
+
+      {rejectId && (
+        <Card title={`Reject leave request: ${nameOf(db, db.leaves.find(l => l.id === rejectId)?.empId ?? '')}`}>
+          <div className="att-form">
+            <Fld label="Rejection reason *"><input value={rejectReason} onChange={e => setRejectReason(e.target.value)} placeholder="Staff shortage, peak day..." /></Fld>
+            <button
+              type="button"
+              className="primary"
+              disabled={!rejectReason.trim()}
+              onClick={() => {
+                const lv = db.leaves.find(l => l.id === rejectId);
+                act(
+                  `Leave rejected: ${nameOf(db, lv?.empId ?? '')}`,
+                  d => ({ ...d, leaves: setStatus(d.leaves, rejectId, 'Rejected', rejectReason.trim()) }),
+                  { category: 'Leave', oldValue: 'Pending', newValue: 'Rejected', reason: rejectReason.trim() }
+                );
+                setRejectId('');
+                setRejectReason('');
+              }}
+            >
+              Confirm Rejection
+            </button>
+            <button type="button" className="mini" onClick={() => { setRejectId(''); setRejectReason(''); }}>Cancel</button>
+          </div>
+        </Card>
+      )}
+
+      <Card
+        title="Leave applications & history"
+        right={
+          <div className="att-inline">
+            {leaveAppsCols.control}
+            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="Filter leave requests by status">
+              <option value="">All statuses</option>
+              {['Pending', 'Approved', 'Rejected'].map(st => <option key={st} value={st}>{st}</option>)}
+            </select>
+          </div>
+        }
+      >
+        <Tbl
+          head={leaveAppsHead}
+          visibleIndices={leaveAppsCols.visibleIndices}
+          empty="No leave requests match this filter."
+          rows={filteredLeaves.map(l => {
+            const ltObj = db.leaveTypes.find(x => x.id === l.typeId);
+            return [
+              nameOf(db, l.empId),
+              ltObj?.name ?? '-',
+              <Badge t={ltObj?.isPaid === false ? 'Unpaid' : 'Paid'} />,
+              `${l.from} to ${l.to}`,
+              dayCount(l.from, l.to),
+              l.reason || '-',
+              <Badge t={l.status} />,
+              l.decisionReason || (l.decidedAt ? `Decided ${l.decidedAt}` : '-'),
+              l.status === 'Pending' ? (
+                <Approve
+                  onOk={() => act(
+                    `Leave approved: ${nameOf(db, l.empId)}`,
+                    d => ({ ...d, leaves: setStatus(d.leaves, l.id, 'Approved', 'Approved by manager') }),
+                    { category: 'Leave', oldValue: 'Pending', newValue: 'Approved' }
+                  )}
+                  onNo={() => { setRejectId(l.id); setRejectReason(''); }}
+                />
+              ) : '-',
+            ];
+          })}
+        />
+      </Card>
+
+      <Card title="Leave balance (remaining / yearly quota)" right={leaveBalCols.control}>
+        <Tbl
+          head={leaveBalHead}
+          visibleIndices={leaveBalCols.visibleIndices}
+          rows={db.employees.map(e => [e.name, ...db.leaveTypes.map(x => `${x.days - used(e.id, x.id)} / ${x.days}`)])}
+        />
+      </Card>
+
+      <Card title="Leave types & policy" right={leaveTypesCols.control}>
+        <div className="att-form">
+          <Fld label="Leave type"><input value={lt.name} onChange={e => setLt({ ...lt, name: e.target.value })} placeholder="e.g. Maternity Leave" /></Fld>
+          <Fld label="Days / year"><input type="number" min={1} value={lt.days} onChange={e => setLt({ ...lt, days: Number(e.target.value) })} /></Fld>
+          <Fld label="Carry forward"><input type="number" min={0} value={lt.carryForward} onChange={e => setLt({ ...lt, carryForward: Number(e.target.value) })} /></Fld>
+          <Fld label="Payroll impact">
+            <select value={lt.isPaid ? 'paid' : 'unpaid'} onChange={e => setLt({ ...lt, isPaid: e.target.value === 'paid' })}>
+              <option value="paid">Paid Leave</option>
+              <option value="unpaid">Unpaid Leave (Deducted)</option>
+            </select>
+          </Fld>
+          <button
+            type="button"
+            className="primary"
+            disabled={!lt.name.trim()}
+            onClick={() => {
+              act(
+                `Leave type added: ${lt.name.trim()}`,
+                d => ({ ...d, leaveTypes: [...d.leaveTypes, { id: uid(), name: lt.name.trim(), days: lt.days, isPaid: lt.isPaid, carryForward: lt.carryForward }] }),
+                { category: 'System' }
+              );
+              setLt({ name: '', days: 10, isPaid: true, carryForward: 2 });
+            }}
+          >
+            Add leave type
+          </button>
+        </div>
+        <Tbl
+          head={leaveTypesHead}
+          visibleIndices={leaveTypesCols.visibleIndices}
+          rows={db.leaveTypes.map(x => [
+            x.name,
+            <Badge t={x.isPaid ? 'Paid' : 'Unpaid'} />,
+            x.days,
+            `${x.carryForward} days`,
+            <button type="button" className="mini no" disabled={db.leaveTypes.length < 2} onClick={() => act(`Leave type removed: ${x.name}`, d => ({ ...d, leaveTypes: d.leaveTypes.filter(y => y.id !== x.id) }), { category: 'System' })}>Remove</button>,
+          ])}
+        />
+      </Card>
+    </>
+  );
+}

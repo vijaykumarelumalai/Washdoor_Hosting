@@ -9,11 +9,12 @@ import DashboardModule from './features/dashboard';
 import AuditLogModule from './features/audit-logs';
 import SettingsModule from './features/settings';
 import ReportsModule from './features/reports';
+import { AttendancePage } from './features/attendance';
 import { getOrders, updateOrderInSupabase, deleteOrderFromSupabase } from './services/customerService';
 import { getStoredSettings } from './config/businessRules';
 import { fetchStoreSettingsFromDB } from './services/storeSettingsService';
 import { isSupabaseConfigured } from './services/supabase/supabaseClient';
-import LoginScreen, { useAuth } from './features/authentication';
+import LoginScreen, { createDevPreviewSampleOrders, isDevLoginPreviewActive, useAuth } from './features/authentication';
 import { useLanguage } from './context/LanguageContext';
 
 const SAMPLE_CURRENCIES = [
@@ -127,6 +128,20 @@ const NAV_ITEMS = [
     ),
   },
   {
+    id: 'attendance',
+    label: 'Attendance',
+    title: 'Attendance Records',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+        <line x1="16" y1="2" x2="16" y2="6"></line>
+        <line x1="8" y1="2" x2="8" y2="6"></line>
+        <line x1="3" y1="10" x2="21" y2="10"></line>
+        <polyline points="9 16 11 18 15 14"></polyline>
+      </svg>
+    ),
+  },
+  {
     id: 'orders-v2',
     label: 'Orders v2',
     title: 'Orders v2',
@@ -142,6 +157,7 @@ const NAV_ITEMS = [
 ];
 
 export default function App() {
+  const devPreviewActive = isDevLoginPreviewActive();
   const { isAuthenticated, loading: authLoading, logout } = useAuth();
   const [activeTab, setActiveTab] = useState(() => {
     try {
@@ -211,6 +227,7 @@ export default function App() {
     else if (tab === 'audit_log' || tab === 'auditlog' || tab === 'audit') resolved = 'audit';
     else if (tab === 'account' || tab === 'settings') resolved = 'account';
     else if (tab === 'templates' || tab === 'template') resolved = 'templates';
+    else if (tab === 'attendance') resolved = 'attendance';
     else resolved = tab;
 
     setActiveTab(resolved);
@@ -233,8 +250,12 @@ export default function App() {
   // Desktop sidebar displays full content when not collapsed (!isNavCollapsed)
   const showFullSidebarContent = isMobile ? true : !isNavCollapsed;
 
-  // Orders state with cache support (authentically loaded from database, no hardcoded mock records)
+  // Orders state with isolated dev-preview sample data or authenticated database cache
   const [orders, setOrders] = useState(() => {
+    /* TEMPORARY DEV-ONLY PREVIEW: Use local sample orders instead of production cache/API. */
+    if (devPreviewActive) {
+      return createDevPreviewSampleOrders();
+    }
     try {
       const cached = localStorage.getItem('washdoor_orders_cache');
       if (cached) {
@@ -293,16 +314,18 @@ export default function App() {
     window.addEventListener('washdoor_settings_updated', handleSettingsUpdated);
     window.addEventListener('storage', handleStorage);
 
-    // Fetch latest store branding from Supabase on startup
-    fetchStoreSettingsFromDB().then(({ data }) => {
-      if (data) syncBrandFromSettings(data);
-    });
+    // Fetch latest store branding from Supabase on startup (skipped in isolated dev preview)
+    if (!devPreviewActive) {
+      fetchStoreSettingsFromDB().then(({ data }) => {
+        if (data) syncBrandFromSettings(data);
+      });
+    }
 
     return () => {
       window.removeEventListener('washdoor_settings_updated', handleSettingsUpdated);
       window.removeEventListener('storage', handleStorage);
     };
-  }, []);
+  }, [devPreviewActive]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -392,8 +415,13 @@ export default function App() {
     }, 3500);
   }, []);
 
-  // Fetch orders from Supabase with local cache sync
+  // Fetch orders from Supabase with local cache sync (skipped in isolated dev preview)
   const loadOrders = useCallback(async () => {
+    if (devPreviewActive) {
+      setOrders(createDevPreviewSampleOrders());
+      setLoadingOrders(false);
+      return;
+    }
     setLoadingOrders(true);
     const { data, error } = await getOrders();
     setLoadingOrders(false);
@@ -406,7 +434,7 @@ export default function App() {
         localStorage.setItem('washdoor_orders_cache', JSON.stringify(data));
       } catch {}
     }
-  }, []);
+  }, [devPreviewActive]);
 
   useEffect(() => {
     loadOrders();
@@ -419,14 +447,16 @@ export default function App() {
         (o.id === updatedOrder.id || o.order_number === updatedOrder.order_number) ? updatedOrder : o
       );
       try {
-        localStorage.setItem('washdoor_orders_cache', JSON.stringify(next));
+        if (!devPreviewActive) {
+          localStorage.setItem('washdoor_orders_cache', JSON.stringify(next));
+        }
       } catch {}
       return next;
     });
 
-    // Dedicated backend update service: persist change to Supabase customer_works
+    // Dedicated backend update service: persist change to Supabase customer_works (skipped in isolated dev preview)
     const orderKey = updatedOrder.order_number || updatedOrder.id || updatedOrder.work_number;
-    if (orderKey) {
+    if (!devPreviewActive && orderKey) {
       updateOrderInSupabase(orderKey, {
         status: updatedOrder.order_status || updatedOrder.status,
         customerName: updatedOrder.customer_name || updatedOrder.customer?.customer_name,
@@ -452,24 +482,28 @@ export default function App() {
         items: updatedOrder.items,
       }).catch((err) => console.warn('Background Supabase order update note:', err));
     }
-  }, []);
+  }, [devPreviewActive]);
 
   const handleDeleteOrderRecord = useCallback(async (orderId) => {
     if (!orderId) return;
     setOrders((prev) => {
       const next = prev.filter((o) => o.id !== orderId && o.order_number !== orderId && o.work_number !== orderId);
       try {
-        localStorage.setItem('washdoor_orders_cache', JSON.stringify(next));
+        if (!devPreviewActive) {
+          localStorage.setItem('washdoor_orders_cache', JSON.stringify(next));
+        }
       } catch {}
       return next;
     });
+
+    if (devPreviewActive) return;
 
     try {
       await deleteOrderFromSupabase(orderId);
     } catch (err) {
       console.warn('Supabase delete order note:', err);
     }
-  }, []);
+  }, [devPreviewActive]);
 
   // Keyboard shortcut: Press 'N' or 'n' to open Create Order
   // Keyboard shortcuts: 'N' for new order, 'Ctrl+K' / 'Cmd+K' for global search
@@ -534,6 +568,10 @@ export default function App() {
   const handleLogout = useCallback(async () => {
     setActiveDropdown(null);
     setSidebarOpen(false);
+    if (devPreviewActive) {
+      showToast('Development preview active — restore LoginScreen in App.tsx to test sign out');
+      return;
+    }
     try {
       await logout();
     } catch (error) {
@@ -541,9 +579,30 @@ export default function App() {
     }
     showToast(t('toast_signed_out', 'Signed out of counter session'));
     setActiveTab('dashboard');
-  }, [logout, showToast, t]);
+  }, [devPreviewActive, logout, showToast, t]);
 
-  if (authLoading) {
+  /* ============================================================================
+   * TEMPORARY DEV-ONLY PREVIEW: Complete Login page rendering commented out below.
+   * Production builds (`!devPreviewActive`) still enforce `authLoading` and `<LoginScreen />`
+   * so production authentication and session checks are never bypassed.
+   *
+   * TO RESTORE NORMAL LOGIN RENDERING:
+   * Remove this comment wrapper + `!devPreviewActive &&` checks below, and set
+   * `TEMP_DEV_PREVIEW_ENABLED = false` in `src/features/authentication/devPreview.ts`.
+   * ----------------------------------------------------------------------------
+   * if (authLoading) {
+   *   return (
+   *     <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f4f8ff', color: '#1e3a5f', fontFamily: 'Inter, sans-serif' }}>
+   *       <div>Loading session...</div>
+   *     </div>
+   *   );
+   * }
+   *
+   * if (!isAuthenticated) {
+   *   return <LoginScreen />;
+   * }
+   * ============================================================================ */
+  if (!devPreviewActive && authLoading) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f4f8ff', color: '#1e3a5f', fontFamily: 'Inter, sans-serif' }}>
         <div>Loading session...</div>
@@ -551,7 +610,7 @@ export default function App() {
     );
   }
 
-  if (!isAuthenticated) {
+  if (!devPreviewActive && !isAuthenticated) {
     return <LoginScreen />;
   }
 
@@ -1326,6 +1385,8 @@ export default function App() {
             showToast={showToast}
             onNavigateTab={navigateToTab}
           />
+        ) : activeTab === 'attendance' ? (
+          <AttendancePage />
         ) : (activeTab === 'audit' || activeTab === 'audit_log' || activeTab === 'auditlog') ? (
           <AuditLogModule
             orders={orders}

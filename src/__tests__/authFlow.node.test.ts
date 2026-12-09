@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const authService = await import('../features/authentication/services/authService.ts');
+const devPreview = await import('../features/authentication/devPreview.ts');
 const { getApiAccessToken, setApiAccessToken } = await import('../services/api/apiClient.ts');
 
 const USER_KEY = 'washdoor_auth_user';
@@ -260,6 +261,24 @@ test('live production login uses the configured API base URL', async () => {
     assert.equal(values.has(USER_KEY), false);
     assert.equal(getApiAccessToken(), 'jwt-registered');
 
+  } finally {
+    restoreEnv();
+  }
+});
+
+test('dev preview bypass never activates in production mode or non-Vite runtimes', () => {
+  try {
+    setHostname('washdoor-hosting-lod9.vercel.app');
+    setAuthEnv({ mode: 'production', baseUrl: 'https://api.washdoor.test/api/v1' });
+    assert.equal(devPreview.isDevLoginPreviewActive(), false);
+
+    setHostname('localhost');
+    setAuthEnv({ mode: 'production', baseUrl: '/api/v1' });
+    assert.equal(devPreview.isDevLoginPreviewActive(), false);
+
+    const sampleOrders = devPreview.createDevPreviewSampleOrders();
+    assert.ok(Array.isArray(sampleOrders) && sampleOrders.length >= 4);
+    assert.ok(sampleOrders.every(o => Boolean(o.order_number && o.customer_name && o.order_status)));
   } finally {
     restoreEnv();
   }

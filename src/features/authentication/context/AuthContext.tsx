@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { bootstrapAuthToken, clearAuthSession, fetchCurrentUser, login as loginApi, logout as logoutApi, refreshSession } from '../services/authService';
 import { setApiRefreshHandler, setApiUnauthorizedHandler } from '@/services/api/apiClient';
 import type { AuthCredentials, AuthUser } from '@/types/auth.ts';
+import { DEV_PREVIEW_USER, isDevLoginPreviewActive } from '../devPreview';
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -40,6 +41,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   useEffect(() => {
     clearLegacySession();
+
+    /* TEMPORARY DEV-ONLY PREVIEW: Avoid hitting /auth/me or /auth/refresh-token
+     * when isolated development preview is active. Production builds always skip
+     * this block and run the full JWT/CSRF session bootstrap below.
+     * To restore normal login behavior in dev, set TEMP_DEV_PREVIEW_ENABLED = false in ../devPreview.ts. */
+    if (isDevLoginPreviewActive()) {
+      applyUser(DEV_PREVIEW_USER);
+      setLoading(false);
+      return undefined;
+    }
+
     setApiRefreshHandler(async () => {
       const { user: refreshedUser } = await refreshSession();
       applyUser(refreshedUser);
@@ -86,6 +98,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return loggedIn as AuthUser;
     },
     logout: async () => {
+      if (isDevLoginPreviewActive()) {
+        clearAuthSession();
+        clearLegacySession();
+        return;
+      }
       try {
         await logoutApi();
       } finally {

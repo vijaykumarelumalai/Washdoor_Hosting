@@ -1,0 +1,765 @@
+import { useEffect, useState } from 'react';
+import * as XLSX from 'xlsx';
+import { jsPDF } from 'jspdf';
+import type {
+  ActivityCategory,
+  ActivityLog,
+  AlertItem,
+  AttendanceDb,
+  AttendanceRecord,
+  AttendanceSettings,
+  AuditMeta,
+  ComputedRecord,
+  DayStatusResult,
+  DecisionStatus,
+  Employee,
+  ExportFormat,
+  Id,
+  LeaveType,
+  NotificationTemplate,
+  OvertimeRequest,
+  Shift,
+} from './attendance.types';
+
+export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const STORAGE_KEY = 'washdoor_attendance_v1';
+
+export const uid = (): string => Math.random().toString(36).slice(2, 9);
+export const pad = (n: number): string => String(n).padStart(2, '0');
+export const iso = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const todayStr = (): string => iso(new Date());
+
+export const mins = (t: string): number => {
+  if (!t) return 0;
+  const [h, m] = t.split(':').map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+};
+
+export const fmt = (m: number): string => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+export const hm = (m: number): string => `${Math.floor(m / 60)}h ${pad(m % 60)}m`;
+export const fmtDur = (m: number): string => (m >= 60 ? hm(m) : `${m} min`);
+export const dateOf = (d: string): Date => new Date(`${d}T00:00:00`);
+
+export const addDays = (d: string, n: number): string => {
+  const x = dateOf(d);
+  x.setDate(x.getDate() + n);
+  return iso(x);
+};
+
+export const dow = (d: string): number => dateOf(d).getDay();
+
+export const dayCount = (a: string, b: string): number =>
+  Math.max(1, Math.round((dateOf(b).getTime() - dateOf(a).getTime()) / 86400000) + 1);
+
+export const range = (from: string, to: string): string[] => {
+  const out: string[] = [];
+  for (let d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i++) out.push(d);
+  return out;
+};
+
+export const monthRange = (d: string): [string, string] => {
+  const x = dateOf(d);
+  return [iso(new Date(x.getFullYear(), x.getMonth(), 1)), iso(new Date(x.getFullYear(), x.getMonth() + 1, 0))];
+};
+
+export const money = (n: number): string => `Rs ${Math.round(n).toLocaleString('en-IN')}`;
+
+export function defaultTemplates(): NotificationTemplate[] {
+  return [
+    {
+      id: 'tpl-checkin',
+      event: 'Check-in Reminder',
+      channel: 'WhatsApp',
+      recipient: 'Employee',
+      subject: 'Check-in Reminder',
+      body: 'Hi {employee}, please check in for your {shift} shift at {branch}.',
+    },
+    {
+      id: 'tpl-checkout',
+      event: 'Check-out Reminder',
+      channel: 'WhatsApp',
+      recipient: 'Employee',
+      subject: 'Check-out Reminder',
+      body: 'Hi {employee}, remember to check out before leaving {branch}.',
+    },
+    {
+      id: 'tpl-late',
+      event: 'Late Arrival Notification',
+      channel: 'Email',
+      recipient: 'Owner',
+      subject: 'Daily Late Arrival Alert - {date}',
+      body: 'Attendance alert for {date}: {lateCount} late arrival(s), {absentCount} absent, {onLeaveCount} on leave.',
+    },
+    {
+      id: 'tpl-absent',
+      event: 'Absence Notification',
+      channel: 'WhatsApp',
+      recipient: 'Branch Manager',
+      subject: 'Absence Alert',
+      body: 'Alert ({date}): {employee} is marked Absent at {branch}.',
+    },
+    {
+      id: 'tpl-leave',
+      event: 'Leave Approval Notification',
+      channel: 'Email',
+      recipient: 'Employee',
+      subject: 'Leave Request Update',
+      body: 'Hi {employee}, your leave request has been {decision}.',
+    },
+    {
+      id: 'tpl-ot',
+      event: 'Overtime Approval Notification',
+      channel: 'Email',
+      recipient: 'Employee',
+      subject: 'Overtime Request Update',
+      body: 'Hi {employee}, your overtime entry has been {decision}.',
+    },
+    {
+      id: 'tpl-missing',
+      event: 'Missing Attendance Reminder',
+      channel: 'WhatsApp',
+      recipient: 'Admin',
+      subject: 'Missing Punch Alert',
+      body: 'Pending punches on {date}: {missingCount} record(s) require check-in/check-out regularization.',
+    },
+  ];
+}
+
+export function defaultSettings(): AttendanceSettings {
+  return {
+    workHours: 8,
+    graceMin: 10,
+    fullDayHours: 7,
+    halfDayHours: 4,
+    otRate: 1.5,
+    minOtMin: 15,
+    weeklyOff: [0],
+    defaultExport: 'csv',
+    printHeader: 'Washdoor Attendance Register',
+  };
+}
+
+export function seed(): AttendanceDb {
+  const branches = [
+    { id: 'b1', name: 'Main Branch' },
+    { id: 'b2', name: 'City Centre' },
+  ];
+  const shifts: Shift[] = [
+    { id: 's1', name: 'Morning', start: '09:00', end: '18:00', breakMin: 60, breakStart: '13:00', breakEnd: '14:00', branchId: 'b1' },
+    { id: 's2', name: 'General', start: '10:00', end: '19:00', breakMin: 60, breakStart: '13:30', breakEnd: '14:30', branchId: 'b1' },
+    { id: 's3', name: 'Evening', start: '14:00', end: '22:00', breakMin: 45, breakStart: '18:00', breakEnd: '18:45', branchId: 'b2' },
+  ];
+  const raw: [string, string, string, string, number][] = [
+    ['Arun Kumar', 'Washing', 'b1', 's1', 700],
+    ['Priya Devi', 'Ironing', 'b1', 's1', 650],
+    ['Karthik R', 'Delivery', 'b1', 's2', 600],
+    ['Meena S', 'Counter', 'b2', 's2', 680],
+    ['Suresh B', 'Washing', 'b2', 's1', 700],
+    ['Lakshmi N', 'Dry Clean', 'b2', 's3', 750],
+    ['Vijay M', 'Delivery', 'b1', 's3', 600],
+    ['Divya K', 'Counter', 'b1', 's2', 680],
+  ];
+  const employees: Employee[] = raw.map((r, i) => ({
+    id: `e${i + 1}`,
+    code: `EMP00${i + 1}`,
+    name: r[0],
+    dept: r[1],
+    branchId: r[2],
+    shiftId: r[3],
+    rate: r[4],
+  }));
+  const today = todayStr();
+  const records: AttendanceRecord[] = [];
+  employees.forEach((e, idx) => {
+    const sh = shifts.find(s => s.id === e.shiftId) as Shift;
+    for (let i = 0; i < 7; i++) {
+      const date = addDays(today, -i);
+      if (dow(date) === 0 || (idx + i) % 7 === 3) continue;
+      const inT = mins(sh.start) + ((idx * 7 + i * 5) % 28);
+      const isHalfSample = i === 0 && idx === 3;
+      const outT = isHalfSample
+        ? inT + 270
+        : mins(sh.end) + ((idx + i) % 4) * 20 - (i % 5 === 2 ? 45 : 0);
+      records.push({
+        id: uid(),
+        empId: e.id,
+        date,
+        in: fmt(inT),
+        out: i === 0 && idx % 4 === 1 ? '' : fmt(outT),
+        breakMin: isHalfSample ? 0 : sh.breakMin,
+        breakStart: sh.breakStart,
+        breakEnd: sh.breakEnd,
+        source: idx % 2 ? 'Device' : 'Manual',
+        statusOverride: isHalfSample ? 'Half-day' : undefined,
+        halfDayPart: isHalfSample ? 'First-half' : undefined,
+        remarks: isHalfSample ? 'First-half shift approved' : '',
+        reviewed: i > 0,
+        supervisorApproved: i > 1,
+        verified: i > 1,
+      });
+    }
+  });
+  const leaveTypes: LeaveType[] = [
+    { id: 'l1', name: 'Casual Leave', days: 12, isPaid: true, carryForward: 4 },
+    { id: 'l2', name: 'Sick Leave', days: 8, isPaid: true, carryForward: 2 },
+    { id: 'l3', name: 'Paid Leave', days: 15, isPaid: true, carryForward: 6 },
+    { id: 'l4', name: 'Unpaid Leave', days: 30, isPaid: false, carryForward: 0 },
+  ];
+  return {
+    employees,
+    branches,
+    shifts,
+    shiftChanges: [],
+    branchTransfers: [],
+    leaveTypes,
+    leaves: [
+      { id: uid(), empId: 'e5', typeId: 'l1', from: today, to: today, reason: 'Family function', status: 'Approved', decidedAt: today },
+      { id: uid(), empId: 'e2', typeId: 'l2', from: addDays(today, 3), to: addDays(today, 4), reason: 'Fever', status: 'Pending' },
+    ],
+    holidays: [
+      { id: uid(), date: addDays(today, 5), name: 'Pongal', category: 'Festival' },
+      { id: uid(), date: addDays(today, 12), name: 'Public holiday', category: 'Public' },
+    ],
+    compOffs: [
+      { id: uid(), empId: 'e1', workedDate: addDays(today, -7), reason: 'Sunday urgent stock wash', status: 'Available' },
+    ],
+    records,
+    regs: [
+      { id: uid(), empId: 'e3', type: 'Missed Check-out', date: addDays(today, -1), in: '10:05', out: '19:00', reason: 'Forgot to punch out', status: 'Pending' },
+    ],
+    otRequests: [
+      { id: uid(), empId: 'e6', date: addDays(today, -1), minutes: 90, reason: 'Urgent dry clean batch', status: 'Pending' },
+    ],
+    otStatus: {},
+    otReasons: {},
+    monthLocks: {},
+    payroll: {},
+    templates: defaultTemplates(),
+    notificationLogs: [],
+    settings: defaultSettings(),
+    logs: [
+      { id: uid(), at: new Date().toLocaleString(), actor: 'System', category: 'System', text: 'Attendance module started with sample data' },
+    ],
+  };
+}
+
+function normalizeDb(raw: Partial<AttendanceDb>): AttendanceDb {
+  const base = seed();
+  const settings: AttendanceSettings = { ...defaultSettings(), ...(raw.settings ?? {}) };
+  const leaveTypes: LeaveType[] = (raw.leaveTypes?.length ? raw.leaveTypes : base.leaveTypes).map(lt => ({
+    ...lt,
+    isPaid: lt.isPaid ?? !lt.name.toLowerCase().includes('unpaid'),
+    carryForward: lt.carryForward ?? 0,
+  }));
+  const shifts: Shift[] = (raw.shifts?.length ? raw.shifts : base.shifts).map(s => ({
+    ...s,
+    breakStart: s.breakStart ?? '13:00',
+    breakEnd: s.breakEnd ?? '14:00',
+  }));
+  const employees: Employee[] = (raw.employees?.length ? raw.employees : base.employees).map((e, i) => ({
+    ...e,
+    code: e.code ?? `EMP00${i + 1}`,
+  }));
+  const holidays = (raw.holidays ?? base.holidays).map(h => ({
+    ...h,
+    category: h.category ?? 'Public',
+  }));
+  const logs: ActivityLog[] = (raw.logs ?? base.logs).map(l => ({
+    ...l,
+    actor: l.actor ?? 'Admin',
+    category: l.category ?? 'System',
+  }));
+  return {
+    ...base,
+    ...raw,
+    employees,
+    shifts,
+    leaveTypes,
+    holidays,
+    settings,
+    logs,
+    shiftChanges: raw.shiftChanges ?? [],
+    branchTransfers: raw.branchTransfers ?? [],
+    compOffs: raw.compOffs ?? base.compOffs,
+    otRequests: raw.otRequests ?? base.otRequests,
+    otReasons: raw.otReasons ?? {},
+    monthLocks: raw.monthLocks ?? {},
+    templates: raw.templates?.length ? raw.templates : base.templates,
+    notificationLogs: raw.notificationLogs ?? [],
+    regs: (raw.regs ?? base.regs).map(r => ({ ...r, type: r.type ?? 'Missed Check-out' })),
+  };
+}
+
+export function useAttendanceDb(): {
+  db: AttendanceDb;
+  act: (text: string, fn: (d: AttendanceDb) => AttendanceDb, meta?: AuditMeta) => void;
+  toast: string;
+  notify: (msg: string) => void;
+} {
+  const [toast, setToast] = useState('');
+  const [db, setDb] = useState<AttendanceDb>(() => {
+    try {
+      const s = localStorage.getItem(STORAGE_KEY);
+      if (s) return normalizeDb(JSON.parse(s) as Partial<AttendanceDb>);
+    } catch {
+      /* fallback to seed */
+    }
+    return seed();
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    } catch {
+      /* ignore quota errors */
+    }
+  }, [db]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 2800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const act = (text: string, fn: (d: AttendanceDb) => AttendanceDb, meta?: AuditMeta): void => {
+    setToast(text);
+    setDb(d => {
+      const next = fn(d);
+      const entry: ActivityLog = {
+        id: uid(),
+        at: new Date().toLocaleString(),
+        actor: meta?.actor ?? 'Admin',
+        category: meta?.category ?? 'System',
+        text,
+        oldValue: meta?.oldValue,
+        newValue: meta?.newValue,
+        reason: meta?.reason,
+      };
+      return { ...next, logs: [entry, ...next.logs].slice(0, 400) };
+    });
+  };
+
+  return { db, act, toast, notify: setToast };
+}
+
+export const shiftOf = (db: AttendanceDb, e: Employee): Shift =>
+  (db.shifts.find(s => s.id === e.shiftId) ?? db.shifts[0]) as Shift;
+
+export const empOf = (db: AttendanceDb, id: Id): Employee | undefined =>
+  db.employees.find(e => e.id === id);
+
+export const nameOf = (db: AttendanceDb, id: Id): string =>
+  empOf(db, id)?.name ?? '-';
+
+export const branchName = (db: AttendanceDb, id: Id): string =>
+  db.branches.find(b => b.id === id)?.name ?? '-';
+
+export const isMonthLocked = (db: AttendanceDb, dateOrMonth: string): boolean =>
+  Boolean(db.monthLocks[dateOrMonth.slice(0, 7)]?.locked);
+
+export function calc(r: AttendanceRecord, sh: Shift, s: AttendanceSettings): ComputedRecord {
+  if (r.statusOverride === 'Absent') {
+    return { worked: 0, late: 0, early: 0, ot: 0, missingIn: false, missingOut: false, isHalfDay: false };
+  }
+  const i = mins(r.in);
+  const o = r.out ? mins(r.out) : 0;
+  const hasBoth = Boolean(r.in && r.out);
+  const worked = hasBoth ? Math.max(0, o - i - r.breakMin) : 0;
+
+  const shiftMid = mins(sh.breakEnd) || mins(sh.start) + Math.floor((mins(sh.end) - mins(sh.start)) / 2);
+  const isSecondHalf = r.statusOverride === 'Half-day' && (r.halfDayPart === 'Second-half' || (!r.halfDayPart && i >= shiftMid));
+  const isFirstHalf = r.statusOverride === 'Half-day' && !isSecondHalf;
+
+  const expectedStart = isSecondHalf ? shiftMid : mins(sh.start);
+  const late = r.in ? Math.max(0, i - expectedStart - s.graceMin) : 0;
+  const early = r.out && !isFirstHalf ? Math.max(0, mins(sh.end) - o) : 0;
+  const rawOt = r.out ? Math.max(0, o - mins(sh.end)) : 0;
+  const ot = rawOt >= s.minOtMin ? rawOt : 0;
+  const isHalfDay =
+    r.statusOverride === 'Half-day' ||
+    (hasBoth && worked > 0 && worked >= s.halfDayHours * 60 && worked < s.fullDayHours * 60);
+
+  return {
+    worked,
+    late,
+    early,
+    ot,
+    missingIn: Boolean(r.out && !r.in),
+    missingOut: Boolean(r.in && !r.out),
+    isHalfDay,
+  };
+}
+
+export function dayStatus(db: AttendanceDb, e: Employee, date: string): DayStatusResult {
+  const rec = db.records.find(r => r.empId === e.id && r.date === date);
+  const leave = db.leaves.find(
+    l => l.empId === e.id && l.status === 'Approved' && date >= l.from && date <= l.to
+  );
+  if (leave) return { label: 'Leave', rec, leave };
+
+  const holiday = db.holidays.find(h => h.date === date);
+  if (holiday) {
+    if (rec && rec.statusOverride !== 'Absent') {
+      return { label: 'Worked on Holiday', rec, holiday };
+    }
+    return { label: 'Holiday', rec, holiday };
+  }
+
+  const offDays = e.weeklyOff ?? db.settings.weeklyOff;
+  if (offDays.includes(dow(date)) && !rec) return { label: 'Week Off' };
+
+  if (rec) {
+    if (rec.statusOverride === 'Absent') return { label: 'Absent', rec };
+    const c = calc(rec, shiftOf(db, e), db.settings);
+    if (rec.statusOverride === 'Half-day' || c.isHalfDay) return { label: 'Half-day', rec };
+    if (rec.statusOverride === 'Present') return { label: c.late > 0 ? 'Late' : 'Present', rec };
+    return { label: c.late > 0 ? 'Late' : 'Present', rec };
+  }
+
+  return { label: 'Absent' };
+}
+
+export type MatrixStatusCode = 'Present' | 'Absent' | 'Half-day' | 'No Entry';
+
+export interface MatrixCellStatus {
+  symbol: 'X' | 'A' | '/' | '—';
+  status: MatrixStatusCode;
+  tone: 'present' | 'absent' | 'half' | 'empty';
+  detail: DayStatusResult;
+}
+
+/** Formats ISO YYYY-MM-DD as DD-MM-YYYY for display in calendar matrix headers and modals. */
+export function formatDateDDMMYYYY(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-');
+  if (!y || !m || !d) return isoDate;
+  return `${d}-${m}-${y}`;
+}
+
+/** Resolves a matrix cell status symbol (X, A, /, —) and color tone for an employee on a date. */
+export function getMatrixCellStatus(
+  db: AttendanceDb,
+  e: Employee,
+  date: string,
+  today: string = todayStr()
+): MatrixCellStatus {
+  const detail = dayStatus(db, e, date);
+  if (detail.rec) {
+    if (detail.label === 'Absent') {
+      return { symbol: 'A', status: 'Absent', tone: 'absent', detail };
+    }
+    if (detail.label === 'Half-day') {
+      return { symbol: '/', status: 'Half-day', tone: 'half', detail };
+    }
+    return { symbol: 'X', status: 'Present', tone: 'present', detail };
+  }
+  if (date <= today && detail.label === 'Absent' && db.records.some(r => r.date === date)) {
+    return { symbol: 'A', status: 'Absent', tone: 'absent', detail };
+  }
+  return { symbol: '—', status: 'No Entry', tone: 'empty', detail };
+}
+
+/** Resolves visible column indices, keeping empty utility and excluded (e.g. dynamic date) columns visible. */
+export function computeVisibleIndices(
+  head: readonly string[],
+  visibleLabels: readonly string[],
+  excludedLabels: readonly string[] = []
+): number[] {
+  const visibleSet = new Set(visibleLabels);
+  const excludedSet = new Set(excludedLabels);
+  return head
+    .map((label, idx) => ({ label, idx }))
+    .filter(({ label }) => label.trim() === '' || excludedSet.has(label) || visibleSet.has(label))
+    .map(({ idx }) => idx);
+}
+
+export interface EmployeePeriodSummary {
+  present: number;
+  halfDays: number;
+  late: number;
+  absent: number;
+  paidLeave: number;
+  unpaidLeave: number;
+  leave: number;
+  holidayWorked: number;
+  worked: number;
+  ot: number;
+  otApproved: number;
+}
+
+export function summary(db: AttendanceDb, e: Employee, from: string, to: string): EmployeePeriodSummary {
+  const t = todayStr();
+  const limit = to < t ? to : t;
+  const s: EmployeePeriodSummary = {
+    present: 0,
+    halfDays: 0,
+    late: 0,
+    absent: 0,
+    paidLeave: 0,
+    unpaidLeave: 0,
+    leave: 0,
+    holidayWorked: 0,
+    worked: 0,
+    ot: 0,
+    otApproved: 0,
+  };
+  for (const d of range(from, limit)) {
+    const st = dayStatus(db, e, d);
+    if (st.label === 'Present' || st.label === 'Late' || st.label === 'Worked on Holiday') s.present++;
+    if (st.label === 'Worked on Holiday') s.holidayWorked++;
+    if (st.label === 'Half-day') s.halfDays++;
+    if (st.label === 'Late') s.late++;
+    if (st.label === 'Absent') s.absent++;
+    if (st.label === 'Leave') {
+      s.leave++;
+      const lt = db.leaveTypes.find(x => x.id === st.leave?.typeId);
+      if (lt?.isPaid === false) s.unpaidLeave++;
+      else s.paidLeave++;
+    }
+    const hasManualReq = db.otRequests.some(req => req.empId === e.id && req.date === d);
+    if (st.rec) {
+      const c = calc(st.rec, shiftOf(db, e), db.settings);
+      s.worked += c.worked;
+      if (!hasManualReq) {
+        s.ot += c.ot;
+        if (db.otStatus[st.rec.id] === 'Approved') s.otApproved += c.ot;
+      }
+    }
+  }
+  const approvedManualOt = dedupeOtRequests(db.otRequests)
+    .filter(r => r.empId === e.id && r.status === 'Approved' && r.date >= from && r.date <= limit && r.minutes >= db.settings.minOtMin)
+    .reduce((a, r) => a + r.minutes, 0);
+  s.ot += approvedManualOt;
+  s.otApproved += approvedManualOt;
+  return s;
+}
+
+/** Formats minutes as HH:mm (e.g. 90 -> 01:30). */
+export function formatMinutesToHHMM(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  return `${pad(Math.floor(safe / 60))}:${pad(safe % 60)}`;
+}
+
+/** Parses and validates an OT Hours string in HH:mm format against minimum-duration rules. */
+export function parseOtHours(
+  input: string,
+  minOtMin = 0
+): { valid: boolean; minutes: number; error?: string } {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return { valid: false, minutes: 0, error: 'Enter OT Hours in HH:mm format (e.g. 00:00).' };
+  }
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(trimmed);
+  if (!match) {
+    return { valid: false, minutes: 0, error: 'OT Hours must use HH:mm format (minutes 00–59).' };
+  }
+  const hours = Number(match[1]);
+  const minsPart = Number(match[2]);
+  const total = hours * 60 + minsPart;
+  if (total > 24 * 60) {
+    return { valid: false, minutes: 0, error: 'OT Hours cannot exceed 24:00 in a single day.' };
+  }
+  if (total > 0 && minOtMin > 0 && total < minOtMin) {
+    return {
+      valid: false,
+      minutes: total,
+      error: `Minimum overtime duration is ${minOtMin} minutes (${formatMinutesToHHMM(minOtMin)}).`,
+    };
+  }
+  return { valid: true, minutes: total };
+}
+
+/** Deduplicates overtime requests by employee and attendance date, keeping the latest entry. */
+export function dedupeOtRequests(list: readonly OvertimeRequest[]): OvertimeRequest[] {
+  const seen = new Set<string>();
+  const out: OvertimeRequest[] = [];
+  for (const item of list) {
+    const key = `${item.empId}__${item.date}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+/** Creates or updates a single overtime request for the given employee and attendance date. */
+export function upsertOvertimeRequest(
+  d: AttendanceDb,
+  req: { empId: Id; date: string; minutes: number; reason: string }
+): AttendanceDb {
+  const cleanReason = req.reason.trim();
+  if (req.minutes <= 0 || !cleanReason) return d;
+  const existing = d.otRequests.find(x => x.empId === req.empId && x.date === req.date);
+  const remaining = d.otRequests.filter(x => !(x.empId === req.empId && x.date === req.date));
+  const nextItem: OvertimeRequest = existing
+    ? {
+        ...existing,
+        minutes: req.minutes,
+        reason: cleanReason,
+        status: 'Pending',
+        decisionReason: undefined,
+        decidedAt: undefined,
+      }
+    : {
+        id: uid(),
+        empId: req.empId,
+        date: req.date,
+        minutes: req.minutes,
+        reason: cleanReason,
+        status: 'Pending',
+      };
+  return {
+    ...d,
+    otRequests: [nextItem, ...remaining],
+  };
+}
+
+export const upsertRec = (d: AttendanceDb, r: Omit<AttendanceRecord, 'id'>): AttendanceDb => {
+  const ex = d.records.find(x => x.empId === r.empId && x.date === r.date);
+  return {
+    ...d,
+    records: ex
+      ? d.records.map(x => (x === ex ? { ...x, ...r } : x))
+      : [...d.records, { id: uid(), ...r }],
+  };
+};
+
+export const setStatus = <T extends { id: Id; status: DecisionStatus; decisionReason?: string; decidedAt?: string }>(
+  list: T[],
+  id: Id,
+  status: DecisionStatus,
+  decisionReason?: string
+): T[] =>
+  list.map(x => (x.id === id ? { ...x, status, decisionReason, decidedAt: new Date().toLocaleString() } : x));
+
+export function getNotes(db: AttendanceDb): AlertItem[] {
+  const out: AlertItem[] = [];
+  const today = todayStr();
+  const nowM = mins(new Date().toTimeString().slice(0, 5));
+  db.employees.forEach(e => {
+    const st = dayStatus(db, e, today);
+    if (st.label === 'Absent') out.push({ tone: 'bad', kind: 'Absence', text: `${e.name} is absent today` });
+    if (st.label === 'Late' && st.rec) {
+      out.push({ tone: 'warn', kind: 'Late arrival', text: `${e.name} arrived ${fmtDur(calc(st.rec, shiftOf(db, e), db.settings).late)} late today` });
+    }
+    if (st.label === 'Leave') {
+      const ltName = db.leaveTypes.find(x => x.id === st.leave?.typeId)?.name ?? 'Leave';
+      out.push({ tone: 'info', kind: 'Leave', text: `${e.name} is on leave today (${ltName})` });
+    }
+  });
+  db.records.forEach(r => {
+    const e = empOf(db, r.empId);
+    if (!e) return;
+    if (!r.in && r.out) out.push({ tone: 'warn', kind: 'Missing punch', text: `${e.name} has no check-in on ${r.date}` });
+    if (r.in && !r.out && (r.date < today || (r.date === today && nowM > mins(shiftOf(db, e).end)))) {
+      out.push({ tone: 'warn', kind: 'Missing punch', text: `${e.name} has no check-out on ${r.date}` });
+    }
+  });
+  const pl = db.leaves.filter(l => l.status === 'Pending').length;
+  const pr = db.regs.filter(r => r.status === 'Pending').length;
+  const po =
+    db.records.filter(r => !db.otStatus[r.id] && calc(r, shiftOf(db, empOf(db, r.empId) ?? (db.employees[0] as Employee)), db.settings).ot > 0).length +
+    db.otRequests.filter(r => r.status === 'Pending').length;
+  if (pl) out.push({ tone: 'info', kind: 'Leave', text: `${pl} leave request(s) waiting for approval` });
+  if (pr) out.push({ tone: 'info', kind: 'Missing punch', text: `${pr} regularization request(s) waiting for approval` });
+  if (po) out.push({ tone: 'info', kind: 'Approval', text: `${po} overtime item(s) waiting for approval` });
+  return out;
+}
+
+export function exportTabularData(
+  format: ExportFormat,
+  filenameBase: string,
+  title: string,
+  head: string[],
+  rows: (string | number)[][]
+): void {
+  if (format === 'csv') {
+    const csv = [head, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${filenameBase}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    return;
+  }
+
+  if (format === 'xlsx') {
+    const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
+    XLSX.writeFile(wb, `${filenameBase}.xlsx`);
+    return;
+  }
+
+  const doc = new jsPDF({ orientation: head.length > 6 ? 'landscape' : 'portrait', unit: 'pt', format: 'a4' });
+  doc.setFontSize(14);
+  doc.text(title, 36, 40);
+  doc.setFontSize(9);
+  doc.text(`Generated: ${new Date().toLocaleString()}`, 36, 56);
+
+  let y = 78;
+  const pageWidth = doc.internal.pageSize.getWidth() - 72;
+  const colW = pageWidth / Math.max(1, head.length);
+  const drawRow = (cols: (string | number)[], isHead: boolean): void => {
+    doc.setFont('helvetica', isHead ? 'bold' : 'normal');
+    doc.setFontSize(8.5);
+    cols.forEach((c, idx) => {
+      const txt = String(c).slice(0, 24);
+      doc.text(txt, 36 + idx * colW, y);
+    });
+    y += isHead ? 18 : 15;
+    if (y > doc.internal.pageSize.getHeight() - 40) {
+      doc.addPage();
+      y = 42;
+    }
+  };
+  drawRow(head, true);
+  rows.forEach(r => drawRow(r, false));
+  doc.save(`${filenameBase}.pdf`);
+}
+
+export function printSheet(): void {
+  window.print();
+}
+
+export function buildSummaryVariables(db: AttendanceDb): Record<string, string> {
+  const today = todayStr();
+  const st = db.employees.map(e => dayStatus(db, e, today));
+  const lateCount = st.filter(x => x.label === 'Late').length;
+  const absentCount = st.filter(x => x.label === 'Absent').length;
+  const onLeaveCount = st.filter(x => x.label === 'Leave').length;
+  const missingCount = db.records.filter(r => r.date <= today && (!r.in || !r.out)).length;
+  return {
+    date: today,
+    branch: db.branches[0]?.name ?? 'Main Branch',
+    employee: db.employees[0]?.name ?? 'Staff',
+    shift: db.shifts[0]?.name ?? 'Morning',
+    lateCount: String(lateCount),
+    absentCount: String(absentCount),
+    onLeaveCount: String(onLeaveCount),
+    missingCount: String(missingCount),
+    decision: 'Approved',
+  };
+}
+
+export function renderTemplateText(tpl: string, vars: Record<string, string>): string {
+  return Object.entries(vars).reduce(
+    (acc, [k, v]) => acc.replace(new RegExp(`\\{${k}\\}`, 'g'), v),
+    tpl
+  );
+}
+
+export function filterLogsByCategory(logs: ActivityLog[], cat: '' | ActivityCategory, q: string): ActivityLog[] {
+  const needle = q.trim().toLowerCase();
+  return logs.filter(l => {
+    if (cat && l.category !== cat) return false;
+    if (!needle) return true;
+    return (
+      l.text.toLowerCase().includes(needle) ||
+      l.actor.toLowerCase().includes(needle) ||
+      (l.reason ?? '').toLowerCase().includes(needle) ||
+      (l.oldValue ?? '').toLowerCase().includes(needle) ||
+      (l.newValue ?? '').toLowerCase().includes(needle)
+    );
+  });
+}

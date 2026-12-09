@@ -1,0 +1,700 @@
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import './attendance.css';
+
+/* ---------- types ---------- */
+type Id = string;
+type Status = 'Pending' | 'Approved' | 'Rejected';
+interface Employee { id: Id; name: string; dept: string; branchId: Id; shiftId: Id; rate: number }
+interface Branch { id: Id; name: string }
+interface Shift { id: Id; name: string; start: string; end: string; breakMin: number }
+interface LeaveType { id: Id; name: string; days: number }
+interface Rec { id: Id; empId: Id; date: string; in: string; out: string; breakMin: number; source: 'Device' | 'Manual' }
+interface Leave { id: Id; empId: Id; typeId: Id; from: string; to: string; reason: string; status: Status }
+interface Holiday { id: Id; date: string; name: string }
+interface Reg { id: Id; empId: Id; date: string; in: string; out: string; reason: string; status: Status }
+interface Settings { workHours: number; graceMin: number; otRate: number; weeklyOff: number[] }
+interface Log { id: Id; at: string; text: string }
+interface Db {
+  employees: Employee[]; branches: Branch[]; shifts: Shift[]; leaveTypes: LeaveType[];
+  records: Rec[]; leaves: Leave[]; holidays: Holiday[]; regs: Reg[];
+  otStatus: Record<Id, Status>; payroll: Record<string, string>; settings: Settings; logs: Log[];
+}
+type Act = (text: string, fn: (d: Db) => Db) => void;
+interface P { db: Db; act: Act }
+
+/* ---------- helpers ---------- */
+const uid = () => Math.random().toString(36).slice(2, 9);
+const pad = (n: number) => String(n).padStart(2, '0');
+const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayStr = () => iso(new Date());
+const mins = (t: string) => { if (!t) return 0; const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const fmt = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const hm = (m: number) => `${Math.floor(m / 60)}h ${pad(m % 60)}m`;
+const dateOf = (d: string) => new Date(`${d}T00:00:00`);
+const addDays = (d: string, n: number) => { const x = dateOf(d); x.setDate(x.getDate() + n); return iso(x); };
+const dow = (d: string) => dateOf(d).getDay();
+const dayCount = (a: string, b: string) => Math.round((dateOf(b).getTime() - dateOf(a).getTime()) / 86400000) + 1;
+const range = (from: string, to: string) => {
+  const out: string[] = [];
+  for (let d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i++) out.push(d);
+  return out;
+};
+const monthRange = (d: string): [string, string] => {
+  const x = dateOf(d);
+  return [iso(new Date(x.getFullYear(), x.getMonth(), 1)), iso(new Date(x.getFullYear(), x.getMonth() + 1, 0))];
+};
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const money = (n: number) => `Rs ${Math.round(n).toLocaleString('en-IN')}`;
+
+/* ---------- seed data + storage ---------- */
+function seed(): Db {
+  const branches: Branch[] = [{ id: 'b1', name: 'Main Branch' }, { id: 'b2', name: 'City Centre' }];
+  const shifts: Shift[] = [
+    { id: 's1', name: 'Morning', start: '09:00', end: '18:00', breakMin: 60 },
+    { id: 's2', name: 'General', start: '10:00', end: '19:00', breakMin: 60 },
+    { id: 's3', name: 'Evening', start: '14:00', end: '22:00', breakMin: 45 },
+  ];
+  const raw: [string, string, string, string, number][] = [
+    ['Arun Kumar', 'Washing', 'b1', 's1', 700], ['Priya Devi', 'Ironing', 'b1', 's1', 650],
+    ['Karthik R', 'Delivery', 'b1', 's2', 600], ['Meena S', 'Counter', 'b2', 's2', 680],
+    ['Suresh B', 'Washing', 'b2', 's1', 700], ['Lakshmi N', 'Dry Clean', 'b2', 's3', 750],
+    ['Vijay M', 'Delivery', 'b1', 's3', 600], ['Divya K', 'Counter', 'b1', 's2', 680],
+  ];
+  const employees: Employee[] = raw.map((r, i) => ({ id: `e${i + 1}`, name: r[0], dept: r[1], branchId: r[2], shiftId: r[3], rate: r[4] }));
+  const today = todayStr();
+  const records: Rec[] = [];
+  employees.forEach((e, idx) => {
+    const sh = shifts.find(s => s.id === e.shiftId) as Shift;
+    for (let i = 0; i < 7; i++) {
+      const date = addDays(today, -i);
+      if (dow(date) === 0 || (idx + i) % 7 === 3) continue;
+      const inT = mins(sh.start) + ((idx * 7 + i * 5) % 28);
+      const outT = mins(sh.end) + ((idx + i) % 4) * 20 - (i % 5 === 2 ? 45 : 0);
+      records.push({ id: uid(), empId: e.id, date, in: fmt(inT), out: i === 0 && idx % 4 === 1 ? '' : fmt(outT), breakMin: sh.breakMin, source: idx % 2 ? 'Device' : 'Manual' });
+    }
+  });
+  return {
+    employees, branches, shifts, records,
+    leaveTypes: [{ id: 'l1', name: 'Casual Leave', days: 12 }, { id: 'l2', name: 'Sick Leave', days: 8 }, { id: 'l3', name: 'Earned Leave', days: 15 }],
+    leaves: [
+      { id: uid(), empId: 'e5', typeId: 'l1', from: today, to: today, reason: 'Family function', status: 'Approved' },
+      { id: uid(), empId: 'e2', typeId: 'l2', from: addDays(today, 3), to: addDays(today, 4), reason: 'Fever', status: 'Pending' },
+    ],
+    holidays: [{ id: uid(), date: addDays(today, 12), name: 'Public holiday' }],
+    regs: [{ id: uid(), empId: 'e3', date: addDays(today, -1), in: '10:05', out: '19:00', reason: 'Forgot to punch out', status: 'Pending' }],
+    otStatus: {}, payroll: {},
+    settings: { workHours: 8, graceMin: 10, otRate: 1.5, weeklyOff: [0] },
+    logs: [{ id: uid(), at: new Date().toLocaleString(), text: 'Attendance module started with sample data' }],
+  };
+}
+
+const KEY = 'washdoor_attendance_v1';
+function useDb(): { db: Db; act: Act } {
+  const [db, setDb] = useState<Db>(() => {
+    try { const s = localStorage.getItem(KEY); if (s) return JSON.parse(s) as Db; } catch { /* use seed */ }
+    return seed();
+  });
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ } }, [db]);
+  const act: Act = (text, fn) => setDb(d => {
+    const n = fn(d);
+    return { ...n, logs: [{ id: uid(), at: new Date().toLocaleString(), text }, ...n.logs].slice(0, 300) };
+  });
+  return { db, act };
+}
+
+/* ---------- attendance logic ---------- */
+const shiftOf = (db: Db, e: Employee) => (db.shifts.find(s => s.id === e.shiftId) ?? db.shifts[0]) as Shift;
+const empOf = (db: Db, id: Id) => db.employees.find(e => e.id === id);
+const nameOf = (db: Db, id: Id) => empOf(db, id)?.name ?? '-';
+const branchName = (db: Db, id: Id) => db.branches.find(b => b.id === id)?.name ?? '-';
+
+function calc(r: Rec, sh: Shift, s: Settings) {
+  const i = mins(r.in), o = r.out ? mins(r.out) : 0;
+  return {
+    worked: r.out ? Math.max(0, o - i - r.breakMin) : 0,
+    late: Math.max(0, i - mins(sh.start) - s.graceMin),
+    early: r.out ? Math.max(0, mins(sh.end) - o) : 0,
+    ot: r.out ? Math.max(0, o - mins(sh.end)) : 0,
+  };
+}
+
+function dayStatus(db: Db, e: Employee, date: string): { label: string; rec?: Rec } {
+  const rec = db.records.find(r => r.empId === e.id && r.date === date);
+  if (db.leaves.some(l => l.empId === e.id && l.status === 'Approved' && date >= l.from && date <= l.to)) return { label: 'Leave', rec };
+  if (db.holidays.some(h => h.date === date)) return { label: 'Holiday', rec };
+  if (db.settings.weeklyOff.includes(dow(date)) && !rec) return { label: 'Week Off' };
+  if (rec) return { label: calc(rec, shiftOf(db, e), db.settings).late > 0 ? 'Late' : 'Present', rec };
+  return { label: date > todayStr() ? '-' : 'Absent' };
+}
+
+function summary(db: Db, e: Employee, from: string, to: string) {
+  const t = todayStr();
+  const s = { present: 0, late: 0, absent: 0, leave: 0, worked: 0, ot: 0, otApproved: 0 };
+  for (const d of range(from, to < t ? to : t)) {
+    const st = dayStatus(db, e, d);
+    if (st.label === 'Present' || st.label === 'Late') s.present++;
+    if (st.label === 'Late') s.late++;
+    if (st.label === 'Absent') s.absent++;
+    if (st.label === 'Leave') s.leave++;
+    if (st.rec) {
+      const c = calc(st.rec, shiftOf(db, e), db.settings);
+      s.worked += c.worked; s.ot += c.ot;
+      if (db.otStatus[st.rec.id] === 'Approved') s.otApproved += c.ot;
+    }
+  }
+  return s;
+}
+
+const upsertRec = (d: Db, r: Omit<Rec, 'id'>): Db => {
+  const ex = d.records.find(x => x.empId === r.empId && x.date === r.date);
+  return { ...d, records: ex ? d.records.map(x => (x === ex ? { ...x, ...r } : x)) : [...d.records, { id: uid(), ...r }] };
+};
+const setStatus = <T extends { id: Id; status: Status }>(list: T[], id: Id, status: Status) => list.map(x => (x.id === id ? { ...x, status } : x));
+
+function getNotes(db: Db): { tone: string; text: string }[] {
+  const out: { tone: string; text: string }[] = [];
+  const today = todayStr();
+  const nowM = mins(new Date().toTimeString().slice(0, 5));
+  db.employees.forEach(e => {
+    const st = dayStatus(db, e, today);
+    if (st.label === 'Absent') out.push({ tone: 'bad', text: `${e.name} is absent today` });
+    if (st.label === 'Late' && st.rec) out.push({ tone: 'warn', text: `${e.name} arrived ${calc(st.rec, shiftOf(db, e), db.settings).late} min late today` });
+  });
+  db.records.forEach(r => {
+    const e = empOf(db, r.empId);
+    if (!e || r.out) return;
+    if (r.date < today || (r.date === today && nowM > mins(shiftOf(db, e).end))) out.push({ tone: 'warn', text: `${e.name} has no check-out on ${r.date}` });
+  });
+  const pl = db.leaves.filter(l => l.status === 'Pending').length;
+  const pr = db.regs.filter(r => r.status === 'Pending').length;
+  const po = db.records.filter(r => !db.otStatus[r.id] && calc(r, shiftOf(db, empOf(db, r.empId) ?? db.employees[0] as Employee), db.settings).ot > 0).length;
+  if (pl) out.push({ tone: 'info', text: `${pl} leave request(s) waiting for approval` });
+  if (pr) out.push({ tone: 'info', text: `${pr} regularization request(s) waiting for approval` });
+  if (po) out.push({ tone: 'info', text: `${po} overtime entr${po > 1 ? 'ies' : 'y'} waiting for approval` });
+  return out;
+}
+
+function download(name: string, head: string[], rows: (string | number)[][]) {
+  const csv = [head, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+
+/* ---------- small UI parts ---------- */
+const Badge = ({ t }: { t: string }) => <span className={`att-badge t-${t.toLowerCase().replace(/[^a-z]/g, '')}`}>{t}</span>;
+const Card = ({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) => (
+  <section className="att-card">
+    {(title || right) && <header><h3>{title}</h3>{right}</header>}
+    {children}
+  </section>
+);
+const Stat = ({ label, value, tone = '' }: { label: string; value: ReactNode; tone?: string }) => (
+  <div className={`att-stat ${tone}`}><b>{value}</b><span>{label}</span></div>
+);
+const Fld = ({ label, children }: { label: string; children: ReactNode }) => <label className="att-fld"><span>{label}</span>{children}</label>;
+function Tbl({ head, rows, empty = 'Nothing to show yet.' }: { head: string[]; rows: ReactNode[][]; empty?: string }) {
+  if (!rows.length) return <p className="att-empty">{empty}</p>;
+  return (
+    <div className="att-scroll">
+      <table>
+        <thead><tr>{head.map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+const EmpSelect = ({ db, value, onChange, all }: { db: Db; value: string; onChange: (v: string) => void; all?: boolean }) => (
+  <select value={value} onChange={e => onChange(e.target.value)}>
+    {all && <option value="">All employees</option>}
+    {db.employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+  </select>
+);
+const Approve = ({ onOk, onNo }: { onOk: () => void; onNo: () => void }) => (
+  <span className="att-btns"><button className="ok" onClick={onOk}>Approve</button><button className="no" onClick={onNo}>Reject</button></span>
+);
+
+/* ---------- 1. dashboard ---------- */
+function Dashboard({ db }: P) {
+  const today = todayStr();
+  const st = db.employees.map(e => ({ e, s: dayStatus(db, e, today) }));
+  const n = (...l: string[]) => st.filter(x => l.includes(x.s.label)).length;
+  const trend = range(addDays(today, -6), today).map(d => ({ d, n: db.employees.filter(e => ['Present', 'Late'].includes(dayStatus(db, e, d).label)).length }));
+  const total = Math.max(1, db.employees.length);
+  const flagged = st.filter(x => ['Absent', 'Late'].includes(x.s.label));
+  return (
+    <>
+      <div className="att-stats">
+        <Stat label="Total employees" value={db.employees.length} />
+        <Stat label="Present today" value={n('Present', 'Late')} tone="ok" />
+        <Stat label="Absent" value={n('Absent')} tone="bad" />
+        <Stat label="Late arrivals" value={n('Late')} tone="warn" />
+        <Stat label="On leave" value={n('Leave')} tone="info" />
+      </div>
+      <div className="att-grid2">
+        <Card title="Present over the last 7 days">
+          <div className="att-bars">
+            {trend.map(t => (
+              <div key={t.d} className="bar"><i style={{ height: `${(t.n / total) * 100}%` }} /><small>{t.n}</small><em>{DAYS[dow(t.d)]}</em></div>
+            ))}
+          </div>
+        </Card>
+        <Card title="Branches today">
+          {db.branches.map(b => {
+            const list = st.filter(x => x.e.branchId === b.id);
+            const p = list.filter(x => ['Present', 'Late'].includes(x.s.label)).length;
+            return (
+              <div key={b.id} className="att-prog">
+                <div><b>{b.name}</b><span>{p} of {list.length} present</span></div>
+                <div className="track"><i style={{ width: `${list.length ? (p / list.length) * 100 : 0}%` }} /></div>
+              </div>
+            );
+          })}
+        </Card>
+      </div>
+      <Card title="Needs attention today">
+        <Tbl head={['Employee', 'Branch', 'Status', 'Check-in']} empty="Everyone is on time today."
+          rows={flagged.map(x => [x.e.name, branchName(db, x.e.branchId), <Badge t={x.s.label} />, x.s.rec?.in ?? '-'])} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 2. employee attendance ---------- */
+function Daily({ db, act }: P) {
+  const [date, setDate] = useState(todayStr());
+  const [branch, setBranch] = useState('');
+  const [m, setM] = useState({ empId: db.employees[0]?.id ?? '', date: todayStr(), in: '09:00', out: '18:00', breakMin: 60 });
+  const now = () => new Date().toTimeString().slice(0, 5);
+  const rows = db.employees.filter(e => !branch || e.branchId === branch);
+  return (
+    <>
+      <Card title="Daily register" right={
+        <div className="att-inline">
+          <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+          <select value={branch} onChange={e => setBranch(e.target.value)}>
+            <option value="">All branches</option>
+            {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </div>}>
+        <Tbl head={['Employee', 'Branch', 'Shift', 'Status', 'Check-in', 'Check-out', 'Hours', 'Source', 'Action']}
+          rows={rows.map(e => {
+            const s = dayStatus(db, e, date); const sh = shiftOf(db, e);
+            const c = s.rec ? calc(s.rec, sh, db.settings) : null;
+            let action: ReactNode = '-';
+            if (date === todayStr() && !s.rec && s.label !== 'Leave')
+              action = <button className="mini" onClick={() => act(`Check-in: ${e.name} at ${now()}`, d => upsertRec(d, { empId: e.id, date, in: now(), out: '', breakMin: sh.breakMin, source: 'Manual' }))}>Check in</button>;
+            if (s.rec && !s.rec.out && date === todayStr()) {
+              const r = s.rec;
+              action = <button className="mini" onClick={() => act(`Check-out: ${e.name} at ${now()}`, d => upsertRec(d, { ...r, out: now() }))}>Check out</button>;
+            }
+            return [e.name, branchName(db, e.branchId), sh.name, <Badge t={s.label} />, s.rec?.in ?? '-', s.rec?.out || '-', c && s.rec?.out ? hm(c.worked) : '-', s.rec?.source ?? '-', action];
+          })} />
+      </Card>
+      <Card title="Manual attendance entry">
+        <div className="att-form">
+          <Fld label="Employee"><EmpSelect db={db} value={m.empId} onChange={v => setM({ ...m, empId: v })} /></Fld>
+          <Fld label="Date"><input type="date" value={m.date} onChange={e => setM({ ...m, date: e.target.value })} /></Fld>
+          <Fld label="Check-in"><input type="time" value={m.in} onChange={e => setM({ ...m, in: e.target.value })} /></Fld>
+          <Fld label="Check-out"><input type="time" value={m.out} onChange={e => setM({ ...m, out: e.target.value })} /></Fld>
+          <Fld label="Break (min)"><input type="number" min={0} value={m.breakMin} onChange={e => setM({ ...m, breakMin: Number(e.target.value) })} /></Fld>
+          <button className="primary" onClick={() => act(`Manual entry: ${nameOf(db, m.empId)} on ${m.date}`, d => upsertRec(d, { ...m, source: 'Manual' }))}>Save entry</button>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 3. tracking ---------- */
+function Tracking({ db }: P) {
+  const [from, setFrom] = useState(addDays(todayStr(), -6));
+  const [to, setTo] = useState(todayStr());
+  const [emp, setEmp] = useState('');
+  const rows = db.records
+    .filter(r => r.date >= from && r.date <= to && (!emp || r.empId === emp))
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .flatMap(r => { const e = empOf(db, r.empId); return e ? [{ r, e, c: calc(r, shiftOf(db, e), db.settings) }] : []; });
+  const sum = (k: 'worked' | 'late' | 'early') => rows.reduce((a, x) => a + x.c[k], 0);
+  return (
+    <>
+      <div className="att-stats">
+        <Stat label="Total working time" value={hm(sum('worked'))} />
+        <Stat label="Late minutes" value={sum('late')} tone="warn" />
+        <Stat label="Early departure minutes" value={sum('early')} tone="bad" />
+        <Stat label="Entries" value={rows.length} />
+      </div>
+      <Card title="Working hours and punctuality" right={
+        <div className="att-inline">
+          <input type="date" value={from} onChange={e => setFrom(e.target.value)} />
+          <input type="date" value={to} onChange={e => setTo(e.target.value)} />
+          <EmpSelect all db={db} value={emp} onChange={setEmp} />
+        </div>}>
+        <Tbl head={['Date', 'Employee', 'In', 'Out', 'Break', 'Worked', 'Late', 'Early exit']} empty="No attendance in this range."
+          rows={rows.map(({ r, e, c }) => [r.date, e.name, r.in, r.out || '-', `${r.breakMin} min`, r.out ? hm(c.worked) : '-',
+            c.late ? <Badge t={`${c.late} min`} /> : '-', c.early ? <Badge t={`${c.early} min`} /> : '-'])} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 4. shifts ---------- */
+function Shifts({ db, act }: P) {
+  const [f, setF] = useState({ name: '', start: '09:00', end: '18:00', breakMin: 60 });
+  return (
+    <>
+      <Card title="Create shift">
+        <div className="att-form">
+          <Fld label="Shift name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Night" /></Fld>
+          <Fld label="Start"><input type="time" value={f.start} onChange={e => setF({ ...f, start: e.target.value })} /></Fld>
+          <Fld label="End"><input type="time" value={f.end} onChange={e => setF({ ...f, end: e.target.value })} /></Fld>
+          <Fld label="Break (min)"><input type="number" min={0} value={f.breakMin} onChange={e => setF({ ...f, breakMin: Number(e.target.value) })} /></Fld>
+          <button className="primary" disabled={!f.name.trim()} onClick={() => { act(`Shift created: ${f.name}`, d => ({ ...d, shifts: [...d.shifts, { id: uid(), ...f, name: f.name.trim() }] })); setF({ ...f, name: '' }); }}>Add shift</button>
+        </div>
+      </Card>
+      <Card title="Shifts">
+        <Tbl head={['Shift', 'Timing', 'Break', 'Employees']}
+          rows={db.shifts.map(s => [s.name, `${s.start} - ${s.end}`, `${s.breakMin} min`, db.employees.filter(e => e.shiftId === s.id).length])} />
+      </Card>
+      <Card title="Assign shifts to employees">
+        <Tbl head={['Employee', 'Department', 'Current shift', 'Change to']}
+          rows={db.employees.map(e => [e.name, e.dept, shiftOf(db, e).name,
+            <select value={e.shiftId} onChange={ev => act(`Shift changed: ${e.name} to ${db.shifts.find(s => s.id === ev.target.value)?.name}`, d => ({ ...d, employees: d.employees.map(x => (x.id === e.id ? { ...x, shiftId: ev.target.value } : x)) }))}>
+              {db.shifts.map(s => <option key={s.id} value={s.id}>{s.name} ({s.start}-{s.end})</option>)}
+            </select>])} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 5. leave ---------- */
+function Leaves({ db, act }: P) {
+  const t = todayStr();
+  const [f, setF] = useState({ empId: db.employees[0]?.id ?? '', typeId: db.leaveTypes[0]?.id ?? '', from: t, to: t, reason: '' });
+  const used = (empId: Id, typeId: Id) => db.leaves.filter(l => l.empId === empId && l.typeId === typeId && l.status === 'Approved').reduce((a, l) => a + dayCount(l.from, l.to), 0);
+  const typeName = (id: Id) => db.leaveTypes.find(x => x.id === id)?.name ?? '-';
+  return (
+    <>
+      <Card title="Apply for leave">
+        <div className="att-form">
+          <Fld label="Employee"><EmpSelect db={db} value={f.empId} onChange={v => setF({ ...f, empId: v })} /></Fld>
+          <Fld label="Leave type">
+            <select value={f.typeId} onChange={e => setF({ ...f, typeId: e.target.value })}>{db.leaveTypes.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+          </Fld>
+          <Fld label="From"><input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Fld>
+          <Fld label="To"><input type="date" min={f.from} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Fld>
+          <Fld label="Reason"><input value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Fld>
+          <button className="primary" disabled={f.to < f.from} onClick={() => { act(`Leave applied: ${nameOf(db, f.empId)} (${f.from} to ${f.to})`, d => ({ ...d, leaves: [{ id: uid(), ...f, status: 'Pending' }, ...d.leaves] })); setF({ ...f, reason: '' }); }}>Submit request</button>
+        </div>
+      </Card>
+      <Card title="Leave requests">
+        <Tbl head={['Employee', 'Type', 'Dates', 'Days', 'Reason', 'Status', 'Action']}
+          rows={db.leaves.map(l => [nameOf(db, l.empId), typeName(l.typeId), `${l.from} to ${l.to}`, dayCount(l.from, l.to), l.reason || '-', <Badge t={l.status} />,
+            l.status === 'Pending'
+              ? <Approve onOk={() => act(`Leave approved: ${nameOf(db, l.empId)}`, d => ({ ...d, leaves: setStatus(d.leaves, l.id, 'Approved') }))} onNo={() => act(`Leave rejected: ${nameOf(db, l.empId)}`, d => ({ ...d, leaves: setStatus(d.leaves, l.id, 'Rejected') }))} />
+              : '-'])} />
+      </Card>
+      <Card title="Leave balance (remaining / yearly quota)">
+        <Tbl head={['Employee', ...db.leaveTypes.map(x => x.name)]}
+          rows={db.employees.map(e => [e.name, ...db.leaveTypes.map(x => `${x.days - used(e.id, x.id)} / ${x.days}`)])} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 6. weekly off and holidays ---------- */
+function Holidays({ db, act }: P) {
+  const [h, setH] = useState({ date: todayStr(), name: '' });
+  const today = todayStr();
+  const [first, last] = monthRange(today);
+  const cells: (string | null)[] = [...Array(dateOf(first).getDay()).fill(null), ...range(first, last)];
+  const toggle = (d: number) => act(`Weekly off updated (${DAYS[d]})`, s => {
+    const has = s.settings.weeklyOff.includes(d);
+    return { ...s, settings: { ...s.settings, weeklyOff: has ? s.settings.weeklyOff.filter(x => x !== d) : [...s.settings.weeklyOff, d] } };
+  });
+  return (
+    <>
+      <Card title="Weekly off days">
+        <div className="att-chips">
+          {DAYS.map((n, i) => (
+            <label key={n} className={db.settings.weeklyOff.includes(i) ? 'on' : ''}>
+              <input type="checkbox" checked={db.settings.weeklyOff.includes(i)} onChange={() => toggle(i)} />{n}
+            </label>
+          ))}
+        </div>
+      </Card>
+      <div className="att-grid2">
+        <Card title="Public holidays">
+          <div className="att-form">
+            <Fld label="Date"><input type="date" value={h.date} onChange={e => setH({ ...h, date: e.target.value })} /></Fld>
+            <Fld label="Holiday name"><input value={h.name} onChange={e => setH({ ...h, name: e.target.value })} /></Fld>
+            <button className="primary" disabled={!h.name.trim()} onClick={() => { act(`Holiday added: ${h.name} (${h.date})`, d => ({ ...d, holidays: [...d.holidays, { id: uid(), date: h.date, name: h.name.trim() }] })); setH({ ...h, name: '' }); }}>Add holiday</button>
+          </div>
+          <Tbl head={['Date', 'Holiday', '']} empty="No holidays added."
+            rows={[...db.holidays].sort((a, b) => a.date.localeCompare(b.date)).map(x => [x.date, x.name,
+              <button className="mini no" onClick={() => act(`Holiday removed: ${x.name}`, d => ({ ...d, holidays: d.holidays.filter(y => y.id !== x.id) }))}>Remove</button>])} />
+        </Card>
+        <Card title={dateOf(today).toLocaleString('en-IN', { month: 'long', year: 'numeric' })}>
+          <div className="att-cal">
+            {DAYS.map(n => <b key={n}>{n}</b>)}
+            {cells.map((d, i) => d
+              ? <div key={d} className={`${db.holidays.some(x => x.date === d) ? 'hol' : db.settings.weeklyOff.includes(dow(d)) ? 'off' : ''} ${d === today ? 'now' : ''}`} title={db.holidays.find(x => x.date === d)?.name}>{Number(d.slice(8))}</div>
+              : <div key={`x${i}`} />)}
+          </div>
+          <p className="att-legend"><span className="hol" /> Holiday <span className="off" /> Weekly off</p>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+/* ---------- 7. overtime ---------- */
+function Overtime({ db, act }: P) {
+  const rows = db.records.flatMap(r => {
+    const e = empOf(db, r.empId); if (!e) return [];
+    const c = calc(r, shiftOf(db, e), db.settings);
+    if (c.ot <= 0) return [];
+    return [{ r, e, ot: c.ot, status: db.otStatus[r.id] ?? 'Pending', amount: (c.ot / 60) * (e.rate / db.settings.workHours) * db.settings.otRate }];
+  }).sort((a, b) => b.r.date.localeCompare(a.r.date));
+  const ap = rows.filter(x => x.status === 'Approved');
+  const set = (id: Id, s: Status, who: string) => act(`Overtime ${s.toLowerCase()}: ${who}`, d => ({ ...d, otStatus: { ...d.otStatus, [id]: s } }));
+  return (
+    <>
+      <div className="att-stats">
+        <Stat label="Overtime logged" value={hm(rows.reduce((a, x) => a + x.ot, 0))} />
+        <Stat label="Approved" value={hm(ap.reduce((a, x) => a + x.ot, 0))} tone="ok" />
+        <Stat label="Pending entries" value={rows.filter(x => x.status === 'Pending').length} tone="warn" />
+        <Stat label="Approved amount" value={money(ap.reduce((a, x) => a + x.amount, 0))} tone="info" />
+      </div>
+      <Card title={`Overtime (paid at ${db.settings.otRate}x the hourly rate)`}>
+        <Tbl head={['Date', 'Employee', 'Shift ends', 'Left at', 'Overtime', 'Amount', 'Status', 'Action']} empty="No overtime recorded."
+          rows={rows.map(({ r, e, ot, status, amount }) => [r.date, e.name, shiftOf(db, e).end, r.out, hm(ot), money(amount), <Badge t={status} />,
+            status === 'Pending' ? <Approve onOk={() => set(r.id, 'Approved', e.name)} onNo={() => set(r.id, 'Rejected', e.name)} /> : '-'])} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 8. branches ---------- */
+function Branches({ db, act }: P) {
+  const [name, setName] = useState('');
+  const today = todayStr();
+  const stat = (list: Employee[]) => {
+    const s = list.map(e => dayStatus(db, e, today).label);
+    const c = (...l: string[]) => s.filter(x => l.includes(x)).length;
+    return [list.length, c('Present', 'Late'), c('Late'), c('Absent'), c('Leave')];
+  };
+  const depts = [...new Set(db.employees.map(e => e.dept))];
+  return (
+    <>
+      <Card title="Add branch">
+        <div className="att-form">
+          <Fld label="Branch name"><input value={name} onChange={e => setName(e.target.value)} /></Fld>
+          <button className="primary" disabled={!name.trim()} onClick={() => { act(`Branch added: ${name}`, d => ({ ...d, branches: [...d.branches, { id: uid(), name: name.trim() }] })); setName(''); }}>Add branch</button>
+        </div>
+      </Card>
+      <Card title="Branch-wise attendance today">
+        <Tbl head={['Branch', 'Employees', 'Present', 'Late', 'Absent', 'On leave']}
+          rows={db.branches.map(b => [b.name, ...stat(db.employees.filter(e => e.branchId === b.id))])} />
+      </Card>
+      <Card title="Department-wise attendance today">
+        <Tbl head={['Department', 'Employees', 'Present', 'Late', 'Absent', 'On leave']}
+          rows={depts.map(d => [d, ...stat(db.employees.filter(e => e.dept === d))])} />
+      </Card>
+      <Card title="Move employees between branches">
+        <Tbl head={['Employee', 'Department', 'Branch']}
+          rows={db.employees.map(e => [e.name, e.dept,
+            <select value={e.branchId} onChange={ev => act(`Branch changed: ${e.name} to ${branchName(db, ev.target.value)}`, d => ({ ...d, employees: d.employees.map(x => (x.id === e.id ? { ...x, branchId: ev.target.value } : x)) }))}>
+              {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>])} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 9. regularization ---------- */
+function Regularize({ db, act }: P) {
+  const [f, setF] = useState({ empId: db.employees[0]?.id ?? '', date: addDays(todayStr(), -1), in: '09:00', out: '18:00', reason: '' });
+  return (
+    <>
+      <Card title="Request a correction">
+        <div className="att-form">
+          <Fld label="Employee"><EmpSelect db={db} value={f.empId} onChange={v => setF({ ...f, empId: v })} /></Fld>
+          <Fld label="Date"><input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Fld>
+          <Fld label="Correct check-in"><input type="time" value={f.in} onChange={e => setF({ ...f, in: e.target.value })} /></Fld>
+          <Fld label="Correct check-out"><input type="time" value={f.out} onChange={e => setF({ ...f, out: e.target.value })} /></Fld>
+          <Fld label="Reason"><input value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="Missed punch, device issue..." /></Fld>
+          <button className="primary" disabled={!f.reason.trim()} onClick={() => { act(`Regularization requested: ${nameOf(db, f.empId)} (${f.date})`, d => ({ ...d, regs: [{ id: uid(), ...f, status: 'Pending' }, ...d.regs] })); setF({ ...f, reason: '' }); }}>Submit request</button>
+        </div>
+      </Card>
+      <Card title="Regularization requests">
+        <Tbl head={['Employee', 'Date', 'Check-in', 'Check-out', 'Reason', 'Status', 'Action']}
+          rows={db.regs.map(r => [nameOf(db, r.empId), r.date, r.in, r.out, r.reason, <Badge t={r.status} />,
+            r.status === 'Pending'
+              ? <Approve
+                  onOk={() => act(`Regularization approved: ${nameOf(db, r.empId)} (${r.date})`, d => {
+                    const e = empOf(d, r.empId);
+                    return { ...upsertRec(d, { empId: r.empId, date: r.date, in: r.in, out: r.out, breakMin: e ? shiftOf(d, e).breakMin : 60, source: 'Manual' }), regs: setStatus(d.regs, r.id, 'Approved') };
+                  })}
+                  onNo={() => act(`Regularization rejected: ${nameOf(db, r.empId)} (${r.date})`, d => ({ ...d, regs: setStatus(d.regs, r.id, 'Rejected') }))} />
+              : '-'])} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------- 10. reports ---------- */
+function Reports({ db }: P) {
+  const [type, setType] = useState('monthly');
+  const [date, setDate] = useState(todayStr());
+  const [emp, setEmp] = useState(db.employees[0]?.id ?? '');
+  const [mf, mt] = monthRange(date);
+  const [from, to] = type === 'daily' ? [date, date] : type === 'weekly' ? [addDays(date, -6), date] : [mf, mt];
+  let head: string[]; let rows: (string | number)[][];
+  if (type === 'employee') {
+    head = ['Date', 'Status', 'Check-in', 'Check-out', 'Worked', 'Overtime'];
+    const e = empOf(db, emp);
+    rows = e ? range(from, to).map(d => {
+      const s = dayStatus(db, e, d); const c = s.rec ? calc(s.rec, shiftOf(db, e), db.settings) : null;
+      return [d, s.label, s.rec?.in ?? '-', s.rec?.out || '-', c && s.rec?.out ? hm(c.worked) : '-', c && c.ot ? hm(c.ot) : '-'];
+    }) : [];
+  } else if (type === 'branch') {
+    head = ['Branch', 'Employees', 'Present days', 'Late', 'Absent days', 'Leave days', 'Worked'];
+    rows = db.branches.map(b => {
+      const list = db.employees.filter(e => e.branchId === b.id).map(e => summary(db, e, from, to));
+      const t = (k: 'present' | 'late' | 'absent' | 'leave' | 'worked') => list.reduce((a, x) => a + x[k], 0);
+      return [b.name, list.length, t('present'), t('late'), t('absent'), t('leave'), hm(t('worked'))];
+    });
+  } else {
+    head = ['Employee', 'Branch', 'Present days', 'Late', 'Absent days', 'Leave days', 'Worked', 'Overtime'];
+    rows = db.employees.map(e => { const s = summary(db, e, from, to); return [e.name, branchName(db, e.branchId), s.present, s.late, s.absent, s.leave, hm(s.worked), hm(s.ot)]; });
+  }
+  return (
+    <Card title={`Report: ${from} to ${to}`} right={<button className="mini" onClick={() => download(`attendance-${type}-${from}.csv`, head, rows)}>Download CSV</button>}>
+      <div className="att-form compact">
+        <Fld label="Report type">
+          <select value={type} onChange={e => setType(e.target.value)}>
+            <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+            <option value="employee">Employee-wise</option><option value="branch">Branch-wise</option>
+          </select>
+        </Fld>
+        <Fld label={type === 'weekly' ? 'Week ending' : 'Date'}><input type="date" value={date} onChange={e => setDate(e.target.value)} /></Fld>
+        {type === 'employee' && <Fld label="Employee"><EmpSelect db={db} value={emp} onChange={setEmp} /></Fld>}
+      </div>
+      <Tbl head={head} rows={rows} empty="No data for this selection." />
+    </Card>
+  );
+}
+
+/* ---------- 11. payroll ---------- */
+function Payroll({ db, act }: P) {
+  const [month, setMonth] = useState(todayStr().slice(0, 7));
+  const [from, to] = monthRange(`${month}-01`);
+  const rows = db.employees.map(e => {
+    const s = summary(db, e, from, to);
+    const ot = (s.otApproved / 60) * (e.rate / db.settings.workHours) * db.settings.otRate;
+    return { e, s, payable: s.present + s.leave, ot, gross: (s.present + s.leave) * e.rate + ot };
+  });
+  const sent = db.payroll[month];
+  return (
+    <Card title="Send attendance to payroll" right={<input type="month" value={month} onChange={e => setMonth(e.target.value)} />}>
+      <p className="att-note">Payable days = present days + approved leave days. Only approved overtime is included.</p>
+      <Tbl head={['Employee', 'Present', 'Leave', 'Absent', 'Payable days', 'Approved OT', 'Estimated pay']}
+        rows={rows.map(({ e, s, payable, ot, gross }) => [e.name, s.present, s.leave, s.absent, payable, hm(s.otApproved), `${money(gross)}${ot ? ` (OT ${money(ot)})` : ''}`])} />
+      <div className="att-foot">
+        <span>{sent ? <>Sent to payroll on {sent} <Badge t="Approved" /></> : 'Not sent yet for this month'}</span>
+        <button className="primary" onClick={() => act(`Payroll data sent for ${month}`, d => ({ ...d, payroll: { ...d.payroll, [month]: new Date().toLocaleString() } }))}>{sent ? 'Send again' : 'Send to payroll'}</button>
+      </div>
+    </Card>
+  );
+}
+
+/* ---------- 12. notifications ---------- */
+function Notices({ db }: P) {
+  const n = getNotes(db);
+  return (
+    <Card title="Alerts">
+      {n.length === 0 ? <p className="att-empty">No alerts right now.</p> : (
+        <ul className="att-notes">{n.map((x, i) => <li key={i} className={x.tone}><i />{x.text}</li>)}</ul>
+      )}
+    </Card>
+  );
+}
+
+/* ---------- 13. activity ---------- */
+function Activity({ db }: P) {
+  return (
+    <Card title="Activity history">
+      <Tbl head={['When', 'What happened']} rows={db.logs.map(l => [l.at, l.text])} />
+    </Card>
+  );
+}
+
+/* ---------- 14. settings ---------- */
+function SettingsView({ db, act }: P) {
+  const [s, setS] = useState(db.settings);
+  const [lt, setLt] = useState({ name: '', days: 10 });
+  return (
+    <>
+      <Card title="Attendance rules">
+        <div className="att-form">
+          <Fld label="Working hours per day"><input type="number" min={1} max={24} value={s.workHours} onChange={e => setS({ ...s, workHours: Number(e.target.value) })} /></Fld>
+          <Fld label="Grace period (min)"><input type="number" min={0} value={s.graceMin} onChange={e => setS({ ...s, graceMin: Number(e.target.value) })} /></Fld>
+          <Fld label="Overtime multiplier"><input type="number" min={1} step={0.25} value={s.otRate} onChange={e => setS({ ...s, otRate: Number(e.target.value) })} /></Fld>
+          <button className="primary" onClick={() => act('Attendance rules updated', d => ({ ...d, settings: { ...d.settings, workHours: s.workHours, graceMin: s.graceMin, otRate: s.otRate } }))}>Save rules</button>
+        </div>
+      </Card>
+      <Card title="Leave policy">
+        <div className="att-form">
+          <Fld label="Leave type"><input value={lt.name} onChange={e => setLt({ ...lt, name: e.target.value })} /></Fld>
+          <Fld label="Days per year"><input type="number" min={1} value={lt.days} onChange={e => setLt({ ...lt, days: Number(e.target.value) })} /></Fld>
+          <button className="primary" disabled={!lt.name.trim()} onClick={() => { act(`Leave type added: ${lt.name}`, d => ({ ...d, leaveTypes: [...d.leaveTypes, { id: uid(), name: lt.name.trim(), days: lt.days }] })); setLt({ ...lt, name: '' }); }}>Add leave type</button>
+        </div>
+        <Tbl head={['Leave type', 'Days per year', '']}
+          rows={db.leaveTypes.map(x => [x.name, x.days, <button className="mini no" disabled={db.leaveTypes.length < 2} onClick={() => act(`Leave type removed: ${x.name}`, d => ({ ...d, leaveTypes: d.leaveTypes.filter(y => y.id !== x.id) }))}>Remove</button>])} />
+      </Card>
+      <Card title="Sample data">
+        <p className="att-note">Attendance data is stored in this browser until it is connected to the API. Resetting brings back the sample employees and records.</p>
+        <button className="mini no" onClick={() => { if (window.confirm('Reset all attendance data to the sample set?')) act('Data reset to sample set', () => seed()); }}>Reset data</button>
+      </Card>
+    </>
+  );
+}
+
+/* ---------- page ---------- */
+const TABS: [string, string][] = [
+  ['dashboard', 'Attendance Dashboard'], ['daily', 'Employee Attendance'], ['tracking', 'Attendance Tracking'],
+  ['shifts', 'Shift Management'], ['leave', 'Leave Management'], ['holidays', 'Weekly Off & Holidays'],
+  ['overtime', 'Overtime Management'], ['branches', 'Branch Management'], ['regularize', 'Attendance Regularization'],
+  ['reports', 'Attendance Reports'], ['payroll', 'Payroll Integration'], ['notifications', 'Notifications'],
+  ['activity', 'Activity History'], ['settings', 'System Settings'],
+];
+
+export default function AttendancePage() {
+  const { db, act } = useDb();
+  const [tab, setTab] = useState('dashboard');
+  const p = { db, act };
+  const views: Record<string, ReactNode> = {
+    dashboard: <Dashboard {...p} />, daily: <Daily {...p} />, tracking: <Tracking {...p} />, shifts: <Shifts {...p} />,
+    leave: <Leaves {...p} />, holidays: <Holidays {...p} />, overtime: <Overtime {...p} />, branches: <Branches {...p} />,
+    regularize: <Regularize {...p} />, reports: <Reports {...p} />, payroll: <Payroll {...p} />, notifications: <Notices {...p} />,
+    activity: <Activity {...p} />, settings: <SettingsView {...p} />,
+  };
+  const alerts = getNotes(db).length;
+  const title = TABS.find(t => t[0] === tab)?.[1];
+  return (
+    <div className="att">
+      <nav className="att-nav" aria-label="Attendance sections">
+        {TABS.map(([k, label]) => (
+          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined}>
+            {label}{k === 'notifications' && alerts > 0 && <em>{alerts}</em>}
+          </button>
+        ))}
+      </nav>
+      <main className="att-main">
+        <h2>{title}</h2>
+        {views[tab]}
+      </main>
+    </div>
+  );
+}
