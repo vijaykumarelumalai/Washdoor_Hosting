@@ -1,19 +1,26 @@
-﻿import {  isValidElement, useEffect, useState , Fragment } from 'react';
+﻿import { isValidElement, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import './payroll.css';
+import {
+  fetchPayrollDbFromSupabase,
+  syncPayrollDbToSupabase,
+} from '../../services/hrAttendancePayrollService.ts';
+import type {
+  Adj,
+  EProfile,
+  EStatus,
+  Kind,
+  Model,
+  PayrollDb as Db,
+  PayrollEmployee as Employee,
+  Period,
+  Row,
+  Rules,
+  Work,
+  WorkVals,
+} from './payroll.types';
 
 /* ---------- types ---------- */
-type Model = 'monthly' | 'weekly' | 'daily' | 'hourly' | 'garment' | 'delivery' | 'contract';
-type Kind = 'activity' | 'override' | 'change';
-interface Employee { id: string; code: string; name: string; branch: string; department?: string; model: Model; rate: number; otRate: number; allowance: number; statutory: boolean; notes: string; shift?: string; active?: boolean; joined?: string; status?: EStatus; profile?: EProfile }
-type EStatus = 'Active' | 'Inactive' | 'On Hold';
-interface EProfile {
-  mobile: string; email: string; dob: string; address: string; refName: string; refContact: string; emergencyName: string; emergencyContact: string;
-  payMode: string; divisor: number; workHistory: string;
-  pfApplicable: 'Yes' | 'No'; pfUan: string; pfMemberId: string; esiApplicable: 'Yes' | 'No'; esiNumber: string;
-  bankName: string; accountHolder: string; accountNo: string; ifsc: string; bankBranch: string; upiApp: string; upiId: string; upiMobile: string;
-  docs: { idProof: string; addressProof: string; photo: string; resume: string };
-}
 const blankProfile = (statutory = false): EProfile => ({
   mobile: '', email: '', dob: '', address: '', refName: '', refContact: '', emergencyName: '', emergencyContact: '',
   payMode: 'Bank Transfer', divisor: 30, workHistory: '',
@@ -21,22 +28,6 @@ const blankProfile = (statutory = false): EProfile => ({
   bankName: '', accountHolder: '', accountNo: '', ifsc: '', bankBranch: '', upiApp: '', upiId: '', upiMobile: '',
   docs: { idProof: '', addressProof: '', photo: '', resume: '' },
 });
-interface WorkVals { present: number; absent: number; paid: number; hours: number; units: number }
-interface Work extends WorkVals { src: WorkVals }
-interface Adj { otHours: number; bonus: number; allowance: number | null; advance: number; other: number }
-interface Row {
-  empId: string; code: string; name: string; branch: string; model: Model; rate: number; otRate: number; work: WorkVals;
-  base: number; otHours: number; ot: number; bonus: number; allowance: number; gross: number;
-  statutory: number; advance: number; other: number; deductions: number; net: number; paid: number; outstanding: number;
-}
-interface Period { id: string; start: string; end: string; status: 'Open' | 'Finalized'; finalizedAt?: string; snapshot?: Row[] }
-interface Payment { id: string; periodId: string; empId: string; amount: number; method: string; date: string; ref: string }
-interface Rules { monthDays: number; weekDays: number; hoursPerDay: number; otMultiplier: number; pfPct: number; esiPct: number }
-interface Log { id: string; ts: number; kind: Kind; text: string }
-interface Db {
-  branches: string[]; employees: Employee[]; periods: Period[]; activeId: string;
-  work: Record<string, Work>; adj: Record<string, Adj>; payments: Payment[]; rules: Rules; logs: Log[];
-}
 type Act = (kind: Kind, text: string, fn: (d: Db) => Db) => void;
 interface AskOpts { title: string; text: string; yes?: string; danger?: boolean; info?: boolean }
 type Ask = (o: AskOpts, run?: () => void) => void;
@@ -62,23 +53,13 @@ const plabel = (p: Period) => `${p.start} to ${p.end}`;
 
 const MODELS: Model[] = ['monthly', 'weekly', 'daily', 'hourly', 'garment', 'delivery', 'contract'];
 const MODEL_NAME: Record<Model, string> = { monthly: 'Monthly salary', weekly: 'Weekly salary', daily: 'Daily wage', hourly: 'Hourly rate', garment: 'Garment-based', delivery: 'Delivery-based', contract: 'Contract' };
-  const DEPARTMENTS = ['Counter', 'Delivery', 'DryClean', 'Ironing', 'Washing'];
-const MODEL_UNIT: Record<Model, string> = { monthly: 'per month', weekly: 'per week', daily: 'per day', hourly: 'per hour', garment: 'per garment', delivery: 'per delivery', contract: 'fixed amount' };
-const MODEL_HOW: Record<Model, string> = {
-  monthly: 'Monthly salary divided by month days, times payable days (capped at a full month).',
-  weekly: 'Weekly salary divided by week days, times payable days.',
-  daily: 'Daily wage times payable days (present + paid absence).',
-  hourly: 'Hourly rate times hours worked.',
-  garment: 'Rate per garment times garment units from CRM.',
-  delivery: 'Rate per delivery times delivery units from CRM.',
-  contract: 'Fixed contract amount for the whole period.',
-};
+const DEPARTMENTS = ['Counter', 'Delivery', 'DryClean', 'Ironing', 'Washing'];
 /* Shifts come from the Attendance module (same shift list), with the 3 standard shifts as fallback. */
 interface ShiftOpt { id: string; name: string; start: string; end: string }
 const DEF_SHIFTS: ShiftOpt[] = [{ id: 's1', name: 'Morning', start: '09:00', end: '18:00' }, { id: 's2', name: 'General', start: '10:00', end: '19:00' }, { id: 's3', name: 'Evening', start: '14:00', end: '22:00' }];
 function loadShifts(): ShiftOpt[] {
   try {
-    const s = localStorage.getItem('washdoor_attendance_v2');
+    const s = localStorage.getItem('washdoor_attendance_v1') ?? localStorage.getItem('washdoor_attendance_v2');
     if (s) { const d = JSON.parse(s) as { shifts?: ShiftOpt[] }; if (Array.isArray(d.shifts) && d.shifts.length) return d.shifts.map(x => ({ id: x.id, name: x.name, start: x.start, end: x.end })); }
   } catch { /* use standard shifts */ }
   return DEF_SHIFTS;
@@ -176,10 +157,47 @@ function useDb() {
     return seed();
   });
   const [toast, setToast] = useState('');
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ } }, [db]);
+  const hydratedRef = useRef(false);
+  const lastSyncedRef = useRef<Db>(db);
+  const dirtyBeforeHydrateRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPayrollDbFromSupabase(lastSyncedRef.current).then(res => {
+      if (cancelled || !res.synced) return;
+      hydratedRef.current = true;
+      if (dirtyBeforeHydrateRef.current) {
+        const current = lastSyncedRef.current;
+        void syncPayrollDbToSupabase(res.db, current);
+        return;
+      }
+      lastSyncedRef.current = res.db;
+      setDb(res.db);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ }
+    if (!hydratedRef.current) {
+      if (dirtyBeforeHydrateRef.current) lastSyncedRef.current = db;
+      return;
+    }
+    const prev = lastSyncedRef.current;
+    if (prev === db) return;
+    lastSyncedRef.current = db;
+    void syncPayrollDbToSupabase(prev, db);
+  }, [db]);
+
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 2800); return () => clearTimeout(t); }, [toast]);
-  const patch = (fn: (d: Db) => Db) => setDb(fn);
+  const patch = (fn: (d: Db) => Db) => {
+    if (!hydratedRef.current) dirtyBeforeHydrateRef.current = true;
+    setDb(fn);
+  };
   const act: Act = (kind, text, fn) => {
+    if (!hydratedRef.current) dirtyBeforeHydrateRef.current = true;
     setToast(text);
     setDb(d => { const n = fn(d); return { ...n, logs: [{ id: uid(), ts: Date.now(), kind, text }, ...n.logs].slice(0, 500) }; });
   };
@@ -395,9 +413,6 @@ function EditDrawer({ title, sub, fields, init, onSave, onClose, extra, preview,
     </Drawer>
   );
 }
-const NumCell = ({ value, onCommit }: { value: number; onCommit: (n: number) => void }) => (
-  <input className="cell" type="number" min={0} step="any" defaultValue={value} key={value} onFocus={e => e.target.select()} onBlur={e => { const n = Number(e.target.value); if (n !== value && e.target.value !== '') onCommit(n); }} />
-);
 
 /* ---------- 1. dashboard ---------- */
 function PDashboard({ db, rows, p, all, go }: V) {
@@ -708,7 +723,7 @@ function SheetCellInput({ val, disabled, onSave }: { val: number; disabled?: boo
   );
 }
 
-function PStructure({ db, act, emps, p, rows, locked, go }: V) {
+function PStructure({ db, act, p, rows, locked, go }: V) {
   const setEmp = (e: Employee, patch: Partial<Employee>, what: string) =>
     act('change', `Salary structure changed: ${e.name} ${what}`, d => ({
       ...d,

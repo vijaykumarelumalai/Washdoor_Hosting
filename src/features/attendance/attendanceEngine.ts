@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
+import {
+  fetchAttendanceDbFromSupabase,
+  syncAttendanceDbToSupabase,
+} from '../../services/hrAttendancePayrollService.ts';
 import type {
   ActivityCategory,
   ActivityLog,
@@ -307,12 +311,42 @@ export function useAttendanceDb(): {
     return seed();
   });
 
+  const hydratedRef = useRef(false);
+  const lastSyncedRef = useRef<AttendanceDb>(db);
+  const dirtyBeforeHydrateRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAttendanceDbFromSupabase(lastSyncedRef.current).then(res => {
+      if (cancelled || !res.synced) return;
+      hydratedRef.current = true;
+      if (dirtyBeforeHydrateRef.current) {
+        const current = lastSyncedRef.current;
+        void syncAttendanceDbToSupabase(res.db, current);
+        return;
+      }
+      lastSyncedRef.current = res.db;
+      setDb(res.db);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
     } catch {
       /* ignore quota errors */
     }
+    if (!hydratedRef.current) {
+      if (dirtyBeforeHydrateRef.current) lastSyncedRef.current = db;
+      return;
+    }
+    const prev = lastSyncedRef.current;
+    if (prev === db) return;
+    lastSyncedRef.current = db;
+    void syncAttendanceDbToSupabase(prev, db);
   }, [db]);
 
   useEffect(() => {
@@ -322,6 +356,7 @@ export function useAttendanceDb(): {
   }, [toast]);
 
   const act = (text: string, fn: (d: AttendanceDb) => AttendanceDb, meta?: AuditMeta): void => {
+    if (!hydratedRef.current) dirtyBeforeHydrateRef.current = true;
     setToast(text);
     setDb(d => {
       const next = fn(d);
