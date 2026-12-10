@@ -10,6 +10,7 @@ import AuditLogModule from './features/audit-logs';
 import SettingsModule from './features/settings';
 import ReportsModule from './features/reports';
 import { AttendancePage } from './features/attendance';
+import { PayrollPage } from './features/payroll';
 import { getOrders, updateOrderInSupabase, deleteOrderFromSupabase } from './services/customerService';
 import { getStoredSettings } from './config/businessRules';
 import { fetchStoreSettingsFromDB } from './services/storeSettingsService';
@@ -142,6 +143,18 @@ const NAV_ITEMS = [
     ),
   },
   {
+    id: 'payroll',
+    label: 'Payroll',
+    title: 'Payroll & Salary Management',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 7a2 2 0 0 1 2-2h13v4"></path>
+        <rect x="3" y="7" width="18" height="13" rx="2"></rect>
+        <path d="M16 14h2"></path>
+      </svg>
+    ),
+  },
+  {
     id: 'orders-v2',
     label: 'Orders v2',
     title: 'Orders v2',
@@ -228,6 +241,7 @@ export default function App() {
     else if (tab === 'account' || tab === 'settings') resolved = 'account';
     else if (tab === 'templates' || tab === 'template') resolved = 'templates';
     else if (tab === 'attendance') resolved = 'attendance';
+    else if (tab === 'payroll') resolved = 'payroll';
     else resolved = tab;
 
     setActiveTab(resolved);
@@ -1387,6 +1401,8 @@ export default function App() {
           />
         ) : activeTab === 'attendance' ? (
           <AttendancePage />
+        ) : activeTab === 'payroll' ? (
+          <PayrollPage />
         ) : (activeTab === 'audit' || activeTab === 'audit_log' || activeTab === 'auditlog') ? (
           <AuditLogModule
             orders={orders}
