@@ -2,6 +2,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const {
   computeVisibleIndices,
@@ -323,4 +326,16 @@ test('day closure keying/isDayClosed/getDayClosure supports branch scope and glo
   // reopen (closed false) should not lock
   const reopened = { ...base, dayClosures: { [dayClosureKey(date,'b1')]: { closed: false, closedAt: '', closedBy: 'Admin', branchId: 'b1', date } } };
   assert.equal(isDayClosed(reopened, date, 'b1'), false);
+});
+
+test('attendance.css enforces single non-repeating dropdown chevron in Light and Dark themes', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+
+  assert.doesNotMatch(css, /\.att input,\s*\.att select\s*\{[^}]*\bbackground:\s*var\(--card\)/);
+  assert.match(css, /\.att select\s*\{[^}]*appearance:\s*none\s*!important;/);
+  assert.match(css, /\.att select\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;/);
+  assert.match(css, /:is\(\.dark,\s*\.dark-theme,\s*\[data-theme='dark'\],\s*\[data-mode='dark'\]\)\s*\.att select\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;/);
+  assert.match(css, /:is\(\.dark,\s*\.dark-theme,\s*\[data-theme='dark'\],\s*\[data-mode='dark'\]\)\s*\.att select:focus\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;/);
+  assert.match(css, /:is\(\.light-theme,\s*\[data-theme='light'\]\)\s*\.att select\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;/);
 });

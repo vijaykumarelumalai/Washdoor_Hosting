@@ -554,7 +554,7 @@
 
 .att-pag-size select {
   height: 30px;
-  padding: 0 8px;
+  padding: 0 26px 0 8px !important;
   border-radius: 7px;
   font-size: 12.5px;
 }
@@ -649,11 +649,76 @@
   padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--card);
+  background-color: var(--card);
   color: var(--ink);
   font: inherit;
 }
 .att input:hover, .att select:hover { border-color: var(--mut); }
+
+/* Single downward chevron for all Attendance dropdowns in Light & Dark themes (prevents washdoor.css background-repeat tiling) */
+.att select {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  padding: 0 34px 0 11px !important;
+  background-color: var(--card);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 14px 14px !important;
+  cursor: pointer;
+}
+.att select:focus {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 14px 14px !important;
+}
+.att select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+:is(.light-theme, [data-theme='light']) .att select {
+  padding: 0 34px 0 12px !important;
+  background-color: var(--card) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 14px 14px !important;
+}
+:is(.light-theme, [data-theme='light']) .att select:hover {
+  background-color: #f8fbff !important;
+}
+:is(.light-theme, [data-theme='light']) .att select:focus {
+  background-color: var(--card) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 14px 14px !important;
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att select {
+  background-color: var(--card);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2393a1bd' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 14px 14px !important;
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att select:focus {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2360a5fa' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 14px 14px !important;
+}
+.att .att-pag-size select,
+.att .att-pag-size select:focus,
+:is(.light-theme, [data-theme='light']) .att .att-pag-size select,
+:is(.light-theme, [data-theme='light']) .att .att-pag-size select:focus,
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att .att-pag-size select,
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att .att-pag-size select:focus {
+  padding: 0 26px 0 8px !important;
+  background-position: right 7px center !important;
+  background-size: 12px 12px !important;
+}
 .att input[type='checkbox'] { height: auto; accent-color: var(--brand); }
 .att-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .att-inline.end { align-items: flex-end; }
