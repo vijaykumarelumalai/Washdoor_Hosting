@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 export type Id = string;
 export type DecisionStatus = 'Pending' | 'Approved' | 'Rejected';
@@ -319,4 +319,7 @@ export interface TblProps {
   defaultPageSize?: number;
   visibleIndices?: readonly number[];
   className?: string;
+  renderHead?: (label: string, colIdx: number) => ReactNode;
+  colClassName?: (colIdx: number, label: string) => string | undefined;
+  tableStyle?: CSSProperties & Record<`--${string}`, string>;
 }

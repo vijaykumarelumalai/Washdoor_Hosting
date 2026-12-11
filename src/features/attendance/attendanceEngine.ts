@@ -540,11 +540,62 @@ export interface MatrixCellStatus {
   detail: DayStatusResult;
 }
 
+export interface MatrixDateHeaderParts {
+  day: string;
+  weekday: string;
+}
+
+export interface HoverCardRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export interface HoverCardPosition {
+  top: number;
+  left: number;
+}
+
+/** Computes viewport-clamped fixed coordinates for a matrix cell hover card (flips above if needed). */
+export function computeHoverCardPosition(
+  anchor: HoverCardRect,
+  viewport: { width: number; height: number },
+  cardSize: { width: number; height: number } = { width: 296, height: 276 },
+  margin = 12,
+  gap = 8
+): HoverCardPosition {
+  const effectiveW = Math.min(cardSize.width, Math.max(200, viewport.width - margin * 2));
+  const preferredLeft = anchor.left + anchor.width / 2 - effectiveW / 2;
+  const maxLeft = Math.max(margin, viewport.width - effectiveW - margin);
+  const left = Math.max(margin, Math.min(preferredLeft, maxLeft));
+
+  let top = anchor.bottom + gap;
+  if (top + cardSize.height > viewport.height - margin && anchor.top - gap - cardSize.height >= margin) {
+    top = anchor.top - cardSize.height - gap;
+  } else {
+    const maxTop = Math.max(margin, viewport.height - cardSize.height - margin);
+    top = Math.max(margin, Math.min(top, maxTop));
+  }
+  return { top: Math.round(top), left: Math.round(left) };
+}
+
 /** Formats ISO YYYY-MM-DD as DD-MM-YYYY for display in calendar matrix headers and modals. */
 export function formatDateDDMMYYYY(isoDate: string): string {
   const [y, m, d] = isoDate.split('-');
   if (!y || !m || !d) return isoDate;
   return `${d}-${m}-${y}`;
+}
+
+/** Splits an ISO YYYY-MM-DD date into compact two-line matrix header parts (DD and short weekday). */
+export function formatMatrixDateHeader(isoDate: string): MatrixDateHeaderParts {
+  const [, , dayPart] = isoDate.split('-');
+  return {
+    day: dayPart ?? isoDate,
+    weekday: DAYS[dow(isoDate)] ?? '',
+  };
 }
 
 /** Resolves a matrix cell status symbol (X, A, /, —) and color tone for an employee on a date. */

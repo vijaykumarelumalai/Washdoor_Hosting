@@ -36,7 +36,16 @@ const NAV_GROUPS: { label: string; keys: TabKey[] }[] = [
 ];
 
 /* Tabs hidden from sidebar navigation only; components and logic remain available. */
-const HIDDEN_NAV_TABS = new Set<TabKey>(['leave', 'settings', 'reports', 'payroll', 'notifications', 'overtime']);
+const HIDDEN_NAV_TABS = new Set<TabKey>([
+  'leave',
+  'settings',
+  'reports',
+  'payroll',
+  'notifications',
+  'overtime',
+  'tracking',
+  'regularize',
+]);
 
 const VISIBLE_NAV_GROUPS = NAV_GROUPS
   .map(g => ({ ...g, keys: g.keys.filter(k => !HIDDEN_NAV_TABS.has(k)) }))

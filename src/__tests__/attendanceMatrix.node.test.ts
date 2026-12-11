@@ -11,6 +11,7 @@ const {
   dayStatus,
   dedupeOtRequests,
   formatDateDDMMYYYY,
+  formatMatrixDateHeader,
   formatMinutesToHHMM,
   getMatrixCellStatus,
   monthRange,
@@ -23,6 +24,7 @@ const {
   summary,
   upsertOvertimeRequest,
   calc,
+  computeHoverCardPosition,
   performanceFor,
   requiredShiftMinutes,
   dayClosureKey,
@@ -338,4 +340,112 @@ test('attendance.css enforces single non-repeating dropdown chevron in Light and
   assert.match(css, /:is\(\.dark,\s*\.dark-theme,\s*\[data-theme='dark'\],\s*\[data-mode='dark'\]\)\s*\.att select\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;/);
   assert.match(css, /:is\(\.dark,\s*\.dark-theme,\s*\[data-theme='dark'\],\s*\[data-mode='dark'\]\)\s*\.att select:focus\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;/);
   assert.match(css, /:is\(\.light-theme,\s*\[data-theme='light'\]\)\s*\.att select\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;/);
+});
+
+test('formatMatrixDateHeader and monthRange handle 28, 29 (leap), 30, and 31-day months with exact weekdays', () => {
+  const [feb26Start, feb26End] = monthRange('2026-02-10');
+  assert.equal(range(feb26Start, feb26End).length, 28);
+
+  const [feb24Start, feb24End] = monthRange('2024-02-10');
+  assert.equal(range(feb24Start, feb24End).length, 29);
+  assert.deepEqual(formatMatrixDateHeader('2024-02-29'), { day: '29', weekday: 'Thu' });
+
+  const [feb28Start, feb28End] = monthRange('2028-02-10');
+  assert.equal(range(feb28Start, feb28End).length, 29);
+
+  const [apr26Start, apr26End] = monthRange('2026-04-10');
+  assert.equal(range(apr26Start, apr26End).length, 30);
+
+  const [dec26Start, dec26End] = monthRange('2026-12-10');
+  const decDates = range(dec26Start, dec26End);
+  assert.equal(decDates.length, 31);
+  assert.deepEqual(formatMatrixDateHeader(decDates[0]), { day: '01', weekday: 'Tue' });
+  assert.deepEqual(formatMatrixDateHeader(decDates[30]), { day: '31', weekday: 'Thu' });
+});
+
+test('attendance.css configures single-screen equal-width matrix columns and two-line date headers', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+
+  assert.match(css, /\.att-matrix table\s*\{[^}]*table-layout:\s*fixed;/);
+  assert.match(css, /\.att-matrix table\s*\{[^}]*width:\s*100%;/);
+  assert.match(css, /\.att-matrix \.att-mdate-col\s*\{[^}]*min-width:\s*23px;/);
+  assert.match(css, /\.att-mdate-hdr\s*\{[^}]*flex-direction:\s*column;/);
+  assert.match(css, /\.att-matrix thead th\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/);
+  assert.match(css, /\.att-matrix\s*\{[^}]*--att-grid-border:/);
+  assert.match(css, /\.att-matrix thead th\.att-mdate-col\s*\{[^}]*background:\s*var\(--att-matrix-date-head-bg\);/);
+  assert.match(css, /\.att-matrix \.att-emp-cell strong\s*\{[^}]*font-weight:\s*700;/);
+});
+
+test('Employee Attendance tab uses mandatory Employee column with department sublabel and preserves Employee ID internally', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
+
+  assert.match(opsSource, /const metaColumns = \['Employee', 'Branch', 'Shift', 'Attendance Status', 'Working Hours'\];/);
+  assert.match(opsSource, /required:\s*\['Employee'\]/);
+  assert.match(opsSource, /defaultVisible:\s*\['Employee'\]/);
+  assert.match(opsSource, /className="att-emp-cell" data-emp-id=\{e\.code\?\.trim\(\) \|\| e\.id\}/);
+  assert.match(opsSource, /\(e\.code \|\| ''\)\.toLowerCase\(\)\.includes\(needle\)/);
+  assert.doesNotMatch(opsSource, /<Card title="Mark Attendance"/);
+  assert.doesNotMatch(opsSource, /<Card title="Manual attendance entry"/);
+  assert.match(opsSource, /handleBulkMark/);
+  assert.match(opsSource, /saveCellCorrection/);
+});
+
+test('AttendancePage hides Attendance Tracking and Attendance Regularization from sidebar navigation while preserving views', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const pageSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendancePage.tsx'), 'utf8');
+
+  assert.match(pageSource, /HIDDEN_NAV_TABS\s*=\s*new Set<TabKey>\(\[[\s\S]*'tracking'[\s\S]*'regularize'[\s\S]*\]\)/);
+  assert.match(pageSource, /tracking:\s*<Tracking/);
+  assert.match(pageSource, /regularize:\s*<Regularize/);
+});
+
+test('Employee Attendance tab reuses performanceFor and defines Light/Dark progressive green cell styles', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+
+  assert.match(opsSource, /performanceFor\(calc\(rec,\s*empShift,\s*db\.settings\)\.worked,\s*empReqMin,\s*true\)/);
+  assert.match(opsSource, /att-mcell t-\$\{cell\.tone\}\$\{perfCls\}/);
+
+  ['below', 'complete', 'overtime30', 'overtime60'].forEach(tier => {
+    assert.match(css, new RegExp(`\\.att-mcell\\.t-present\\.att-perf-${tier}\\s*\\{`));
+    assert.match(css, new RegExp(`:is\\(\\.dark,\\s*\\.dark-theme,\\s*\\[data-theme='dark'\\],\\s*\\[data-mode='dark'\\]\\)\\s*\\.att-mcell\\.t-present\\.att-perf-${tier}\\s*\\{`));
+  });
+});
+
+test('computeHoverCardPosition keeps matrix hover card within viewport boundaries and flips above bottom edges', () => {
+  const topLeft = computeHoverCardPosition(
+    { left: 4, right: 28, top: 80, bottom: 120, width: 24, height: 40 },
+    { width: 1366, height: 768 }
+  );
+  assert.equal(topLeft.left, 12);
+  assert.equal(topLeft.top, 128);
+
+  const bottomRight = computeHoverCardPosition(
+    { left: 1320, right: 1344, top: 690, bottom: 730, width: 24, height: 40 },
+    { width: 1366, height: 768 }
+  );
+  assert.equal(bottomRight.left, 1366 - 296 - 12);
+  assert.equal(bottomRight.top, 690 - 276 - 8);
+});
+
+test('Employee Attendance hover card uses structured .att-mhover without plain browser title tooltip on cells', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+
+  assert.match(opsSource, /className=\{`att-mhover/);
+  assert.match(opsSource, /className="att-mhover-shift"/);
+  assert.match(opsSource, /Shift:<\/span>/);
+  assert.match(opsSource, /<span>Check-in<\/span>/);
+  assert.match(opsSource, /<span>Check-out<\/span>/);
+  assert.match(opsSource, /att-work-bar-fill \$\{hoverPerf\.status\}/);
+  assert.match(opsSource, /Target Hours/);
+  assert.match(opsSource, /Actual Hours/);
+  assert.doesNotMatch(opsSource, /className=\{`att-mcell[^`]*`\}[\s\S]{0,600}\btitle=/);
+
+  assert.match(css, /\.att-mhover-shift strong\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
+  assert.doesNotMatch(css, /\.att-mhover-grid strong\s*\{[^}]*text-overflow:\s*ellipsis;/);
 });
