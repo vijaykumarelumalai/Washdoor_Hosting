@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useAuth } from '@/features/authentication';
 import type {
   Employee,
@@ -11,6 +11,7 @@ import {
   addDays,
   branchName,
   calc,
+  computeHoverCardPosition,
   dayCount,
   dayStatus,
   dow,
@@ -18,19 +19,23 @@ import {
   fmt,
   fmtDur,
   formatDateDDMMYYYY,
+  formatMatrixDateHeader,
   getMatrixCellStatus,
   hm,
   isMonthLocked,
   mins,
   monthRange,
   nameOf,
+  performanceFor,
   range,
+  requiredShiftMinutes,
   setStatus,
   shiftOf,
   summary,
   todayStr,
   uid,
   upsertRec,
+  type HoverCardRect,
 } from './attendanceEngine';
 import { Approve, Badge, Card, EmpSelect, Fld, Icon, LockedBanner, ProgressRing, Stat, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
@@ -322,23 +327,57 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
   const [bulkDate, setBulkDate] = useState(today);
   const [selected, setSelected] = useState<string[]>([]);
   const [activeCell, setActiveCell] = useState<{ empId: string; date: string } | null>(null);
+  const [hoverCell, setHoverCell] = useState<{
+    empId: string;
+    date: string;
+    anchor: HoverCardRect;
+    top: number;
+    left: number;
+    touchPreview: boolean;
+  } | null>(null);
+  const lastPointerTypeRef = useRef<string>('mouse');
+  const hoverHideTimerRef = useRef<number | null>(null);
+  const hoverCardRef = useRef<HTMLDivElement | null>(null);
   const [editForm, setEditForm] = useState<{
     in: string; out: string; breakMin: number; statusOverride: 'Present' | 'Absent' | 'Half-day';
     halfDayPart: HalfDayPart; remarks: string; reason: string;
   }>({ in: '09:00', out: '18:00', breakMin: 60, statusOverride: 'Present', halfDayPart: 'First-half', remarks: '', reason: '' });
 
-  const [m, setM] = useState<{
-    empId: string; date: string; in: string; out: string; breakMin: number;
-    statusOverride: 'Present' | 'Absent' | 'Half-day'; halfDayPart: HalfDayPart; remarks: string;
-  }>({
-    empId: db.employees[0]?.id ?? '', date: today, in: '09:00', out: '18:00',
-    breakMin: 60, statusOverride: 'Present', halfDayPart: 'First-half', remarks: '',
-  });
-  const [markEmp, setMarkEmp] = useState(db.employees[0]?.id ?? '');
-  const [markStatus, setMarkStatus] = useState<'Present' | 'Absent' | 'Half-day'>('Present');
-  const [markHalfPart, setMarkHalfPart] = useState<HalfDayPart>('First-half');
+  const clearHoverHideTimer = (): void => {
+    if (hoverHideTimerRef.current !== null) {
+      window.clearTimeout(hoverHideTimerRef.current);
+      hoverHideTimerRef.current = null;
+    }
+  };
 
-  const now = (): string => new Date().toTimeString().slice(0, 5);
+  const showHoverForElement = (el: HTMLElement, empId: string, date: string, touchPreview: boolean): void => {
+    const r = el.getBoundingClientRect();
+    const anchor: HoverCardRect = {
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+      width: r.width,
+      height: r.height,
+    };
+    const pos = computeHoverCardPosition(anchor, { width: window.innerWidth, height: window.innerHeight });
+    setHoverCell({ empId, date, anchor, top: pos.top, left: pos.left, touchPreview });
+  };
+
+  useLayoutEffect(() => {
+    if (!hoverCell || !hoverCardRef.current) return;
+    const box = hoverCardRef.current.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const pos = computeHoverCardPosition(
+      hoverCell.anchor,
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: box.width, height: box.height }
+    );
+    if (pos.top !== hoverCell.top || pos.left !== hoverCell.left) {
+      setHoverCell(cur => (cur ? { ...cur, top: pos.top, left: pos.left } : cur));
+    }
+  }, [hoverCell]);
+
   const permittedBranches = allowedBranchIds
     ? db.branches.filter(b => allowedBranchIds.includes(b.id))
     : db.branches;
@@ -346,19 +385,26 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
     (!allowedBranchIds || allowedBranchIds.includes(e.branchId)) &&
     (!allowedEmployeeIds || allowedEmployeeIds.includes(e.id))
   );
-  const activeMarkEmpId = authorizedEmployees.some(e => e.id === markEmp) ? markEmp : (authorizedEmployees[0]?.id ?? '');
-  const activeManualEmpId = authorizedEmployees.some(e => e.id === m.empId) ? m.empId : (authorizedEmployees[0]?.id ?? '');
 
   const dates = [...new Set(range(applied.from, applied.to))];
   const dateHeaders = dates.map(formatDateDDMMYYYY);
-  const metaColumns = ['Employee ID', 'Employee Name', 'Branch', 'Department', 'Shift', 'Attendance Status', 'Working Hours'];
+  const metaColumns = ['Employee', 'Branch', 'Shift', 'Attendance Status', 'Working Hours'];
   const matrixHead = canEditAttendance
     ? ['', ...metaColumns, ...dateHeaders]
     : [...metaColumns, ...dateHeaders];
-  const matrixCols = useTableColumns('daily-matrix-v2', matrixHead, {
-    required: ['Employee ID', 'Employee Name'],
+  const matrixCols = useTableColumns('daily-matrix-v4', matrixHead, {
+    required: ['Employee'],
     excluded: dateHeaders,
+    defaultVisible: ['Employee'],
   });
+  const dateStartIdx = (canEditAttendance ? 1 : 0) + metaColumns.length;
+  const optionalMetaSet = new Set(['Branch', 'Shift', 'Attendance Status', 'Working Hours']);
+  const visibleExtraMetaCount = matrixCols.visibleHead.filter(h => optionalMetaSet.has(h)).length;
+  const fixedBaseWidth = (canEditAttendance ? 26 : 0) + 144;
+  const matrixTableStyle: CSSProperties & Record<`--${string}`, string> = {
+    '--att-fixed-w': `${fixedBaseWidth + visibleExtraMetaCount * 96}px`,
+    '--att-days': String(dates.length),
+  };
 
   const needle = applied.search.trim().toLowerCase();
   const filteredEmps = authorizedEmployees
@@ -387,35 +433,6 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
     setDraft(def);
     setApplied(def);
     setResetCount(c => c + 1);
-  };
-
-  const handleQuickMark = (): void => {
-    if (!canEditAttendance) {
-      onNotify?.('You are not authorized to mark attendance.');
-      return;
-    }
-    const emp = empOf(db, activeMarkEmpId);
-    if (!emp || !canMarkEmp(emp)) return;
-    if (isMonthLocked(db, today)) {
-      onNotify?.('Current month is locked. Reopen it in Regularization & Approvals first.');
-      return;
-    }
-    const sh = shiftOf(db, emp);
-    act(
-      `Dashboard mark: ${emp.name} -> ${markStatus}${markStatus === 'Half-day' ? ` (${markHalfPart})` : ''}`,
-      d => upsertRec(d, {
-        empId: emp.id,
-        date: today,
-        in: markStatus === 'Absent' ? '' : sh.start,
-        out: markStatus === 'Absent' ? '' : markStatus === 'Half-day' ? fmt(mins(sh.start) + db.settings.halfDayHours * 60) : sh.end,
-        breakMin: markStatus === 'Present' ? sh.breakMin : 0,
-        source: 'Manual',
-        statusOverride: markStatus,
-        halfDayPart: markStatus === 'Half-day' ? markHalfPart : undefined,
-        remarks: `Quick marked ${markStatus} from Employee Attendance`,
-      }),
-      { category: 'Manual Entry', actor: 'Admin', newValue: markStatus }
-    );
   };
 
   const handleBulkMark = (targetStatus: 'Present' | 'Absent' | 'Half-day', part?: HalfDayPart): void => {
@@ -473,13 +490,32 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
   };
 
   useEffect(() => {
-    if (!activeCell) return undefined;
+    if (!activeCell && !hoverCell) return undefined;
     const onEsc = (ev: KeyboardEvent): void => {
-      if (ev.key === 'Escape') setActiveCell(null);
+      if (ev.key !== 'Escape') return;
+      if (activeCell) setActiveCell(null);
+      else setHoverCell(null);
+    };
+    const onScrollDismiss = (): void => {
+      if (hoverCell) setHoverCell(null);
+    };
+    const onPointerOutside = (ev: PointerEvent): void => {
+      if (!hoverCell?.touchPreview) return;
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('.att-mhover') || target?.closest('.att-mcell')) return;
+      setHoverCell(null);
     };
     document.addEventListener('keydown', onEsc);
-    return () => document.removeEventListener('keydown', onEsc);
-  }, [activeCell]);
+    window.addEventListener('scroll', onScrollDismiss, true);
+    document.addEventListener('pointerdown', onPointerOutside);
+    return () => {
+      document.removeEventListener('keydown', onEsc);
+      window.removeEventListener('scroll', onScrollDismiss, true);
+      document.removeEventListener('pointerdown', onPointerOutside);
+    };
+  }, [activeCell, hoverCell]);
+
+  useEffect(() => () => clearHoverHideTimer(), []);
 
   const saveCellCorrection = (): void => {
     if (!activeCell || !canEditAttendance) return;
@@ -526,6 +562,40 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
     activeCell && inspectedEmp && canEditAttendance && canMarkEmp(inspectedEmp)
   );
   const activeCellLocked = activeCell ? isMonthLocked(db, activeCell.date) : false;
+
+  const hoverEmp = hoverCell ? empOf(db, hoverCell.empId) : undefined;
+  const hoverMatrixCell = hoverCell && hoverEmp ? getMatrixCellStatus(db, hoverEmp, hoverCell.date, today) : null;
+  const hoverShift = hoverEmp ? shiftOf(db, hoverEmp) : null;
+  const hoverRec = hoverMatrixCell?.detail.rec;
+  const hoverHasPunch = Boolean(hoverRec?.in && hoverRec?.out);
+  const hoverWorkedMin = hoverHasPunch && hoverRec && hoverShift
+    ? calc(hoverRec, hoverShift, db.settings).worked
+    : 0;
+  const hoverReqMin = hoverEmp ? requiredShiftMinutes(db, hoverEmp) : 0;
+  const hoverPerf = performanceFor(hoverWorkedMin, hoverReqMin, hoverHasPunch);
+  const hoverPct = hoverReqMin > 0 ? Math.min(100, Math.round((hoverWorkedMin / hoverReqMin) * 100)) : 0;
+  const hoverPerfLabel =
+    hoverPerf.status === 'below'
+      ? 'Below Shift'
+      : hoverPerf.status === 'complete'
+        ? 'Completed'
+        : hoverPerf.status === 'overtime60'
+          ? '1h+ Overtime'
+          : hoverPerf.status === 'overtime30'
+            ? 'Overtime'
+            : 'No Punch';
+  const hoverDeltaText = !hoverHasPunch
+    ? '-'
+    : hoverPerf.extraMin > 0
+      ? `+${fmtDur(hoverPerf.extraMin)} overtime`
+      : hoverPerf.shortMin > 0
+        ? `-${fmtDur(hoverPerf.shortMin)} shortfall`
+        : 'On target';
+  const hoverStatusBadge = hoverMatrixCell
+    ? (hoverMatrixCell.detail.rec || hoverMatrixCell.status === 'Absent' || hoverMatrixCell.detail.label !== 'Absent'
+        ? hoverMatrixCell.detail.label
+        : hoverMatrixCell.status)
+    : '';
 
   return (
     <>
@@ -668,6 +738,25 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
           className={`att-matrix${canEditAttendance ? '' : ' att-matrix-ro'}`}
           head={matrixHead}
           visibleIndices={matrixCols.visibleIndices}
+          tableStyle={matrixTableStyle}
+          colClassName={(colIdx, label) => {
+            if (colIdx >= dateStartIdx) return 'att-mdate-col';
+            if (canEditAttendance && colIdx === 0) return 'att-mchk-col';
+            if (label === 'Employee') return 'att-mname-col';
+            return 'att-mmeta-col';
+          }}
+          renderHead={(label, colIdx) => {
+            if (colIdx < dateStartIdx) return label;
+            const isoDate = dates[colIdx - dateStartIdx];
+            if (!isoDate) return label;
+            const { day, weekday } = formatMatrixDateHeader(isoDate);
+            return (
+              <span className="att-mdate-hdr" title={label}>
+                <strong>{day}</strong>
+                <small>{weekday}</small>
+              </span>
+            );
+          }}
           empty="No employees match the selected filters."
           rows={filteredEmps.map(e => {
             const rowPermitted = canEditAttendance && canMarkEmp(e);
@@ -678,32 +767,70 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
             const hasAnyInPeriod = dates.some(d => getMatrixCellStatus(db, e, d, today).status !== 'No Entry');
             const refDay = dayStatus(db, e, refDate);
             const rowStatusLabel = !hasAnyInPeriod && !refDay.rec && !refDay.leave ? 'No Entry' : refDay.label;
+            const empShift = shiftOf(db, e);
+            const empReqMin = requiredShiftMinutes(db, e);
             const dateCells = dates.map(d => {
               const cell = getMatrixCellStatus(db, e, d, today);
               const isSelectedCell = activeCell?.empId === e.id && activeCell?.date === d;
-              const recHint = cell.detail.rec
-                ? `${cell.detail.label} (${cell.detail.rec.in || '-'} – ${cell.detail.rec.out || '-'})`
-                : cell.detail.label !== 'Absent'
-                  ? cell.detail.label
-                  : cell.status;
+              const rec = cell.detail.rec;
+              const hasPunch = Boolean(rec?.in && rec?.out);
+              const perf = cell.tone === 'present' && hasPunch && rec
+                ? performanceFor(calc(rec, empShift, db.settings).worked, empReqMin, true)
+                : null;
+              const perfCls = perf && perf.status !== 'none' ? ` att-perf-${perf.status}` : '';
+              const isHoverTarget = hoverCell?.empId === e.id && hoverCell?.date === d;
               return (
                 <button
                   key={`${e.id}-${d}`}
                   type="button"
-                  className={`att-mcell t-${cell.tone}${isSelectedCell ? ' active' : ''}`}
-                  onClick={() => openCellDetail(e.id, d)}
-                  title={`${e.name} (${e.code}) • ${formatDateDDMMYYYY(d)}: ${recHint}`}
-                  aria-label={`${e.name}, ${formatDateDDMMYYYY(d)}: ${cell.status}`}
+                  className={`att-mcell t-${cell.tone}${perfCls}${isSelectedCell || isHoverTarget ? ' active' : ''}`}
+                  onPointerDown={ev => {
+                    lastPointerTypeRef.current = ev.pointerType || 'mouse';
+                  }}
+                  onMouseEnter={ev => {
+                    if (lastPointerTypeRef.current === 'touch') return;
+                    clearHoverHideTimer();
+                    showHoverForElement(ev.currentTarget, e.id, d, false);
+                  }}
+                  onMouseLeave={() => {
+                    if (lastPointerTypeRef.current === 'touch') return;
+                    clearHoverHideTimer();
+                    hoverHideTimerRef.current = window.setTimeout(() => {
+                      setHoverCell(cur => (cur?.empId === e.id && cur?.date === d && !cur.touchPreview ? null : cur));
+                    }, 60);
+                  }}
+                  onFocus={ev => {
+                    if (lastPointerTypeRef.current === 'touch') return;
+                    clearHoverHideTimer();
+                    showHoverForElement(ev.currentTarget, e.id, d, false);
+                  }}
+                  onBlur={() => {
+                    clearHoverHideTimer();
+                    setHoverCell(cur => (cur?.empId === e.id && cur?.date === d && !cur.touchPreview ? null : cur));
+                  }}
+                  onClick={ev => {
+                    if (lastPointerTypeRef.current === 'touch') {
+                      const alreadyPreviewing = hoverCell?.empId === e.id && hoverCell?.date === d && hoverCell.touchPreview;
+                      if (!alreadyPreviewing) {
+                        showHoverForElement(ev.currentTarget, e.id, d, true);
+                        return;
+                      }
+                    }
+                    setHoverCell(null);
+                    openCellDetail(e.id, d);
+                  }}
+                  aria-label={`${e.name} (${e.code?.trim() || e.id}), ${formatDateDDMMYYYY(d)}: ${cell.status}`}
                 >
                   {cell.symbol}
                 </button>
               );
             });
             const baseCells: ReactNode[] = [
-              <span key={`${e.id}-code`} className="att-matrix-id">{e.code?.trim() || '-'}</span>,
-              <span key={`${e.id}-name`} className="att-matrix-name">{e.name}</span>,
+              <span key={`${e.id}-emp`} className="att-emp-cell" data-emp-id={e.code?.trim() || e.id}>
+                <strong>{e.name}</strong>
+                <span>{e.dept}</span>
+              </span>,
               <span key={`${e.id}-branch`} className="att-matrix-text">{branchName(db, e.branchId)}</span>,
-              <span key={`${e.id}-dept`} className="att-matrix-text">{e.dept}</span>,
               <span key={`${e.id}-shift`} className="att-matrix-text">{shiftOf(db, e).name}</span>,
               <span key={`${e.id}-status`} className="att-matrix-text"><Badge t={rowStatusLabel} /></span>,
               <span key={`${e.id}-hours`} className="att-matrix-text num">{empPeriod.worked > 0 ? hm(empPeriod.worked) : '-'}</span>,
@@ -725,119 +852,91 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
         />
       </Card>
 
-      {canEditAttendance && (
-        <Card title="Mark Attendance" icon={<Icon name="edit" size={16} />}>
-          <div className="att-form compact">
-            <Fld label="Employee"><EmpSelect db={db} employees={authorizedEmployees} value={activeMarkEmpId} onChange={setMarkEmp} /></Fld>
-            <Fld label="Status">
-              <select value={markStatus} onChange={e => setMarkStatus(e.target.value as 'Present' | 'Absent' | 'Half-day')}>
-                <option value="Present">Present</option>
-                <option value="Absent">Absent</option>
-                <option value="Half-day">Half-day</option>
-              </select>
-            </Fld>
-            {markStatus === 'Half-day' && (
-              <Fld label="Half">
-                <select value={markHalfPart} onChange={e => setMarkHalfPart(e.target.value as HalfDayPart)}>
-                  <option value="First-half">First-half</option>
-                  <option value="Second-half">Second-half</option>
-                </select>
-              </Fld>
-            )}
-            <button type="button" className="primary" disabled={!activeMarkEmpId} onClick={handleQuickMark}>Mark Today</button>
-            <button
-              type="button"
-              className="mini"
-              disabled={!activeMarkEmpId || (() => {
-                const rec = db.records.find(r => r.empId === activeMarkEmpId && r.date === today);
-                return Boolean(rec?.in && rec?.out);
-              })()}
-              onClick={() => {
-                const emp = empOf(db, activeMarkEmpId);
-                if (!emp || !canMarkEmp(emp)) return;
-                if (isMonthLocked(db, today)) {
-                  onNotify?.('Current month is locked.');
-                  return;
-                }
-                const existing = db.records.find(r => r.empId === emp.id && r.date === today);
-                if (existing?.in && !existing.out) {
-                  act(
-                    `Quick check-out: ${emp.name} at ${now()}`,
-                    d => upsertRec(d, { ...existing, out: now() }),
-                    { category: 'Attendance Change' }
-                  );
-                } else if (!existing?.in) {
-                  act(
-                    `Quick check-in: ${emp.name} at ${now()}`,
-                    d => upsertRec(d, { empId: emp.id, date: today, in: now(), out: '', breakMin: shiftOf(d, emp).breakMin, source: 'Manual' }),
-                    { category: 'Attendance Change' }
-                  );
-                }
-              }}
-            >
-              {(() => {
-                const rec = db.records.find(r => r.empId === activeMarkEmpId && r.date === today);
-                if (rec?.in && rec?.out) return 'Checked Out';
-                if (rec?.in) return 'Check-out Now';
-                return 'Check-in Now';
-              })()}
-            </button>
+      {hoverCell && hoverEmp && hoverMatrixCell && hoverShift && !activeCell && (
+        <div
+          ref={hoverCardRef}
+          className={`att-mhover${hoverCell.touchPreview ? ' is-interactive' : ''}`}
+          role="status"
+          aria-live="polite"
+          style={{ top: hoverCell.top, left: hoverCell.left }}
+          onMouseEnter={clearHoverHideTimer}
+          onMouseLeave={() => {
+            if (!hoverCell.touchPreview) setHoverCell(null);
+          }}
+        >
+          <div className="att-mhover-head">
+            <div className="att-mhover-emp">
+              <span className="att-mhover-ico"><Icon name="daily" size={14} /></span>
+              <div className="att-mhover-emp-meta">
+                <strong>{hoverEmp.name}</strong>
+                <span>{hoverEmp.code?.trim() || '-'} • {hoverEmp.dept}</span>
+              </div>
+            </div>
+            <Badge t={hoverStatusBadge} />
           </div>
-        </Card>
-      )}
 
-      {canEditAttendance && (
-        <Card title="Manual attendance entry">
-          <div className="att-form">
-            <Fld label="Employee"><EmpSelect db={db} employees={authorizedEmployees} value={activeManualEmpId} onChange={v => setM({ ...m, empId: v })} /></Fld>
-            <Fld label="Date"><input type="date" value={m.date} onChange={e => setM({ ...m, date: e.target.value })} /></Fld>
-            <Fld label="Status">
-              <select value={m.statusOverride} onChange={e => setM({ ...m, statusOverride: e.target.value as 'Present' | 'Absent' | 'Half-day' })}>
-                <option value="Present">Present</option>
-                <option value="Half-day">Half-day</option>
-                <option value="Absent">Absent</option>
-              </select>
-            </Fld>
-            {m.statusOverride === 'Half-day' && (
-              <Fld label="Half">
-                <select value={m.halfDayPart} onChange={e => setM({ ...m, halfDayPart: e.target.value as HalfDayPart })}>
-                  <option value="First-half">First-half</option>
-                  <option value="Second-half">Second-half</option>
-                </select>
-              </Fld>
-            )}
-            <Fld label="Check-in"><input type="time" value={m.in} onChange={e => setM({ ...m, in: e.target.value })} /></Fld>
-            <Fld label="Check-out"><input type="time" value={m.out} onChange={e => setM({ ...m, out: e.target.value })} /></Fld>
-            <Fld label="Break (min)"><input type="number" min={0} value={m.breakMin} onChange={e => setM({ ...m, breakMin: Number(e.target.value) })} /></Fld>
-            <Fld label="Remarks"><input value={m.remarks} onChange={e => setM({ ...m, remarks: e.target.value })} placeholder="Optional note" /></Fld>
-            <button
-              type="button"
-              className="primary"
-              disabled={isMonthLocked(db, m.date) || !activeManualEmpId}
-              onClick={() => {
-                const targetEmp = empOf(db, activeManualEmpId);
-                if (!targetEmp || !canMarkEmp(targetEmp)) return;
-                act(
-                  `Manual entry: ${targetEmp.name} on ${m.date}`,
-                  d => upsertRec(d, {
-                    empId: targetEmp.id,
-                    date: m.date,
-                    in: m.statusOverride === 'Absent' ? '' : m.in,
-                    out: m.statusOverride === 'Absent' ? '' : m.out,
-                    breakMin: m.breakMin,
-                    source: 'Manual',
-                    statusOverride: m.statusOverride,
-                    halfDayPart: m.statusOverride === 'Half-day' ? m.halfDayPart : undefined,
-                    remarks: m.remarks.trim(),
-                  }),
-                  { category: 'Manual Entry', actor: 'Admin', newValue: `${m.statusOverride} (${m.in}-${m.out})`, reason: m.remarks || 'Manual entry' }
-                );
-              }}
-            >
-              Save entry
-            </button>
+          <div className="att-mhover-sub">
+            <span className="att-mhover-date">
+              <Icon name="calendarCheck" size={12} />
+              <span>{formatDateDDMMYYYY(hoverCell.date)} ({DAYS[dow(hoverCell.date)]})</span>
+            </span>
+            <span className={`att-perf-pill ${hoverPerf.status}`}>{hoverPerfLabel}</span>
           </div>
-        </Card>
+
+          <div className="att-mhover-prog">
+            <div className="att-work-bar" aria-hidden="true">
+              <div className={`att-work-bar-fill ${hoverPerf.status}`} style={{ width: `${hoverHasPunch ? hoverPct : 0}%` }} />
+            </div>
+            <div className="att-work-meta">
+              <span>{hoverHasPunch ? `${hoverPct}% of ${fmtDur(hoverReqMin)}` : `Target ${fmtDur(hoverReqMin)}`}</span>
+              <span className={`att-work-delta ${hoverPerf.extraMin > 0 ? 'over' : hoverPerf.shortMin > 0 ? 'under' : 'ok'}`}>
+                {hoverDeltaText}
+              </span>
+            </div>
+          </div>
+
+          <div className="att-mhover-shift">
+            <span className="att-mhover-shift-lbl"><Icon name="shifts" size={11} /> Shift:</span>
+            <strong>{hoverShift.name} ({hoverShift.start} – {hoverShift.end})</strong>
+          </div>
+
+          <div className="att-mhover-grid">
+            <div>
+              <span>Check-in</span>
+              <strong>{hoverRec?.in || '-'}</strong>
+            </div>
+            <div>
+              <span>Check-out</span>
+              <strong>{hoverRec?.out || '-'}</strong>
+            </div>
+            <div>
+              <span>Actual Hours</span>
+              <strong>{hoverHasPunch ? hm(hoverWorkedMin) : '-'}</strong>
+            </div>
+            <div>
+              <span>Target Hours</span>
+              <strong>{fmtDur(hoverReqMin)}</strong>
+            </div>
+          </div>
+
+          {hoverCell.touchPreview && (
+            <div className="att-mhover-foot">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  const targetEmpId = hoverEmp.id;
+                  const targetDate = hoverCell.date;
+                  setHoverCell(null);
+                  openCellDetail(targetEmpId, targetDate);
+                }}
+              >
+                <Icon name="edit" size={12} /> View / Edit
+              </button>
+              <button type="button" className="mini" onClick={() => setHoverCell(null)}>Close</button>
+            </div>
+          )}
+        </div>
       )}
 
       {activeCell && inspectedEmp && inspectedStatus && inspectedShift && (

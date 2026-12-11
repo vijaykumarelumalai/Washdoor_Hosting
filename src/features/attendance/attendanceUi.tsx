@@ -260,7 +260,18 @@ function getPageNumbers(current: number, total: number): (number | 'ellipsis')[]
   return [1, 'ellipsis', current - 1, current, current + 1, 'ellipsis', total];
 }
 
-export function Tbl({ head, rows, rowClasses, empty = 'Nothing to show yet.', defaultPageSize = 10, visibleIndices, className }: TblProps): ReactNode {
+export function Tbl({
+  head,
+  rows,
+  rowClasses,
+  empty = 'Nothing to show yet.',
+  defaultPageSize = 10,
+  visibleIndices,
+  className,
+  renderHead,
+  colClassName,
+  tableStyle,
+}: TblProps): ReactNode {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
   if (!rows.length) return <p className="att-empty">{empty}</p>;
@@ -275,14 +286,26 @@ export function Tbl({ head, rows, rowClasses, empty = 'Nothing to show yet.', de
   return (
     <div className={`att-tbl-wrap${className ? ` ${className}` : ''}`}>
       <div className="att-scroll">
-        <table>
-          <thead><tr>{activeIndices.map(colIdx => <th key={`${head[colIdx]}-${colIdx}`}>{head[colIdx]}</th>)}</tr></thead>
+        <table style={tableStyle}>
+          <thead>
+            <tr>
+              {activeIndices.map(colIdx => (
+                <th key={`${head[colIdx]}-${colIdx}`} className={colClassName?.(colIdx, head[colIdx])}>
+                  {renderHead ? renderHead(head[colIdx], colIdx) : head[colIdx]}
+                </th>
+              ))}
+            </tr>
+          </thead>
           <tbody>
             {pagedRows.map((r, i) => {
               const rowCls = rowClasses?.[startIdx + i] || undefined;
               return (
                 <tr key={startIdx + i} className={rowCls}>
-                  {activeIndices.map(colIdx => <td key={colIdx}>{r[colIdx]}</td>)}
+                  {activeIndices.map(colIdx => (
+                    <td key={colIdx} className={colClassName?.(colIdx, head[colIdx])}>
+                      {r[colIdx]}
+                    </td>
+                  ))}
                 </tr>
               );
             })}

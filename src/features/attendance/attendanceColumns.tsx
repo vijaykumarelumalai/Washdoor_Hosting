@@ -13,6 +13,8 @@ export interface UseTableColumnsOptions {
   required?: readonly string[];
   /** Column labels always kept visible in the table without appearing in Manage Columns or its count. */
   excluded?: readonly string[];
+  /** Optional initial subset of visible columns when no user preference has been saved yet. */
+  defaultVisible?: readonly string[];
 }
 
 export interface UseTableColumnsResult {
@@ -50,10 +52,17 @@ function writeColPref(tableId: string, pref: StoredColPref): void {
 function resolveColPref(
   namedLabels: readonly string[],
   requiredSet: ReadonlySet<string>,
-  stored: StoredColPref | null
+  stored: StoredColPref | null,
+  defaultVisibleSet: ReadonlySet<string> | null
 ): StoredColPref {
   if (!stored) {
-    return { visible: [...namedLabels], known: [...namedLabels] };
+    const initialVisible = defaultVisibleSet
+      ? namedLabels.filter(label => requiredSet.has(label) || defaultVisibleSet.has(label))
+      : [...namedLabels];
+    return {
+      visible: initialVisible.length > 0 ? initialVisible : [...namedLabels],
+      known: [...namedLabels],
+    };
   }
   const visible = namedLabels.filter(
     label =>
@@ -249,9 +258,10 @@ export function useTableColumns(
   const explicitReqs = (options?.required ?? []).filter(r => namedLabels.includes(r));
   const requiredList = explicitReqs.length > 0 ? explicitReqs : namedLabels.slice(0, 1);
   const requiredSet = new Set(requiredList);
+  const defaultVisibleSet = options?.defaultVisible ? new Set(options.defaultVisible) : null;
 
   const stored = overrides[tableId] ?? readColPref(tableId);
-  const resolved = resolveColPref(namedLabels, requiredSet, stored);
+  const resolved = resolveColPref(namedLabels, requiredSet, stored, defaultVisibleSet);
 
   const updatePref = (nextVisible: string[]): void => {
     const ordered = namedLabels.filter(l => requiredSet.has(l) || nextVisible.includes(l));
@@ -281,7 +291,10 @@ export function useTableColumns(
   };
 
   const handleReset = (): void => {
-    updatePref([...namedLabels]);
+    const resetVisible = defaultVisibleSet
+      ? namedLabels.filter(l => requiredSet.has(l) || defaultVisibleSet.has(l))
+      : [...namedLabels];
+    updatePref(resetVisible.length > 0 ? resetVisible : [...namedLabels]);
   };
 
   const visibleIndices = computeVisibleIndices(head, resolved.visible, excludedList);
