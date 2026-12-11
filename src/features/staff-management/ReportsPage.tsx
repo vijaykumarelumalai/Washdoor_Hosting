@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { branchName, useAttendanceDb } from '../attendance/attendanceEngine';
-import { useStaff } from './staffStore';
-import { downloadCsv } from './docUtils';
-import Pager, { usePaged } from './Pager';
+import { Card, ExportBar, Icon, Tbl } from '../attendance/attendanceUi';
+import { monthlyEstimate, useStaff } from './staffStore';
 import type { StaffMember } from './staff.types';
 
 type Cell = string | number;
@@ -18,16 +17,12 @@ const REPORTS = [
   { key: 'salary', title: 'Salary summary', desc: 'Salary and bank overview' },
   { key: 'docs', title: 'Document status', desc: 'Required documents per employee' },
 ];
-const box: CSSProperties = { border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card, #fff)' };
-const monthly = (s: StaffMember): number =>
-  s.salaryType === 'Monthly' ? s.baseSalary : s.salaryType === 'Daily' ? s.baseSalary * 26 : s.baseSalary * 8 * 26;
 const inr = (n: number): string => 'Rs ' + Math.round(n).toLocaleString('en-IN');
 
 export default function ReportsPage(): ReactNode {
   const { db } = useAttendanceDb();
   const { staff } = useStaff();
   const [key, setKey] = useState('employees');
-  const pg = usePaged(6);
   const report = REPORTS.find(r => r.key === key) ?? REPORTS[0];
 
   function build(): Built {
@@ -48,7 +43,7 @@ export default function ReportsPage(): ReactNode {
         cols: ['Department', 'Employees', 'Active', 'Est. monthly payroll'],
         rows: list.map(d => {
           const m = staff.filter(s => (s.dept || 'Unassigned') === d);
-          return [d, m.length, m.filter(s => s.status === 'Active').length, inr(m.reduce((a, s) => a + monthly(s), 0))];
+          return [d, m.length, m.filter(s => s.status === 'Active').length, inr(m.reduce((a, s) => a + monthlyEstimate(s), 0))];
         }),
       };
     }
@@ -57,7 +52,7 @@ export default function ReportsPage(): ReactNode {
         cols: ['Branch', 'Employees', 'Active', 'Est. monthly payroll'],
         rows: db.branches.map(b => {
           const m = staff.filter(s => s.branchId === b.id);
-          return [b.name, m.length, m.filter(s => s.status === 'Active').length, inr(m.reduce((a, s) => a + monthly(s), 0))];
+          return [b.name, m.length, m.filter(s => s.status === 'Active').length, inr(m.reduce((a, s) => a + monthlyEstimate(s), 0))];
         }),
       };
     }
@@ -78,7 +73,7 @@ export default function ReportsPage(): ReactNode {
     if (key === 'salary') {
       return {
         cols: ['Code', 'Name', 'Salary type', 'Salary', 'Monthly est.', 'Bank'],
-        rows: staff.map(s => [s.code, s.name, s.salaryType, inr(s.baseSalary), inr(monthly(s)), s.bankName || '-']),
+        rows: staff.map(s => [s.code, s.name, s.salaryType, inr(s.baseSalary), inr(monthlyEstimate(s)), s.bankName || '-']),
       };
     }
     if (key === 'docs') {
@@ -96,57 +91,38 @@ export default function ReportsPage(): ReactNode {
   const data = build();
 
   return (
-    <div style={{ height: 'calc(100vh - 180px)', minHeight: 440, display: 'flex', gap: 12, overflow: 'hidden' }}>
-      <div style={{ ...box, width: 250, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}><b>Reports</b></div>
-        <div style={{ overflowY: 'auto', padding: 8, flex: 1 }}>
+    <div className="staff-split">
+      <Card title="Report Types" icon={<Icon name="reports" size={16} />}>
+        <div className="staff-side-list">
           {REPORTS.map(r => {
             const on = r.key === key;
             return (
               <button
                 key={r.key}
                 type="button"
-                onClick={() => { setKey(r.key); pg.setPage(1); }}
-                style={{
-                  display: 'block', width: '100%', textAlign: 'left', padding: '9px 10px', marginBottom: 4,
-                  borderRadius: 9, cursor: 'pointer', color: 'inherit',
-                  border: '1px solid ' + (on ? 'var(--brand)' : 'transparent'),
-                  background: on ? 'var(--brand-soft)' : 'transparent',
-                }}
+                className={`staff-side-item${on ? ' on' : ''}`}
+                onClick={() => setKey(r.key)}
               >
-                <b style={{ display: 'block' }}>{r.title}</b>
-                <span style={{ fontSize: 11.5, color: 'var(--mut)' }}>{r.desc}</span>
+                <span style={{ minWidth: 0 }}>
+                  <b style={{ display: 'block' }}>{r.title}</b>
+                  <small>{r.desc}</small>
+                </span>
               </button>
             );
           })}
         </div>
-      </div>
+      </Card>
 
-      <div style={{ ...box, flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: 12, minHeight: 0 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div>
-            <h3 style={{ margin: 0 }}>{report.title}</h3>
-            <div style={{ color: 'var(--mut)', fontSize: 12.5 }}>{data.rows.length} row(s). {report.desc}.</div>
-          </div>
-          <button type="button" className="primary" onClick={() => downloadCsv(`${report.key}-report.csv`, data.cols, data.rows)}>Export CSV</button>
-        </div>
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', border: '1px solid var(--line)', borderRadius: 10 }}>
-          <table style={{ width: '100%', tableLayout: 'fixed' }}>
-            <thead>
-              <tr>{data.cols.map(c => <th key={c}>{c}</th>)}</tr>
-            </thead>
-            <tbody>
-              {pg.slice(data.rows).map((r, i) => (
-                <tr key={i}>
-                  {r.map((v, j) => <td key={j} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v}</td>)}
-                </tr>
-              ))}
-              {data.rows.length === 0 && <tr><td colSpan={data.cols.length} style={{ textAlign: 'center', color: 'var(--mut)' }}>No data.</td></tr>}
-            </tbody>
-            <tfoot><Pager pg={pg} total={data.rows.length} cols={data.cols.length} /></tfoot>
-          </table>
-        </div>
-      </div>
+      <Card
+        title={report.title}
+        icon={<Icon name="reports" size={16} />}
+        right={<ExportBar filenameBase={`staff-${report.key}-report`} title={`Washdoor Staff Report: ${report.title}`} head={data.cols} rows={data.rows} />}
+      >
+        <p className="att-note" style={{ marginBottom: 12 }}>
+          {data.rows.length} row(s). {report.desc}.
+        </p>
+        <Tbl head={data.cols} rows={data.rows} defaultPageSize={10} empty="No data." />
+      </Card>
     </div>
   );
 }

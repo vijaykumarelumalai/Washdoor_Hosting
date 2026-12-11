@@ -1,23 +1,24 @@
-import Pager, { usePaged } from './Pager';
-import { useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
-import { useStaff } from './staffStore';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Card, ExportBar, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
 import type { SalaryType, StaffMember } from './staff.types';
 
 interface Revision { name: string; oldText: string; newText: string; at: string }
-interface Draft { salaryType: SalaryType; amount: string; bankName: string; accountNo: string; ifsc: string }
+interface Draft {
+  salaryType: SalaryType; amount: string; payMode: string; divisor: string; otRate: string; allowance: string;
+  pfApplicable: 'Yes' | 'No'; pfUan: string; pfMemberId: string; esiApplicable: 'Yes' | 'No'; esiNumber: string;
+  bankName: string; accountHolder: string; accountNo: string; ifsc: string; bankBranch: string;
+  upiApp: string; upiId: string; upiMobile: string;
+}
 
 const REV_KEY = 'washdoor_salary_rev_v1';
-const box: CSSProperties = { border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card, #fff)' };
-const unit: Record<SalaryType, string> = { Monthly: 'month', Daily: 'day', Hourly: 'hour' };
 
 const inr = (n: number): string => 'Rs ' + Math.round(n).toLocaleString('en-IN');
-const monthly = (s: StaffMember): number =>
-  s.salaryType === 'Monthly' ? s.baseSalary : s.salaryType === 'Daily' ? s.baseSalary * 26 : s.baseSalary * 8 * 26;
 const masked = (a: string): string => (a ? '**** ' + a.slice(-4) : '-');
-const hasBank = (s: StaffMember): boolean => Boolean(s.bankName && s.accountNo && s.ifsc);
+const hasBank = (s: StaffMember): boolean => Boolean((s.bankName && s.accountNo && s.ifsc) || s.upiId);
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-const money = (amt: number, t: SalaryType): string => inr(amt) + ' / ' + unit[t];
+const money = (amt: number, t: SalaryType): string => inr(amt) + ' / ' + SALARY_UNIT[t];
 
 function loadRev(): Revision[] {
   try {
@@ -29,20 +30,29 @@ function loadRev(): Revision[] {
   return [];
 }
 
-export default function SalaryPage(): ReactNode {
+export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { staff, updateStaff } = useStaff();
-  const pg = usePaged(6);
   const [q, setQ] = useState('');
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [editId, setEditId] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [msg, setMsg] = useState('');
+  const [fieldErrs, setFieldErrs] = useState<{ amount?: string; accountNo?: string; ifsc?: string; upiId?: string; upiMobile?: string }>({});
   const [err, setErr] = useState('');
   const [revs, setRevs] = useState<Revision[]>(loadRev);
 
+  useEffect(() => {
+    if (!draft) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') { setDraft(null); setEditId(''); setErr(''); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [draft]);
+
   const payable = staff.filter(s => s.status !== 'Inactive');
-  const total = payable.reduce((sum, s) => sum + monthly(s), 0);
+  const total = payable.reduce((sum, s) => sum + monthlyEstimate(s), 0);
   const bankOk = staff.filter(hasBank).length;
+  const bankMiss = staff.length - bankOk;
   const shown = staff.filter(s =>
     (!onlyMissing || !hasBank(s)) &&
     (!q || (s.name + s.code).toLowerCase().includes(q.toLowerCase()))
@@ -50,9 +60,30 @@ export default function SalaryPage(): ReactNode {
   const editing = staff.find(s => s.id === editId);
 
   function startEdit(s: StaffMember): void {
-    setMsg(''); setErr('');
+    setErr('');
+    setFieldErrs({});
     setEditId(s.id);
-    setDraft({ salaryType: s.salaryType, amount: String(s.baseSalary), bankName: s.bankName, accountNo: s.accountNo, ifsc: s.ifsc });
+    setDraft({
+      salaryType: s.salaryType,
+      amount: String(s.baseSalary),
+      payMode: s.payMode ?? 'Bank Transfer',
+      divisor: String(s.divisor ?? 26),
+      otRate: String(s.otRate ?? 0),
+      allowance: String(s.allowance ?? 0),
+      pfApplicable: s.pfApplicable ?? 'No',
+      pfUan: s.pfUan ?? '',
+      pfMemberId: s.pfMemberId ?? '',
+      esiApplicable: s.esiApplicable ?? 'No',
+      esiNumber: s.esiNumber ?? '',
+      bankName: s.bankName,
+      accountHolder: s.accountHolder ?? '',
+      accountNo: s.accountNo,
+      ifsc: s.ifsc,
+      bankBranch: s.bankBranch ?? '',
+      upiApp: s.upiApp ?? '',
+      upiId: s.upiId ?? '',
+      upiMobile: s.upiMobile ?? '',
+    });
   }
 
   function save(): void {
@@ -60,9 +91,19 @@ export default function SalaryPage(): ReactNode {
     const amt = Number(draft.amount);
     const acc = draft.accountNo.trim();
     const ifsc = draft.ifsc.trim().toUpperCase();
-    if (!Number.isFinite(amt) || amt < 0 || draft.amount.trim() === '') { setErr('Enter a valid salary amount.'); return; }
-    if (acc && !/^\d{9,18}$/.test(acc)) { setErr('Account number must be 9 to 18 digits.'); return; }
-    if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) { setErr('IFSC must be 11 characters, like SBIN0001234.'); return; }
+    const upiId = draft.upiId.trim();
+    const upiMob = draft.upiMobile.replace(/\D/g, '');
+    const nextErrs: typeof fieldErrs = {};
+    if (!Number.isFinite(amt) || amt < 0 || draft.amount.trim() === '') nextErrs.amount = 'Enter a valid salary amount (0 or more).';
+    if (acc && !/^\d{9,18}$/.test(acc)) nextErrs.accountNo = 'Account number must be 9 to 18 digits.';
+    if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) nextErrs.ifsc = 'IFSC must be 11 characters (e.g. SBIN0001234).';
+    if (upiId && !/^[^\s@]+@[^\s@]+$/.test(upiId)) nextErrs.upiId = 'Enter a valid UPI ID (e.g. name@upi).';
+    if (upiMob && !/^\d{10}$/.test(upiMob)) nextErrs.upiMobile = 'UPI mobile must be 10 digits.';
+    setFieldErrs(nextErrs);
+    if (Object.keys(nextErrs).length > 0) {
+      setErr('Please fix the highlighted salary / bank / UPI fields.');
+      return;
+    }
     if (amt !== editing.baseSalary || draft.salaryType !== editing.salaryType) {
       const next = [{
         name: editing.name,
@@ -73,120 +114,243 @@ export default function SalaryPage(): ReactNode {
       setRevs(next);
       try { localStorage.setItem(REV_KEY, JSON.stringify(next)); } catch { /* ignore */ }
     }
-    updateStaff(editing.id, { salaryType: draft.salaryType, baseSalary: amt, bankName: draft.bankName.trim(), accountNo: acc, ifsc });
-    setMsg(`${editing.name} salary and bank details saved.`);
+    updateStaff(editing.id, {
+      salaryType: draft.salaryType,
+      baseSalary: amt,
+      payMode: draft.payMode,
+      divisor: Math.max(1, Number(draft.divisor) || 26),
+      otRate: Math.max(0, Number(draft.otRate) || 0),
+      allowance: Math.max(0, Number(draft.allowance) || 0),
+      pfApplicable: draft.pfApplicable,
+      pfUan: draft.pfUan.trim(),
+      pfMemberId: draft.pfMemberId.trim(),
+      esiApplicable: draft.esiApplicable,
+      esiNumber: draft.esiNumber.trim(),
+      bankName: draft.bankName.trim(),
+      accountHolder: draft.accountHolder.trim(),
+      accountNo: acc,
+      ifsc,
+      bankBranch: draft.bankBranch.trim(),
+      upiApp: draft.upiApp,
+      upiId: draft.upiId.trim(),
+      upiMobile: upiMob,
+    });
+    onNotify?.(`${editing.name} salary, PF/ESI, bank and UPI details saved.`);
     setErr(''); setDraft(null); setEditId('');
   }
 
-  function exportCsv(): void {
-    const head = ['Code', 'Name', 'Salary type', 'Salary', 'Bank', 'Account ending', 'IFSC'];
-    const lines = shown.map(s =>
-      [s.code, s.name, s.salaryType, s.baseSalary, s.bankName, s.accountNo.slice(-4), s.ifsc]
-        .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
-    );
-    const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'salary-register.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
+  const exportHead = ['Code', 'Name', 'Salary type', 'Salary', 'PF / ESI', 'Bank', 'Account ending', 'IFSC', 'UPI ID'];
+  const exportRows: (string | number)[][] = shown.map(s => [
+    s.code,
+    s.name,
+    s.salaryType,
+    s.baseSalary,
+    [s.pfApplicable === 'Yes' ? 'PF' : '', s.esiApplicable === 'Yes' ? 'ESI' : ''].filter(Boolean).join(' + ') || 'None',
+    s.bankName || '-',
+    s.accountNo ? s.accountNo.slice(-4) : '-',
+    s.ifsc || '-',
+    s.upiId || '-',
+  ]);
 
-  const stat = (label: string, value: string | number, color?: string): ReactNode => (
-    <div style={{ ...box, padding: '8px 12px' }}>
-      <div style={{ fontSize: 11.5, color: 'var(--mut)' }}>{label}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color }}>{value}</div>
-    </div>
-  );
-  const fld = (label: string, node: ReactNode): ReactNode => (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11.5, color: 'var(--mut)' }}>{label}{node}</label>
-  );
+  const hasFilters = Boolean(q.trim() || onlyMissing);
 
   return (
-    <div style={{ height: 'calc(100vh - 180px)', minHeight: 440, display: 'flex', flexDirection: 'column', gap: 10, overflow: 'hidden' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-        {stat('Employees', staff.length)}
-        {stat('Monthly payroll (active)', inr(total))}
-        {stat('Bank details complete', `${bankOk} of ${staff.length}`, 'var(--ok)')}
-        {stat('Bank details missing', staff.length - bankOk, staff.length - bankOk ? 'var(--bad)' : undefined)}
+    <>
+      <div className="staff-sensitive-banner" role="note">
+        <div className="staff-sensitive-banner-body">
+          <Icon name="lock" size={18} />
+          <div>
+            <b>Sensitive Payroll &amp; Banking Information</b>
+            <span>Salary figures, PF/ESI identifiers, bank account numbers, and UPI details are confidential. Account numbers are masked in the register and every change is recorded in the audit log.</span>
+          </div>
+        </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or ID" aria-label="Search employee" />
-        <label style={{ display: 'flex', gap: 5, alignItems: 'center', fontSize: 13 }}>
-          <input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} />
-          Only missing bank details
-        </label>
-        {msg && <span className="att-note" role="status">{msg}</span>}
-        <button type="button" className="mini" style={{ marginLeft: 'auto' }} onClick={exportCsv}>Export salary CSV</button>
+      <div className="att-stats">
+        <Stat label="Employees" value={staff.length} icon={<Icon name="daily" size={18} />} />
+        <Stat label="Monthly payroll (active)" value={inr(total)} icon={<Icon name="payroll" size={18} />} />
+        <Stat label="Bank details complete" value={`${bankOk} of ${staff.length}`} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label="Bank details missing" value={bankMiss} tone={bankMiss ? 'bad' : 'ok'} icon={<Icon name="close" size={18} />} />
       </div>
+
+      <div className="staff-filter-bar">
+        <div className="staff-filter-top">
+          <div className="staff-filter-controls">
+            <Fld label="Search">
+              <div className="staff-search-wrap">
+                <Icon name="search" size={15} />
+                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name or employee ID..." aria-label="Search employee" />
+              </div>
+            </Fld>
+            <label className="staff-check" style={{ paddingBottom: 7 }}>
+              <input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} />
+              Only missing bank / UPI
+            </label>
+          </div>
+          <div className="staff-filter-actions">
+            <span className="staff-count-pill">Showing<strong>{shown.length}</strong>of<strong>{staff.length}</strong></span>
+            {hasFilters && (
+              <button type="button" className="mini cancel" onClick={() => { setQ(''); setOnlyMissing(false); }}>
+                <Icon name="close" size={12} /> Clear
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="staff-filter-foot">
+          <span>
+            {revs.length > 0
+              ? `Last salary change: ${revs[0].name} (${revs[0].oldText} → ${revs[0].newText})`
+              : 'Full account numbers are never exposed in the register.'}
+          </span>
+        </div>
+      </div>
+
+      <Card
+        title="Salary & Bank Register"
+        icon={<Icon name="payroll" size={16} />}
+        right={<ExportBar filenameBase="salary-register" title="Washdoor Staff Salary Register" head={exportHead} rows={exportRows} />}
+      >
+        <Tbl
+          head={['Employee', 'Salary type', 'Salary', 'PF / ESI', 'Bank', 'Account ending', 'IFSC', 'UPI ID', 'Action']}
+          defaultPageSize={10}
+          empty="No employees found."
+          rows={shown.map(s => {
+            const statTag = [s.pfApplicable === 'Yes' ? 'PF' : '', s.esiApplicable === 'Yes' ? 'ESI' : ''].filter(Boolean).join(' · ');
+            return [
+              <div className="staff-emp" key={s.id}>
+                <span className="staff-avatar">{initials(s.name)}</span>
+                <div className="staff-emp-meta">
+                  <b>{s.name}</b>
+                  <small>{s.code}</small>
+                </div>
+              </div>,
+              s.salaryType,
+              money(s.baseSalary, s.salaryType),
+              statTag ? <span className="att-badge t-present">{statTag}</span> : <span className="att-mut">-</span>,
+              s.bankName || <span className="att-badge t-absent">Not added</span>,
+              masked(s.accountNo),
+              s.ifsc || '-',
+              s.upiId || '-',
+              <button type="button" className="mini" onClick={() => startEdit(s)}>
+                <Icon name="edit" size={13} /> Edit
+              </button>,
+            ];
+          })}
+        />
+      </Card>
 
       {draft && editing && (
-        <div style={{ ...box, padding: 10, background: 'var(--brand-soft)' }}>
-          <div style={{ marginBottom: 6 }}><b>{editing.name}</b> <span style={{ color: 'var(--mut)', fontSize: 12 }}>({editing.code})</span></div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            {fld('Salary type',
-              <select value={draft.salaryType} onChange={e => setDraft({ ...draft, salaryType: e.target.value as SalaryType })}>
-                <option>Monthly</option><option>Daily</option><option>Hourly</option>
-              </select>)}
-            {fld('Amount (Rs)', <input type="number" min={0} style={{ width: 110 }} value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} />)}
-            {fld('Bank name', <input style={{ width: 150 }} value={draft.bankName} onChange={e => setDraft({ ...draft, bankName: e.target.value })} />)}
-            {fld('Account number', <input style={{ width: 170 }} value={draft.accountNo} onChange={e => setDraft({ ...draft, accountNo: e.target.value })} />)}
-            {fld('IFSC', <input style={{ width: 130 }} value={draft.ifsc} onChange={e => setDraft({ ...draft, ifsc: e.target.value })} />)}
-            <button type="button" className="primary" onClick={save}>Save</button>
-            <button type="button" onClick={() => { setDraft(null); setEditId(''); setErr(''); }}>Cancel</button>
+        <div
+          className="att-modal-overlay att-view-modal-overlay"
+          onClick={() => { setDraft(null); setEditId(''); setErr(''); }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Edit salary for ${editing.name}`}
+        >
+          <div className="att-modal staff-emp-modal" onClick={e => e.stopPropagation()} style={{ width: 'min(760px, 96vw)' }}>
+            <div className="att-modal-head">
+              <h3>Salary, PF/ESI, Bank &amp; UPI: {editing.name} ({editing.code})</h3>
+              <button type="button" className="att-modal-close" onClick={() => { setDraft(null); setEditId(''); setErr(''); }} aria-label="Close">
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+            <div className="att-modal-body">
+              <div className="staff-sensitive-banner compact" role="note">
+                <div className="staff-sensitive-banner-body">
+                  <Icon name="lock" size={16} />
+                  <span>Confidential payroll update: all salary, PF/ESI, bank, and UPI edits are logged in the audit trail.</span>
+                </div>
+              </div>
+              <div className="staff-subsec" style={{ marginTop: 0 }}>Salary Settings</div>
+              <div className="staff-modal-grid">
+                <Fld label="Salary type">
+                  <select value={draft.salaryType} onChange={e => setDraft({ ...draft, salaryType: e.target.value as SalaryType })}>
+                    <option>Monthly</option><option>Weekly</option><option>Daily</option><option>Hourly</option>
+                    <option>Garment-based</option><option>Delivery-based</option><option>Contract</option>
+                  </select>
+                </Fld>
+                <div className="staff-field-wrap">
+                  <Fld label="Amount (₹)">
+                    <input className={fieldErrs.amount ? 'is-invalid' : ''} type="number" min={0} value={draft.amount} onChange={e => { setDraft({ ...draft, amount: e.target.value }); setFieldErrs(p => ({ ...p, amount: undefined })); }} />
+                  </Fld>
+                  {fieldErrs.amount && <span className="staff-fld-err" role="alert">{fieldErrs.amount}</span>}
+                </div>
+                <Fld label="Pay mode">
+                  <select value={draft.payMode} onChange={e => setDraft({ ...draft, payMode: e.target.value })}>
+                    <option>Bank Transfer</option><option>UPI</option><option>Cash</option><option>Cheque</option>
+                  </select>
+                </Fld>
+                <Fld label="Divisor">
+                  <input type="number" min={1} value={draft.divisor} onChange={e => setDraft({ ...draft, divisor: e.target.value })} />
+                </Fld>
+                <Fld label="Overtime rate (per hr ₹)">
+                  <input type="number" min={0} value={draft.otRate} onChange={e => setDraft({ ...draft, otRate: e.target.value })} />
+                </Fld>
+                <Fld label="Default allowance (₹)">
+                  <input type="number" min={0} value={draft.allowance} onChange={e => setDraft({ ...draft, allowance: e.target.value })} />
+                </Fld>
+              </div>
+
+              <div className="staff-subsec">PF &amp; ESI Details</div>
+              <div className="staff-modal-grid">
+                <Fld label="PF Applicable">
+                  <select value={draft.pfApplicable} onChange={e => setDraft({ ...draft, pfApplicable: e.target.value as 'Yes' | 'No' })}>
+                    <option value="No">No</option><option value="Yes">Yes</option>
+                  </select>
+                </Fld>
+                <Fld label="UAN Number">
+                  <input value={draft.pfUan} onChange={e => setDraft({ ...draft, pfUan: e.target.value })} placeholder="Employee UAN" />
+                </Fld>
+                <Fld label="PF Member / Account ID">
+                  <input value={draft.pfMemberId} onChange={e => setDraft({ ...draft, pfMemberId: e.target.value })} placeholder="PF member ID" />
+                </Fld>
+                <Fld label="ESI Applicable">
+                  <select value={draft.esiApplicable} onChange={e => setDraft({ ...draft, esiApplicable: e.target.value as 'Yes' | 'No' })}>
+                    <option value="No">No</option><option value="Yes">Yes</option>
+                  </select>
+                </Fld>
+                <Fld label="ESI Number">
+                  <input value={draft.esiNumber} onChange={e => setDraft({ ...draft, esiNumber: e.target.value })} placeholder="Employee ESI number" />
+                </Fld>
+              </div>
+
+              <div className="staff-subsec">Bank &amp; UPI Payment Details</div>
+              <div className="staff-modal-grid">
+                <Fld label="Bank name"><input value={draft.bankName} onChange={e => setDraft({ ...draft, bankName: e.target.value })} /></Fld>
+                <Fld label="Account holder name"><input value={draft.accountHolder} onChange={e => setDraft({ ...draft, accountHolder: e.target.value })} /></Fld>
+                <div className="staff-field-wrap">
+                  <Fld label="Account number"><input className={fieldErrs.accountNo ? 'is-invalid' : ''} value={draft.accountNo} onChange={e => { setDraft({ ...draft, accountNo: e.target.value.replace(/\D/g, '') }); setFieldErrs(p => ({ ...p, accountNo: undefined })); }} /></Fld>
+                  {fieldErrs.accountNo && <span className="staff-fld-err" role="alert">{fieldErrs.accountNo}</span>}
+                </div>
+                <div className="staff-field-wrap">
+                  <Fld label="IFSC"><input className={fieldErrs.ifsc ? 'is-invalid' : ''} value={draft.ifsc} onChange={e => { setDraft({ ...draft, ifsc: e.target.value.toUpperCase() }); setFieldErrs(p => ({ ...p, ifsc: undefined })); }} /></Fld>
+                  {fieldErrs.ifsc && <span className="staff-fld-err" role="alert">{fieldErrs.ifsc}</span>}
+                </div>
+                <Fld label="Bank branch"><input value={draft.bankBranch} onChange={e => setDraft({ ...draft, bankBranch: e.target.value })} /></Fld>
+                <Fld label="UPI app">
+                  <select value={draft.upiApp} onChange={e => setDraft({ ...draft, upiApp: e.target.value })}>
+                    <option value="">Select UPI app</option>
+                    <option>Google Pay</option><option>PhonePe</option><option>Paytm</option><option>BHIM</option><option>Other UPI App</option>
+                  </select>
+                </Fld>
+                <div className="staff-field-wrap">
+                  <Fld label="UPI ID"><input className={fieldErrs.upiId ? 'is-invalid' : ''} placeholder="name@upi" value={draft.upiId} onChange={e => { setDraft({ ...draft, upiId: e.target.value }); setFieldErrs(p => ({ ...p, upiId: undefined })); }} /></Fld>
+                  {fieldErrs.upiId && <span className="staff-fld-err" role="alert">{fieldErrs.upiId}</span>}
+                </div>
+                <div className="staff-field-wrap">
+                  <Fld label="UPI registered mobile"><input className={fieldErrs.upiMobile ? 'is-invalid' : ''} maxLength={10} inputMode="numeric" value={draft.upiMobile} onChange={e => { setDraft({ ...draft, upiMobile: e.target.value.replace(/\D/g, '') }); setFieldErrs(p => ({ ...p, upiMobile: undefined })); }} /></Fld>
+                  {fieldErrs.upiMobile && <span className="staff-fld-err" role="alert">{fieldErrs.upiMobile}</span>}
+                </div>
+              </div>
+              {err && <div className="staff-err" role="alert">{err}</div>}
+            </div>
+            <div className="att-modal-foot">
+              <button type="button" className="cancel" onClick={() => { setDraft(null); setEditId(''); setErr(''); }}>Cancel</button>
+              <button type="button" className="primary" onClick={save}>Save changes</button>
+            </div>
           </div>
-          {err && <div style={{ color: 'var(--bad)', fontSize: 12.5, marginTop: 6 }}>{err}</div>}
         </div>
       )}
-
-      <div style={{ ...box, flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
-        <table style={{ width: '100%', tableLayout: 'fixed' }}>
-          <thead>
-            <tr>
-              <th style={{ width: '24%' }}>Employee</th>
-              <th style={{ width: '11%' }}>Salary type</th>
-              <th style={{ width: '17%' }}>Salary</th>
-              <th style={{ width: '15%' }}>Bank</th>
-              <th style={{ width: '12%' }}>Account ending</th>
-              <th style={{ width: '12%' }}>IFSC</th>
-              <th style={{ width: '9%' }}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pg.slice(shown).map(s => (
-              <tr key={s.id} style={{ background: editId === s.id ? 'var(--brand-soft)' : undefined }}>
-                <td>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <span style={{ width: 30, height: 30, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0, background: 'var(--brand-soft)', color: 'var(--brand)', fontWeight: 700, fontSize: 11 }}>
-                      {initials(s.name)}
-                    </span>
-                    <div style={{ minWidth: 0 }}>
-                      <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</b>
-                      <span style={{ color: 'var(--mut)', fontSize: 11.5 }}>{s.code}</span>
-                    </div>
-                  </div>
-                </td>
-                <td>{s.salaryType}</td>
-                <td>{money(s.baseSalary, s.salaryType)}</td>
-                <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {s.bankName || <span className="att-badge t-absent">Not added</span>}
-                </td>
-                <td>{masked(s.accountNo)}</td>
-                <td>{s.ifsc || '-'}</td>
-                <td><button type="button" className="mini" onClick={() => startEdit(s)}>Edit</button></td>
-              </tr>
-            ))}
-            {shown.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--mut)' }}>No employees found.</td></tr>}
-          </tbody><tfoot><Pager pg={pg} total={shown.length} cols={7} /></tfoot>
-        </table>
-      </div>
-
-      <div style={{ fontSize: 12.5, color: 'var(--mut)', minHeight: 20 }}>
-        {revs.length > 0
-          ? `Last salary change: ${revs[0].name}, ${revs[0].oldText} to ${revs[0].newText} (${revs[0].at}). ${revs.length} change(s) recorded.`
-          : 'Salary changes are recorded here. Full account numbers are never shown in the table.'}
-      </div>
-    </div>
+    </>
   );
 }

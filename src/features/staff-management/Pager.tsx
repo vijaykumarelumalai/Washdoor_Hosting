@@ -27,25 +27,30 @@ export default function Pager({ pg, total, cols }: { pg: Paged; total: number; c
   const page = Math.min(pg.page, count);
   const from = total ? (page - 1) * pg.size + 1 : 0;
   const to = Math.min(total, page * pg.size);
-  const nums = count <= 7 ? Array.from({ length: count }, (_, i) => i + 1) : [];
   return (
     <tr>
       <td colSpan={cols} style={{ position: 'sticky', bottom: 0, background: 'var(--card, #fff)' }}>
-        <div className="att-pag">
-          <div className="att-pag-info">
-            <span>Showing <strong>{from}-{to}</strong> of <strong>{total}</strong></span>
-            <select value={pg.size} onChange={e => { pg.setSize(Number(e.target.value)); pg.setPage(1); }} aria-label="Rows per page">
-              {[5, 6, 8, 10, 20].map(n => <option key={n} value={n}>{n} / page</option>)}
+        <div className="att-pag" role="navigation" aria-label="Table pagination">
+          <div className="att-pag-size">
+            <span>Rows per page:</span>
+            <select className="att-pag-select" value={pg.size} onChange={e => { pg.setSize(Number(e.target.value)); pg.setPage(1); }} aria-label="Rows per page">
+              {[5, 8, 10, 20, 50].map(n => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
-          <div className="att-inline">
-            <button type="button" className="mini" disabled={page <= 1} onClick={() => pg.setPage(page - 1)}>Prev</button>
-            {nums.length > 0
-              ? nums.map(n => (
-                  <button key={n} type="button" className={n === page ? 'primary' : 'mini'} onClick={() => pg.setPage(n)}>{n}</button>
-                ))
-              : <span>Page {page} of {count}</span>}
-            <button type="button" className="mini" disabled={page >= count} onClick={() => pg.setPage(page + 1)}>Next</button>
+          <span className="att-pag-range">{from}–{to} of {total}</span>
+          <div className="att-pag-ctrl">
+            <button type="button" className="att-pag-icon-btn" disabled={page <= 1} onClick={() => pg.setPage(1)} aria-label="First page" title="First page">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg>
+            </button>
+            <button type="button" className="att-pag-icon-btn" disabled={page <= 1} onClick={() => pg.setPage(page - 1)} aria-label="Previous page" title="Previous page">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg>
+            </button>
+            <button type="button" className="att-pag-icon-btn" disabled={page >= count} onClick={() => pg.setPage(page + 1)} aria-label="Next page" title="Next page">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg>
+            </button>
+            <button type="button" className="att-pag-icon-btn" disabled={page >= count} onClick={() => pg.setPage(count)} aria-label="Last page" title="Last page">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.59 7.41 10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" /></svg>
+            </button>
           </div>
         </div>
       </td>

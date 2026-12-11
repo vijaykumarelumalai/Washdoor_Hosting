@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
+import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import { useStaff } from './staffStore';
 import { logAudit } from './auditStore';
-import Pager, { usePaged } from './Pager';
 import type { StaffMember } from './staff.types';
 
 interface Review {
@@ -14,14 +14,12 @@ interface Draft { orders: string; onTime: string; quality: string; punctuality: 
 
 const KEY = 'washdoor_perf_v1';
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
-const box: CSSProperties = { border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card, #fff)' };
 
 const score = (r: Review): number => (r.quality + r.punctuality + r.feedback + r.onTime / 20) / 4;
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 const grade = (n: number): [string, string] =>
-  n >= 4 ? ['Excellent', 'var(--ok)'] : n >= 3 ? ['Good', 'inherit'] : ['Needs improvement', 'var(--bad)'];
+  n >= 4 ? ['Excellent', 't-present'] : n >= 3 ? ['Good', 't-leave'] : ['Needs improvement', 't-absent'];
 
-// First time only: sample review for every employee, so no row is empty
 function seed(staff: StaffMember[]): Review[] {
   const period = new Date().toISOString().slice(0, 7);
   const notes = ['Consistent and reliable', 'Good quality work', 'Needs faster turnaround', 'Customers praise service', 'Handles peak hours well', 'Improving steadily'];
@@ -49,18 +47,26 @@ function load(staff: StaffMember[]): Review[] {
   return seed(staff);
 }
 
-export default function PerformancePage(): ReactNode {
+export default function PerformancePage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { db } = useAttendanceDb();
   const { staff } = useStaff();
-  const pg = usePaged(6);
   const today = todayStr();
   const [period, setPeriod] = useState(today.slice(0, 7));
+  const [q, setQ] = useState('');
   const [reviews, setReviews] = useState<Review[]>(() => load(staff));
   const [formFor, setFormFor] = useState('');
   const [d, setD] = useState<Draft | null>(null);
   const [selId, setSelId] = useState('');
-  const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (!d) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') { setD(null); setFormFor(''); setErr(''); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [d]);
 
   const active = staff.filter(s => s.status !== 'Inactive');
   const reviewOf = (id: string): Review | undefined => reviews.find(r => r.staffId === id && r.period === period);
@@ -70,8 +76,9 @@ export default function PerformancePage(): ReactNode {
   const pending = active.filter(s => !reviewOf(s.id)).length;
   const person = staff.find(s => s.id === formFor);
   const selReview = selId ? reviewOf(selId) : undefined;
+  const topPerson = top ? staff.find(s => s.id === top.staffId) : undefined;
+  const filteredStaff = staff.filter(s => !q || (s.name + s.code + s.dept).toLowerCase().includes(q.toLowerCase()));
 
-  // Attendance % for the chosen month, read from the Attendance module
   function attendancePct(s: StaffMember): string {
     const e = db.employees.find(x => x.id === s.id);
     if (!e) return '-';
@@ -90,7 +97,7 @@ export default function PerformancePage(): ReactNode {
 
   function startReview(s: StaffMember): void {
     const r = reviewOf(s.id);
-    setMsg(''); setErr('');
+    setErr('');
     setFormFor(s.id);
     setD(r
       ? { orders: String(r.orders), onTime: String(r.onTime), quality: String(r.quality), punctuality: String(r.punctuality), feedback: String(r.feedback), remarks: r.remarks }
@@ -112,116 +119,138 @@ export default function PerformancePage(): ReactNode {
     setReviews(next);
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* ignore */ }
     logAudit('Review', person.name + ' (' + person.code + ')', 'Review for ' + period + ': rating ' + score(r).toFixed(1) + ', orders ' + orders + ', on-time ' + onTime + '%');
-    setMsg(`${person.name} review saved.`);
+    onNotify?.(`${person.name} review saved.`);
     setErr(''); setD(null); setFormFor(''); setSelId(person.id);
   }
 
-  const stat = (label: string, value: string | number, color?: string): ReactNode => (
-    <div style={{ ...box, padding: '8px 12px' }}>
-      <div style={{ fontSize: 11.5, color: 'var(--mut)' }}>{label}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
-    </div>
-  );
-  const fld = (label: string, node: ReactNode): ReactNode => (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11.5, color: 'var(--mut)' }}>{label}{node}</label>
-  );
   const rating = (key: 'quality' | 'punctuality' | 'feedback', label: string): ReactNode =>
-    d && fld(label,
-      <select value={d[key]} onChange={e => setD({ ...d, [key]: e.target.value })}>
-        {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}
-      </select>);
-
-  const topPerson = top ? staff.find(s => s.id === top.staffId) : undefined;
+    d && (
+      <Fld label={label}>
+        <select value={d[key]} onChange={e => setD({ ...d, [key]: e.target.value })}>
+          {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </Fld>
+    );
 
   return (
-    <div style={{ height: 'calc(100vh - 180px)', minHeight: 440, display: 'flex', flexDirection: 'column', gap: 10, overflow: 'hidden' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-        {stat('Reviews this month', `${done.length} of ${active.length}`)}
-        {stat('Average rating', done.length ? avg.toFixed(1) + ' / 5' : '-', 'var(--ok)')}
-        {stat('Top performer', topPerson && top ? `${topPerson.name} (${score(top).toFixed(1)})` : '-')}
-        {stat('Pending reviews', pending, pending ? 'var(--bad)' : undefined)}
+    <>
+      <div className="att-stats">
+        <Stat label="Reviews this month" value={`${done.length} of ${active.length}`} icon={<Icon name="regularize" size={18} />} />
+        <Stat label="Average rating" value={done.length ? avg.toFixed(1) + ' / 5' : '-'} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label="Top performer" value={topPerson && top ? `${topPerson.name} (${score(top).toFixed(1)})` : '-'} icon={<Icon name="daily" size={18} />} />
+        <Stat label="Pending reviews" value={pending} tone={pending ? 'bad' : 'ok'} icon={<Icon name="overtime" size={18} />} />
       </div>
 
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
-          Month
-          <input type="month" value={period} onChange={e => { if (e.target.value) { setPeriod(e.target.value); setFormFor(''); setD(null); setSelId(''); } }} />
-        </label>
-        {msg && <span className="att-note" role="status">{msg}</span>}
-        <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--mut)' }}>Rating = average of quality, punctuality, feedback and on-time % (out of 5)</span>
+      <div className="staff-filter-bar">
+        <div className="staff-filter-top">
+          <div className="staff-filter-controls">
+            <div className="att-fld grow">
+              <span>Search</span>
+              <div className="staff-search-wrap">
+                <Icon name="search" size={15} />
+                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name, ID or department..." aria-label="Search employee" />
+              </div>
+            </div>
+            <Fld label="Month">
+              <input type="month" value={period} onChange={e => { if (e.target.value) { setPeriod(e.target.value); setFormFor(''); setD(null); setSelId(''); } }} />
+            </Fld>
+          </div>
+          <div className="staff-filter-actions">
+            <span className="staff-count-pill">Showing<strong>{filteredStaff.length}</strong>of<strong>{staff.length}</strong></span>
+            {q && (
+              <button type="button" className="mini cancel" onClick={() => setQ('')}>
+                <Icon name="close" size={12} /> Clear
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="staff-filter-foot">
+          <span>Rating = average of quality, punctuality, feedback and on-time % (out of 5).</span>
+        </div>
       </div>
+
+      <Card title={`Performance Reviews (${period})`} icon={<Icon name="overtime" size={16} />}>
+        <Tbl
+          head={['Employee', 'Department', 'Attendance', 'Orders', 'On-time', 'Rating', 'Action']}
+          defaultPageSize={10}
+          empty="No employees match the filter."
+          rows={filteredStaff.map(s => {
+            const r = reviewOf(s.id);
+            const [gLabel, gCls] = r ? grade(score(r)) : ['', ''];
+            return [
+              <div className="staff-emp" key={s.id}>
+                <span className="staff-avatar">{initials(s.name)}</span>
+                <div className="staff-emp-meta">
+                  <b>{s.name}</b>
+                  <small>{s.code}</small>
+                </div>
+              </div>,
+              s.dept || '-',
+              attendancePct(s),
+              r ? r.orders : '-',
+              r ? `${r.onTime}%` : '-',
+              r ? <span className={`att-badge ${gCls}`}>{score(r).toFixed(1)} · {gLabel}</span> : <span className="att-badge">Pending</span>,
+              <div className="att-inline">
+                <button type="button" className="mini" onClick={() => startReview(s)}>
+                  <Icon name="edit" size={13} /> {r ? 'Edit' : 'Review'}
+                </button>
+                {r && (
+                  <button type="button" className={`mini${selId === s.id ? ' on' : ''}`} onClick={() => setSelId(selId === s.id ? '' : s.id)}>
+                    <Icon name="eye" size={13} /> Remarks
+                  </button>
+                )}
+              </div>,
+            ];
+          })}
+        />
+
+        {selId && selReview && (
+          <div className="att-preview-line" style={{ marginTop: 12 }}>
+            <b>{staff.find(s => s.id === selId)?.name}</b>
+            {` • Quality ${selReview.quality}/5 • Punctuality ${selReview.punctuality}/5 • Feedback ${selReview.feedback}/5 • Remarks: ${selReview.remarks || 'none'}`}
+          </div>
+        )}
+      </Card>
 
       {d && person && (
-        <div style={{ ...box, padding: 10, background: 'var(--brand-soft)' }}>
-          <div style={{ marginBottom: 6 }}><b>{person.name}</b> <span style={{ color: 'var(--mut)', fontSize: 12 }}>review for {period}</span></div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            {fld('Orders handled', <input type="number" min={0} style={{ width: 90 }} value={d.orders} onChange={e => setD({ ...d, orders: e.target.value })} />)}
-            {fld('On-time %', <input type="number" min={0} max={100} style={{ width: 80 }} value={d.onTime} onChange={e => setD({ ...d, onTime: e.target.value })} />)}
-            {rating('quality', 'Quality (1-5)')}
-            {rating('punctuality', 'Punctuality (1-5)')}
-            {rating('feedback', 'Customer feedback (1-5)')}
-            {fld('Remarks', <input style={{ width: 200 }} value={d.remarks} onChange={e => setD({ ...d, remarks: e.target.value })} />)}
-            <button type="button" className="primary" onClick={saveReview}>Save review</button>
-            <button type="button" onClick={() => { setD(null); setFormFor(''); setErr(''); }}>Cancel</button>
+        <div
+          className="att-modal-overlay"
+          onClick={() => { setD(null); setFormFor(''); setErr(''); }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Review for ${person.name}`}
+        >
+          <div className="att-modal" onClick={e => e.stopPropagation()} style={{ width: 'min(620px, 100%)' }}>
+            <div className="att-modal-head">
+              <h3>Review: {person.name} ({period})</h3>
+              <button type="button" className="att-modal-close" onClick={() => { setD(null); setFormFor(''); setErr(''); }} aria-label="Close">
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+            <div className="att-modal-body">
+              <div className="att-form">
+                <Fld label="Orders handled">
+                  <input type="number" min={0} value={d.orders} onChange={e => setD({ ...d, orders: e.target.value })} />
+                </Fld>
+                <Fld label="On-time %">
+                  <input type="number" min={0} max={100} value={d.onTime} onChange={e => setD({ ...d, onTime: e.target.value })} />
+                </Fld>
+                {rating('quality', 'Quality (1-5)')}
+                {rating('punctuality', 'Punctuality (1-5)')}
+                {rating('feedback', 'Customer feedback (1-5)')}
+                <Fld label="Remarks">
+                  <input value={d.remarks} onChange={e => setD({ ...d, remarks: e.target.value })} placeholder="Notes or feedback..." />
+                </Fld>
+              </div>
+              {err && <div className="staff-err" role="alert">{err}</div>}
+            </div>
+            <div className="att-modal-foot">
+              <button type="button" className="cancel" onClick={() => { setD(null); setFormFor(''); setErr(''); }}>Cancel</button>
+              <button type="button" className="primary" onClick={saveReview}>Save review</button>
+            </div>
           </div>
-          {err && <div style={{ color: 'var(--bad)', fontSize: 12.5, marginTop: 6 }}>{err}</div>}
         </div>
       )}
-
-      <div style={{ ...box, flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
-        <table style={{ width: '100%', tableLayout: 'fixed' }}>
-          <thead>
-            <tr>
-              <th style={{ width: '26%' }}>Employee</th>
-              <th style={{ width: '14%' }}>Department</th>
-              <th style={{ width: '11%' }}>Attendance</th>
-              <th style={{ width: '9%' }}>Orders</th>
-              <th style={{ width: '10%' }}>On-time</th>
-              <th style={{ width: '16%' }}>Rating</th>
-              <th style={{ width: '14%' }}>Review</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pg.slice(staff).map(s => {
-              const r = reviewOf(s.id);
-              const [gLabel, gColor] = r ? grade(score(r)) : ['', ''];
-              return (
-                <tr key={s.id} style={{ cursor: 'pointer', background: selId === s.id ? 'var(--brand-soft)' : undefined }} onClick={() => setSelId(selId === s.id ? '' : s.id)}>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                      <span style={{ width: 30, height: 30, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0, background: 'var(--brand-soft)', color: 'var(--brand)', fontWeight: 700, fontSize: 11 }}>
-                        {initials(s.name)}
-                      </span>
-                      <div style={{ minWidth: 0 }}>
-                        <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</b>
-                        <span style={{ color: 'var(--mut)', fontSize: 11.5 }}>{s.code}</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.dept || '-'}</td>
-                  <td>{attendancePct(s)}</td>
-                  <td>{r ? r.orders : '-'}</td>
-                  <td>{r ? r.onTime + '%' : '-'}</td>
-                  <td>{r ? <span style={{ color: gColor, fontWeight: 600 }}>{score(r).toFixed(1)} {gLabel}</span> : <span style={{ color: 'var(--mut)' }}>Pending</span>}</td>
-                  <td onClick={e => e.stopPropagation()}>
-                    <button type="button" className="mini" onClick={() => startReview(s)}>{r ? 'Edit review' : 'Add review'}</button>
-                  </td>
-                </tr>
-              );
-            })}
-            {staff.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--mut)' }}>No employees yet.</td></tr>}
-          </tbody>
-          <tfoot><Pager pg={pg} total={staff.length} cols={7} /></tfoot>
-        </table>
-      </div>
-
-      <div style={{ fontSize: 12.5, color: 'var(--mut)', minHeight: 20 }}>
-        {selId
-          ? (selReview
-              ? `${staff.find(s => s.id === selId)?.name}: quality ${selReview.quality}, punctuality ${selReview.punctuality}, feedback ${selReview.feedback}. Remarks: ${selReview.remarks || 'none'}`
-              : 'No review for this month yet. Click Add review.')
-          : 'Click an employee row to see the review remarks here.'}
-      </div>
-    </div>
+    </>
   );
 }

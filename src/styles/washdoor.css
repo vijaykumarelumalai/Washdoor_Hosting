@@ -7408,70 +7408,57 @@ body.light-theme select option,
 }
 
 
-/* ── Pagination Bar (Customer Management & Global) ────────────── */
+/* ── Pagination Bar (Unified Orders & POS Reference Layout) ────── */
 .pagination-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 4px 4px 4px;
+  gap: 8px 14px;
+  padding: 10px 14px;
   margin-top: 8px;
   border-top: 1px solid #1c2e4a;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-.pagination-info {
+.pagination-range {
   font-size: 12.5px;
-  color: #8fa5c2;
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
 }
 
 .pagination-controls {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 4px;
 }
 
-.pagination-btn {
-  min-width: 32px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1.5px solid #1c2e4a;
-  background: #0b1a2f;
-  color: #94a3b8;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
+.pagination-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #60a5fa;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.pagination-btn:hover:not(:disabled) {
-  background: #152744;
-  border-color: #2e476e;
-  color: #ffffff;
+.pagination-icon-btn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.16);
 }
 
-.pagination-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.pagination-btn.pagination-num.active {
-  background: #1d72fe;
-  border-color: #3b82f6;
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(29, 114, 254, 0.35);
-}
-
-.pagination-ellipsis {
+.pagination-icon-btn:disabled {
   color: #64748b;
-  font-size: 13px;
-  padding: 0 4px;
-  display: inline-flex;
-  align-items: center;
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* Light theme pagination */
@@ -7480,31 +7467,25 @@ body.light-theme .pagination-bar,
   border-top: 1px solid #e2e8f0;
 }
 
-body.light-theme .pagination-info,
-[data-theme="light"] .pagination-info {
-  color: #64748b;
-}
-
-body.light-theme .pagination-btn,
-[data-theme="light"] .pagination-btn {
-  background: #ffffff;
-  border-color: #e2e8f0;
+body.light-theme .pagination-range,
+[data-theme="light"] .pagination-range {
   color: #475569;
 }
 
-body.light-theme .pagination-btn:hover:not(:disabled),
-[data-theme="light"] .pagination-btn:hover:not(:disabled) {
-  background: #f1f5f9;
-  border-color: #94a3b8;
-  color: #0f172a;
+body.light-theme .pagination-icon-btn,
+[data-theme="light"] .pagination-icon-btn {
+  color: #2563eb;
 }
 
-body.light-theme .pagination-btn.pagination-num.active,
-[data-theme="light"] .pagination-btn.pagination-num.active {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+body.light-theme .pagination-icon-btn:hover:not(:disabled),
+[data-theme="light"] .pagination-icon-btn:hover:not(:disabled) {
+  background: #eff6ff;
+}
+
+body.light-theme .pagination-icon-btn:disabled,
+[data-theme="light"] .pagination-icon-btn:disabled {
+  color: #94a3b8;
+  opacity: 0.5;
 }
 
 /* ── Customer Management Unified Table Card & Footer Pagination ── */
@@ -7565,10 +7546,10 @@ body.light-theme .cust-pagination-bar,
 .cust-table-card .pagination-bar.cust-table-pagination-footer {
   display: flex !important;
   align-items: center !important;
-  justify-content: space-between !important;
+  justify-content: flex-end !important;
   flex-wrap: wrap !important;
-  gap: 10px !important;
-  padding: 11px 18px !important;
+  gap: 10px 16px !important;
+  padding: 12px 18px !important;
   margin-top: 0 !important;
   border: none !important;
   border-top: 1px solid #1c2e4a !important;
@@ -7642,30 +7623,32 @@ body.light-theme .cust-table-card .pagination-bar.cust-table-pagination-footer,
 }
 
 .pagination-size-select {
-  height: 32px;
-  padding: 0 28px 0 10px;
-  border-radius: 8px;
-  border: 1.5px solid #1c2e4a;
-  background: #0b1a2f;
-  color: #94a3b8;
-  font-size: 13px;
-  font-weight: 600;
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 26px 0 9px !important;
+  border-radius: 7px !important;
+  border: 1px solid #1c2e4a !important;
+  background-color: #0b1a2f !important;
+  color: #e2e8f0 !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
   cursor: pointer;
   outline: none;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 7px center !important;
+  background-size: 12px 12px !important;
   transition: border-color 0.15s ease, background-color 0.15s ease;
-  min-width: 68px;
+  min-width: 58px;
 }
 
 .pagination-size-select:hover,
 .pagination-size-select:focus {
-  border-color: #2e476e;
-  background-color: #152744;
-  color: #ffffff;
+  border-color: #3b82f6 !important;
+  background-color: #152744 !important;
+  color: #ffffff !important;
 }
 
 .pagination-size-select option {
@@ -7681,19 +7664,22 @@ body.light-theme .pagination-size-label,
 
 body.light-theme .pagination-size-select,
 [data-theme="light"] .pagination-size-select {
-  background-color: #ffffff;
-  border-color: #e2e8f0;
-  color: #475569;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-color: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 7px center !important;
+  background-size: 12px 12px !important;
 }
 
 body.light-theme .pagination-size-select:hover,
 body.light-theme .pagination-size-select:focus,
 [data-theme="light"] .pagination-size-select:hover,
 [data-theme="light"] .pagination-size-select:focus {
-  border-color: #94a3b8;
-  background-color: #f1f5f9;
-  color: #0f172a;
+  border-color: #94a3b8 !important;
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
 }
 
 body.light-theme .pagination-size-select option,

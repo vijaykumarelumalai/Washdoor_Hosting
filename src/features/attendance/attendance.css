@@ -526,101 +526,66 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px 16px;
+  gap: 8px 14px;
   margin-top: 8px;
-  padding-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
   font-size: 12.5px;
   color: var(--mut);
-}
-
-.att-pag-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-}
-
-.att-pag-info strong {
-  color: var(--ink);
-  font-weight: 600;
 }
 
 .att-pag-size {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
-.att-pag-size select {
-  height: 30px;
-  padding: 0 26px 0 8px !important;
+.att-pag-size select,
+.att-pag-select {
+  height: 28px;
+  padding: 0 26px 0 9px !important;
   border-radius: 7px;
   font-size: 12.5px;
+  font-weight: 500;
+}
+
+.att-pag-range {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
 }
 
 .att-pag-ctrl {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-
-.att-pag-pages {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
 }
 
-.att-pag-btn,
-.att-pag-num {
-  height: 30px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
+.att-pag-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--brand);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.att-pag-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 10px;
+.att-pag-icon-btn:hover:not(:disabled) {
+  background: var(--brand-soft);
 }
 
-.att-pag-num {
-  min-width: 30px;
-  padding: 0 8px;
-  display: inline-grid;
-  place-items: center;
-}
-
-.att-pag-btn:hover:not(:disabled),
-.att-pag-num:hover:not(.on) {
-  background: var(--soft);
-  border-color: var(--mut);
-}
-
-.att-pag-num.on {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: var(--brand-ink);
-  box-shadow: 0 2px 8px rgba(29, 100, 242, 0.22);
-}
-
-.att-pag-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.att-pag-gap {
-  padding: 0 4px;
+.att-pag-icon-btn:disabled {
   color: var(--mut);
-  user-select: none;
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* badges */
@@ -711,11 +676,17 @@
 }
 .att .att-pag-size select,
 .att .att-pag-size select:focus,
+.att .att-pag-select,
+.att .att-pag-select:focus,
 :is(.light-theme, [data-theme='light']) .att .att-pag-size select,
 :is(.light-theme, [data-theme='light']) .att .att-pag-size select:focus,
+:is(.light-theme, [data-theme='light']) .att .att-pag-select,
+:is(.light-theme, [data-theme='light']) .att .att-pag-select:focus,
 :is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att .att-pag-size select,
-:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att .att-pag-size select:focus {
-  padding: 0 26px 0 8px !important;
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att .att-pag-size select:focus,
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att .att-pag-select,
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att .att-pag-select:focus {
+  padding: 0 26px 0 9px !important;
   background-position: right 7px center !important;
   background-size: 12px 12px !important;
 }
