@@ -4,6 +4,7 @@ import './payroll.css';
 import {
   fetchPayrollDbFromSupabase,
   syncPayrollDbToSupabase,
+  syncAttendanceDbToSupabase,
 } from '../../services/hrAttendancePayrollService.ts';
 import type {
   Adj,
@@ -19,6 +20,15 @@ import type {
   Work,
   WorkVals,
 } from './payroll.types';
+import type { AttendanceDb, Shift } from '../attendance/attendance.types';
+import {
+  loadAttendanceDbFromStorage,
+  saveAttendanceDbToStorage,
+  shiftIsReferenced,
+  shiftLabelOf,
+  uid as uidAtt,
+  todayStr as todayStrAtt,
+} from '../attendance/attendanceEngine';
 
 /* ---------- types ---------- */
 const blankProfile = (statutory = false): EProfile => ({
@@ -54,17 +64,36 @@ const plabel = (p: Period) => `${p.start} to ${p.end}`;
 const MODELS: Model[] = ['monthly', 'weekly', 'daily', 'hourly', 'garment', 'delivery', 'contract'];
 const MODEL_NAME: Record<Model, string> = { monthly: 'Monthly salary', weekly: 'Weekly salary', daily: 'Daily wage', hourly: 'Hourly rate', garment: 'Garment-based', delivery: 'Delivery-based', contract: 'Contract' };
 const DEPARTMENTS = ['Counter', 'Delivery', 'DryClean', 'Ironing', 'Washing'];
-/* Shifts come from the Attendance module (same shift list), with the 3 standard shifts as fallback. */
-interface ShiftOpt { id: string; name: string; start: string; end: string }
-const DEF_SHIFTS: ShiftOpt[] = [{ id: 's1', name: 'Morning', start: '09:00', end: '18:00' }, { id: 's2', name: 'General', start: '10:00', end: '19:00' }, { id: 's3', name: 'Evening', start: '14:00', end: '22:00' }];
-function loadShifts(): ShiftOpt[] {
-  try {
-    const s = localStorage.getItem('washdoor_attendance_v1') ?? localStorage.getItem('washdoor_attendance_v2');
-    if (s) { const d = JSON.parse(s) as { shifts?: ShiftOpt[] }; if (Array.isArray(d.shifts) && d.shifts.length) return d.shifts.map(x => ({ id: x.id, name: x.name, start: x.start, end: x.end })); }
-  } catch { /* use standard shifts */ }
-  return DEF_SHIFTS;
+/* Shift configuration source of truth: Attendance DB (centralized). */
+const DEF_SHIFTS: Shift[] = [
+  { id: 's1', name: 'Morning', start: '09:00', end: '18:00', breakMin: 60, breakStart: '13:00', breakEnd: '14:00' },
+  { id: 's2', name: 'General', start: '10:00', end: '19:00', breakMin: 60, breakStart: '13:00', breakEnd: '14:00' },
+  { id: 's3', name: 'Evening', start: '14:00', end: '22:00', breakMin: 45, breakStart: '17:00', breakEnd: '17:45' },
+];
+function readShiftSource(): { db: AttendanceDb | null; shifts: Shift[] } {
+  const db = loadAttendanceDbFromStorage();
+  const shifts = db?.shifts?.length ? db.shifts : DEF_SHIFTS;
+  return { db, shifts };
 }
-const shiftLabel = (s: ShiftOpt) => `${s.name} (${s.start}-${s.end})`;
+const shiftLabel = (s: Pick<Shift, 'name' | 'start' | 'end'>) => shiftLabelOf(s);
+
+function upsertAttendanceShiftAssignment(employeeCode: string, employeeName: string, shiftId: string): void {
+  const db = loadAttendanceDbFromStorage();
+  if (!db) return;
+  const emp = db.employees.find(e => e.code === employeeCode) ?? db.employees.find(e => e.name.trim().toLowerCase() === employeeName.trim().toLowerCase());
+  if (!emp || emp.shiftId === shiftId) return;
+  const oldShiftId = emp.shiftId;
+  const next: AttendanceDb = {
+    ...db,
+    employees: db.employees.map(e => e.id === emp.id ? { ...e, shiftId } : e),
+    shiftChanges: [
+      { id: uidAtt(), empId: emp.id, fromShiftId: oldShiftId, toShiftId: shiftId, effectiveDate: todayStrAtt(), at: new Date().toLocaleString() },
+      ...db.shiftChanges,
+    ],
+  };
+  saveAttendanceDbToStorage(next);
+  void syncAttendanceDbToSupabase(db, next);
+}
 const METHODS = ['Cash', 'Bank Transfer', 'UPI', 'Cheque'];
 const ZW: WorkVals = { present: 0, absent: 0, paid: 0, hours: 0, units: 0 };
 const ZA: Adj = { otHours: 0, bonus: 0, allowance: null, advance: 0, other: 0 };
@@ -371,11 +400,19 @@ function Drawer({ title, sub, onClose, children, foot }: { title: string; sub?: 
 }
 function EmpModal({ title, onClose, onSave, saveLabel, children }: { title: string; onClose: () => void; onSave: () => void; saveLabel: string; children: ReactNode }) {
   useEscape(onClose);
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
   return (
     <div className="pay-overlay center" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="pay-empmodal" role="dialog" aria-modal="true" aria-label={title}>
-        <h3>{title}</h3>
-        {children}
+        <div className="pay-empmodal-head">
+          <h3>{title}</h3>
+          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon n="x" size={16} /></button>
+        </div>
+        <div className="pay-empmodal-body">{children}</div>
         <div className="pay-empactions"><button className="primary" onClick={onSave}>{saveLabel}</button><button className="mini" onClick={onClose}>Cancel</button></div>
       </div>
     </div>
@@ -554,10 +591,58 @@ function PEmployees({ db, act, emps, ask }: V) {
       && (!est || statusOf(e) === est)
       && (!etm || (e.joined ?? '').startsWith(etm === 'this' ? thisM : lastM));
   });
-  const shifts = loadShifts();
+  const [shiftTick, setShiftTick] = useState(0);
+  const shiftSource = readShiftSource();
+  const shifts = shiftSource.shifts;
+  const attDb = shiftSource.db;
+  const [shiftDlg, setShiftDlg] = useState<{ mode: 'add' | 'edit'; id?: string } | null>(null);
+  const [sf, setSf] = useState({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' });
+  const [shiftErr, setShiftErr] = useState('');
+  const refreshShifts = () => setShiftTick(t => t + 1);
+  void shiftTick;
+  const shiftDuration = (start: string, end: string, breakMin: number) => {
+    const [shh, sm] = start.split(':').map(Number);
+    const [eh, em] = end.split(':').map(Number);
+    let m = (eh * 60 + em) - (shh * 60 + sm);
+    if (m <= 0) m += 1440;
+    const net = Math.max(0, m - (Number(breakMin) || 0));
+    return `${Math.floor(net / 60)}h ${String(net % 60).padStart(2, '0')}m`;
+  };
+  const openAddShift = () => { setSf({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' }); setShiftErr(''); setShiftDlg({ mode: 'add' }); };
+  const openEditShift = () => {
+    const cur = shifts.find(x => x.id === f.shift);
+    if (!cur) return;
+    setSf({ name: cur.name, start: cur.start, end: cur.end, breakStart: cur.breakStart, breakEnd: cur.breakEnd, breakMin: cur.breakMin, branchId: cur.branchId ?? '' });
+    setShiftErr('');
+    setShiftDlg({ mode: 'edit', id: cur.id });
+  };
+  const saveShiftDlg = () => {
+    const name = sf.name.trim();
+    if (!name) { setShiftErr('Shift name is required.'); return; }
+    const base = loadAttendanceDbFromStorage();
+    if (!base) { setShiftErr('Open Attendance once to initialize the centralized shift store.'); return; }
+    if (shiftDlg?.mode === 'edit' && shiftDlg.id) {
+      const next: AttendanceDb = { ...base, shifts: base.shifts.map(s => s.id === shiftDlg.id ? { ...s, name, start: sf.start, end: sf.end, breakMin: Math.max(0, Number(sf.breakMin) || 0), breakStart: sf.breakStart, breakEnd: sf.breakEnd, branchId: sf.branchId || undefined } : s) };
+      saveAttendanceDbToStorage(next);
+      void syncAttendanceDbToSupabase(base, next);
+      act('change', `Shift updated: ${name}`, d => d);
+      change({ shift: shiftDlg.id });
+    } else {
+      const nextShift: Shift = { id: uidAtt(), name, start: sf.start, end: sf.end, breakMin: Math.max(0, Number(sf.breakMin) || 0), breakStart: sf.breakStart, breakEnd: sf.breakEnd, branchId: sf.branchId || undefined };
+      const next: AttendanceDb = { ...base, shifts: [...base.shifts, nextShift] };
+      saveAttendanceDbToStorage(next);
+      void syncAttendanceDbToSupabase(base, next);
+      act('change', `Shift created: ${name}`, d => d);
+      change({ shift: nextShift.id });
+    }
+    setShiftDlg(null);
+    setShiftErr('');
+    refreshShifts();
+  };
   const setShift = (e: Employee, id: string) => {
     const sh = shifts.find(x => x.id === id);
     act('change', `Shift changed: ${e.name} (${sh ? shiftLabel(sh) : 'Not assigned'})`, d => ({ ...d, employees: d.employees.map(x => (x.id === e.id ? { ...x, shift: id } : x)) }));
+    upsertAttendanceShiftAssignment(e.code, e.name, id);
   };
   const change = (patch: Partial<EForm>) => setF(prev => {
     const n = { ...prev, ...patch };
@@ -583,6 +668,7 @@ function PEmployees({ db, act, emps, ask }: V) {
     const emp = { ...rest, name, code, department: f.department.trim(), notes: f.notes.trim(), active: f.status === 'Active', statutory: p.pfApplicable === 'Yes' || p.esiApplicable === 'Yes', profile: { ...p, mobile: p.mobile.trim() } };
     if (editId) act('change', `Employee updated: ${name} (${code})`, d => ({ ...d, employees: d.employees.map(e => (e.id === editId ? { ...e, ...emp } : e)) }));
     else act('change', `Employee registered: ${name} (${code})`, d => ({ ...d, employees: [...d.employees, { id: uid(), joined: todayStr(), ...emp }] }));
+    upsertAttendanceShiftAssignment(code, name, f.shift);
     close();
   };
   const remove = (e: Employee) => {
@@ -646,7 +732,48 @@ function PEmployees({ db, act, emps, ask }: V) {
             <Fld label="Pay Mode *"><select value={f.p.payMode} onChange={e => setP({ payMode: e.target.value })}><option>Bank Transfer</option><option>UPI</option><option>Cash</option><option>Cheque</option></select></Fld>
             <Fld label="Divisor"><NumIn value={f.p.divisor} onChange={n => setP({ divisor: n })} /></Fld>
             <Fld label="Shift">
-              <select value={f.shift} onChange={e => change({ shift: e.target.value })}><option value="">Not assigned</option>{shifts.map(s => <option key={s.id} value={s.id}>{shiftLabel(s)}</option>)}</select>
+              <div className="pay-shift-row">
+                <select value={f.shift} onChange={e => change({ shift: e.target.value })}>
+                  <option value="">Not assigned</option>
+                  {shifts.map(s => <option key={s.id} value={s.id}>{shiftLabel(s)}</option>)}
+                </select>
+                <button type="button" className="mini with-ic" onClick={openAddShift}><Icon n="plus" size={14} />Add Shift</button>
+                <button type="button" className="iconbtn" onClick={openEditShift} disabled={!f.shift} title={f.shift ? 'Edit selected shift' : 'Select a shift to edit'} aria-label="Edit selected shift"><Icon n="edit" size={15} /></button>
+              </div>
+              <small className="pay-hint">Create or edit shifts without leaving the Employee dialog.</small>
+              <div className={`pay-shift-inline${shiftDlg ? ' open' : ''}`} aria-hidden={!shiftDlg}>
+                {shiftDlg && (
+                  <div className="pay-shift-dialog" role="group" aria-label={shiftDlg.mode === 'add' ? 'Add Shift' : 'Edit Shift'} onKeyDown={e => { if (e.key === 'Enter') e.stopPropagation(); }}>
+                    <div className="pay-shift-dialog-head">
+                      <div>
+                        <h4>{shiftDlg.mode === 'add' ? 'Add Shift' : 'Edit Shift'}</h4>
+                        <p>Centralized shift configuration (syncs with Payroll &amp; Attendance).</p>
+                      </div>
+                      <button type="button" className="iconbtn" onClick={() => setShiftDlg(null)} aria-label="Close shift panel"><Icon n="x" size={15} /></button>
+                    </div>
+                    <div className="pay-shift-dialog-body">
+                      <Fld label="Shift Name *"><input value={sf.name} onChange={e => setSf({ ...sf, name: e.target.value })} placeholder="e.g. Morning" /></Fld>
+                      <Fld label="Start Time"><input type="time" value={sf.start} onChange={e => setSf({ ...sf, start: e.target.value })} /></Fld>
+                      <Fld label="End Time"><input type="time" value={sf.end} onChange={e => setSf({ ...sf, end: e.target.value })} /></Fld>
+                      <Fld label="Break Start Time"><input type="time" value={sf.breakStart} onChange={e => setSf({ ...sf, breakStart: e.target.value })} /></Fld>
+                      <Fld label="Break End Time"><input type="time" value={sf.breakEnd} onChange={e => setSf({ ...sf, breakEnd: e.target.value })} /></Fld>
+                      <Fld label="Break Duration (minutes)"><NumIn value={sf.breakMin} onChange={n => setSf({ ...sf, breakMin: n })} /></Fld>
+                      <Fld label="Net Working Hours"><input value={shiftDuration(sf.start, sf.end, sf.breakMin)} readOnly aria-readonly="true" /></Fld>
+                      <Fld label="Branch">
+                        <select value={sf.branchId} onChange={e => setSf({ ...sf, branchId: e.target.value })}>
+                          <option value="">All Branches</option>
+                          {(attDb?.branches ?? []).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                        </select>
+                      </Fld>
+                      {shiftErr && <p className="pay-err wide" role="alert">{shiftErr}</p>}
+                    </div>
+                    <div className="pay-shift-dialog-actions">
+                      <button type="button" className="primary" onClick={saveShiftDlg}>{shiftDlg.mode === 'add' ? 'Save Shift' : 'Update Shift'}</button>
+                      <button type="button" className="mini" onClick={() => setShiftDlg(null)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </Fld>
             <Fld label="Overtime rate (per hour)"><NumIn value={f.otRate} onChange={n => { setTouched(true); change({ otRate: n }); }} /></Fld>
             <Fld label="Working Experience / Previous Work History" wide><textarea rows={2} placeholder="Previous company, role and experience" value={f.p.workHistory} onChange={e => setP({ workHistory: e.target.value })} /></Fld>
@@ -676,6 +803,151 @@ function PEmployees({ db, act, emps, ask }: V) {
           </div>
         </EmpModal>
       )}
+    </>
+  );
+}
+
+/* ---------- 3b. shift management (centralized source of truth) ---------- */
+function PShifts({ act, ask }: V) {
+  const [tick, setTick] = useState(0);
+  const src = readShiftSource();
+  const shifts = src.shifts;
+  const attDb = src.db;
+  const [f, setF] = useState({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' });
+  const [editId, setEditId] = useState('');
+  const [sf, setSf] = useState({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' });
+  const refresh = () => setTick(t => t + 1);
+  const branchNameById = (id?: string) => attDb?.branches.find(b => b.id === id)?.name ?? 'All branches';
+
+  const saveNew = () => {
+    const name = f.name.trim();
+    if (!name) return;
+    const base = loadAttendanceDbFromStorage();
+    if (!base) {
+      ask({ title: 'Shift source unavailable', text: 'Open Attendance once to initialize the centralized shift store, then add shifts here.', info: true });
+      return;
+    }
+    const nextShift: Shift = { id: uidAtt(), name, start: f.start, end: f.end, breakMin: Math.max(0, Number(f.breakMin) || 0), breakStart: f.breakStart, breakEnd: f.breakEnd, branchId: f.branchId || undefined };
+    const next: AttendanceDb = { ...base, shifts: [...base.shifts, nextShift] };
+    saveAttendanceDbToStorage(next);
+    void syncAttendanceDbToSupabase(base, next);
+    act('change', `Shift created: ${name}`, d => d);
+    setF({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' });
+    refresh();
+  };
+
+  const startEdit = (sh: Shift) => {
+    setEditId(sh.id);
+    setSf({ name: sh.name, start: sh.start, end: sh.end, breakStart: sh.breakStart, breakEnd: sh.breakEnd, breakMin: sh.breakMin, branchId: sh.branchId ?? '' });
+  };
+
+  const saveEdit = () => {
+    const base = loadAttendanceDbFromStorage();
+    if (!base || !editId) return;
+    const name = sf.name.trim();
+    if (!name) return;
+    const next: AttendanceDb = {
+      ...base,
+      shifts: base.shifts.map(s => s.id === editId ? { ...s, name, start: sf.start, end: sf.end, breakMin: Math.max(0, Number(sf.breakMin) || 0), breakStart: sf.breakStart, breakEnd: sf.breakEnd, branchId: sf.branchId || undefined } : s),
+    };
+    saveAttendanceDbToStorage(next);
+    void syncAttendanceDbToSupabase(base, next);
+    act('change', `Shift updated: ${name}`, d => d);
+    setEditId('');
+    refresh();
+  };
+
+  const remove = (sh: Shift) => {
+    const base = loadAttendanceDbFromStorage();
+    if (!base) return;
+    if (shiftIsReferenced(base, sh.id)) {
+      ask({ title: 'Cannot remove shift', text: `${sh.name} is assigned to employees or referenced in shift history. Reassign employees before removing it.`, info: true });
+      return;
+    }
+    if (base.shifts.length <= 1) {
+      ask({ title: 'Cannot remove shift', text: 'At least one shift configuration must remain.', info: true });
+      return;
+    }
+    ask({ title: `Remove ${sh.name}?`, text: 'This removes the shift configuration from the centralized shift master.', yes: 'Remove shift', danger: true }, () => {
+      const latest = loadAttendanceDbFromStorage();
+      if (!latest || shiftIsReferenced(latest, sh.id) || latest.shifts.length <= 1) return;
+      const next: AttendanceDb = { ...latest, shifts: latest.shifts.filter(s => s.id !== sh.id) };
+      saveAttendanceDbToStorage(next);
+      void syncAttendanceDbToSupabase(latest, next);
+      act('change', `Shift removed: ${sh.name}`, d => d);
+      refresh();
+    });
+  };
+
+  // tick is used to force refresh after localStorage writes
+  void tick;
+
+  return (
+    <>
+      <Card title="Shift configuration (centralized)">
+        <div className="pay-form">
+          <Fld label="Shift name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Night" /></Fld>
+          <Fld label="Start"><input type="time" value={f.start} onChange={e => setF({ ...f, start: e.target.value })} /></Fld>
+          <Fld label="End"><input type="time" value={f.end} onChange={e => setF({ ...f, end: e.target.value })} /></Fld>
+          <Fld label="Break start"><input type="time" value={f.breakStart} onChange={e => setF({ ...f, breakStart: e.target.value })} /></Fld>
+          <Fld label="Break end"><input type="time" value={f.breakEnd} onChange={e => setF({ ...f, breakEnd: e.target.value })} /></Fld>
+          <Fld label="Break (min)"><NumIn value={f.breakMin} onChange={n => setF({ ...f, breakMin: n })} /></Fld>
+          <Fld label="Branch">
+            <select value={f.branchId} onChange={e => setF({ ...f, branchId: e.target.value })}>
+              <option value="">All branches</option>
+              {(attDb?.branches ?? []).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Fld>
+          <button className="primary" disabled={!f.name.trim()} onClick={saveNew}>Add shift</button>
+        </div>
+        <p className="pay-note">Central source for Attendance &amp; Payroll. Overnight shifts (e.g. 22:00-06:00) are supported.</p>
+      </Card>
+
+      {editId && (
+        <Card title="Edit shift">
+          <div className="pay-form">
+            <Fld label="Shift name"><input value={sf.name} onChange={e => setSf({ ...sf, name: e.target.value })} /></Fld>
+            <Fld label="Start"><input type="time" value={sf.start} onChange={e => setSf({ ...sf, start: e.target.value })} /></Fld>
+            <Fld label="End"><input type="time" value={sf.end} onChange={e => setSf({ ...sf, end: e.target.value })} /></Fld>
+            <Fld label="Break start"><input type="time" value={sf.breakStart} onChange={e => setSf({ ...sf, breakStart: e.target.value })} /></Fld>
+            <Fld label="Break end"><input type="time" value={sf.breakEnd} onChange={e => setSf({ ...sf, breakEnd: e.target.value })} /></Fld>
+            <Fld label="Break (min)"><NumIn value={sf.breakMin} onChange={n => setSf({ ...sf, breakMin: n })} /></Fld>
+            <Fld label="Branch">
+              <select value={sf.branchId} onChange={e => setSf({ ...sf, branchId: e.target.value })}>
+                <option value="">All branches</option>
+                {(attDb?.branches ?? []).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </Fld>
+            <button className="primary" disabled={!sf.name.trim()} onClick={saveEdit}>Save shift</button>
+            <button className="mini" onClick={() => setEditId('')}>Cancel</button>
+          </div>
+        </Card>
+      )}
+
+      <Card title="Configured shifts" right={<span className="pay-count">{shifts.length} shifts</span>}>
+        <Tbl
+          head={['Shift', 'Timing', 'Break timing', 'Break (min)', 'Work hours', 'Branch', 'Assigned', 'Action']}
+          rows={shifts.map(sh => {
+            const assigned = attDb ? attDb.employees.filter(e => e.shiftId === sh.id).length : 0;
+            const span = (function(){ const [shh,sm]=sh.start.split(':').map(Number); const [eh,em]=sh.end.split(':').map(Number); let m=(eh*60+em)-(shh*60+sm); if(m<=0) m+=1440; return Math.max(0,m-(sh.breakMin||0)); })();
+            const h=Math.floor(span/60), m=span%60;
+            return [
+              sh.name,
+              `${sh.start} - ${sh.end}`,
+              `${sh.breakStart} - ${sh.breakEnd}`,
+              sh.breakMin,
+              `${h}h ${String(m).padStart(2,'0')}m`,
+              branchNameById(sh.branchId),
+              assigned,
+              <span className="pay-btns" key={sh.id}>
+                <button className="mini with-ic" onClick={() => startEdit(sh)}><Icon n="edit" size={14} />Edit</button>
+                <button className="mini no" onClick={() => remove(sh)}>Remove</button>
+              </span>
+            ];
+          })}
+          empty="No shifts configured."
+        />
+      </Card>
     </>
   );
 }
@@ -1000,6 +1272,7 @@ const NAV: [string, string, string, string][] = [
   ['dashboard', 'Payroll Dashboard', 'grid', 'Employees, gross salary, net payable, paid and outstanding amounts.'],
   ['periods', 'Payroll Period', 'calendar', 'Choose the payroll dates and finalize the payroll.'],
   ['employees', 'Employee Management', 'users', 'Register employees, assign branches and keep notes.'],
+  ['shifts', 'Shift Management', 'clock', 'Create and manage centralized shift configurations.'],
   ['structure', 'Salary Calculation', 'layers', 'Pay models and rates for every employee.'],
   ['work', 'Attendance & Work', 'clock', 'Present, absent and paid absence days with CRM work units.'],
   ['payments', 'Salary Payments', 'card', 'Record full or partial payments and track balances.'],
@@ -1007,7 +1280,7 @@ const NAV: [string, string, string, string][] = [
   ['activity', 'Activity History', 'history', 'Payroll changes, CRM overrides and finalization activity.'],
 ];
 const GROUPS: [string, string[]][] = [
-  ['Main menu', ['dashboard', 'employees', 'structure', 'reports', 'activity']],
+  ['Main menu', ['dashboard', 'employees', 'shifts', 'structure', 'reports', 'activity']],
   ['More payroll', ['periods', 'work', 'payments']],
 ];
 const BAR_TABS = ['dashboard', 'employees', 'structure', 'work', 'payments', 'reports'];
@@ -1033,7 +1306,7 @@ export default function PayrollPage() {
     emps: db.employees.filter(e => keep(e.name, e.code, e.branch)),
   };
   const views: Record<string, ReactNode> = {
-    dashboard: <PDashboard {...v} />, periods: <PPeriods {...v} />, employees: <PEmployees {...v} />, structure: <PStructure {...v} />,
+    dashboard: <PDashboard {...v} />, periods: <PPeriods {...v} />, employees: <PEmployees {...v} />, shifts: <PShifts {...v} />, structure: <PStructure {...v} />,
     work: <PWork {...v} />, payments: <PPayments {...v} />,
     reports: <PReports {...v} />, activity: <PActivity {...v} />,
   };
