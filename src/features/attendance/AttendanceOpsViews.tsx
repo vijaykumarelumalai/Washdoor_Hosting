@@ -579,11 +579,9 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
       ? 'Below Shift'
       : hoverPerf.status === 'complete'
         ? 'Completed'
-        : hoverPerf.status === 'overtime60'
-          ? '1h+ Overtime'
-          : hoverPerf.status === 'overtime30'
-            ? 'Overtime'
-            : 'No Punch';
+        : hoverPerf.status === 'overtime'
+          ? 'Overtime'
+          : 'No Punch';
   const hoverDeltaText = !hoverHasPunch
     ? '-'
     : hoverPerf.extraMin > 0
@@ -1105,126 +1103,14 @@ export function Tracking({ db }: ViewProps): ReactNode {
   );
 }
 
-/* ---------- 4. shifts ---------- */
+/* ---------- 4. shifts (assignment only; configuration lives in Payroll) ---------- */
 export function Shifts({ db, act }: ViewProps): ReactNode {
-  const [f, setF] = useState({ name: '', start: '09:00', end: '18:00', breakMin: 60, breakStart: '13:00', breakEnd: '14:00', branchId: '' });
-  const [editShiftId, setEditShiftId] = useState('');
-  const [sf, setSf] = useState({ name: '', start: '09:00', end: '18:00', breakMin: 60, breakStart: '13:00', breakEnd: '14:00', branchId: '' });
   const [effDate, setEffDate] = useState(todayStr());
-  const coverageHead = ['Shift', 'Timing', 'Break timing', 'Break', 'Work hours', 'Branch', 'Employees', 'Action'];
-  const coverageCols = useTableColumns('shifts-coverage', coverageHead);
   const assignHead = ['Employee', 'Department', 'Branch', 'Current shift', 'Change to'];
   const assignCols = useTableColumns('shifts-assign', assignHead);
-  const historyHead = ['When', 'Employee', 'From shift', 'To shift', 'Effective date'];
-  const historyCols = useTableColumns('shifts-history', historyHead, { required: ['Employee'] });
 
   return (
     <>
-      <Card title="Create shift">
-        <div className="att-form">
-          <Fld label="Shift name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Night" /></Fld>
-          <Fld label="Start"><input type="time" value={f.start} onChange={e => setF({ ...f, start: e.target.value })} /></Fld>
-          <Fld label="End"><input type="time" value={f.end} onChange={e => setF({ ...f, end: e.target.value })} /></Fld>
-          <Fld label="Break start"><input type="time" value={f.breakStart} onChange={e => setF({ ...f, breakStart: e.target.value })} /></Fld>
-          <Fld label="Break end"><input type="time" value={f.breakEnd} onChange={e => setF({ ...f, breakEnd: e.target.value })} /></Fld>
-          <Fld label="Break (min)"><input type="number" min={0} value={f.breakMin} onChange={e => setF({ ...f, breakMin: Number(e.target.value) })} /></Fld>
-          <Fld label="Branch">
-            <select value={f.branchId} onChange={e => setF({ ...f, branchId: e.target.value })}>
-              <option value="">All branches</option>
-              {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </Fld>
-          <button
-            type="button"
-            className="primary"
-            disabled={!f.name.trim()}
-            onClick={() => {
-              act(
-                `Shift created: ${f.name.trim()}`,
-                d => ({ ...d, shifts: [...d.shifts, { id: uid(), ...f, name: f.name.trim(), branchId: f.branchId || undefined }] }),
-                { category: 'System', newValue: `${f.name} (${f.start}-${f.end})` }
-              );
-              setF({ ...f, name: '' });
-            }}
-          >
-            Add shift
-          </button>
-        </div>
-      </Card>
-
-      {editShiftId && (
-        <Card title="Edit shift configuration">
-          <div className="att-form">
-            <Fld label="Shift name"><input value={sf.name} onChange={e => setSf({ ...sf, name: e.target.value })} /></Fld>
-            <Fld label="Start"><input type="time" value={sf.start} onChange={e => setSf({ ...sf, start: e.target.value })} /></Fld>
-            <Fld label="End"><input type="time" value={sf.end} onChange={e => setSf({ ...sf, end: e.target.value })} /></Fld>
-            <Fld label="Break start"><input type="time" value={sf.breakStart} onChange={e => setSf({ ...sf, breakStart: e.target.value })} /></Fld>
-            <Fld label="Break end"><input type="time" value={sf.breakEnd} onChange={e => setSf({ ...sf, breakEnd: e.target.value })} /></Fld>
-            <Fld label="Break (min)"><input type="number" min={0} value={sf.breakMin} onChange={e => setSf({ ...sf, breakMin: Number(e.target.value) })} /></Fld>
-            <button
-              type="button"
-              className="primary"
-              disabled={!sf.name.trim()}
-              onClick={() => {
-                act(
-                  `Shift updated: ${sf.name.trim()}`,
-                  d => ({
-                    ...d,
-                    shifts: d.shifts.map(x => (x.id === editShiftId ? { ...x, ...sf, name: sf.name.trim(), branchId: sf.branchId || undefined } : x)),
-                  }),
-                  { category: 'System', newValue: `${sf.name} (${sf.start}-${sf.end})` }
-                );
-                setEditShiftId('');
-              }}
-            >
-              Save shift
-            </button>
-            <button type="button" className="mini" onClick={() => setEditShiftId('')}>Cancel</button>
-          </div>
-        </Card>
-      )}
-
-      <Card title="Shifts & branch coverage" right={coverageCols.control}>
-        <Tbl
-          head={coverageHead}
-          visibleIndices={coverageCols.visibleIndices}
-          rows={db.shifts.map(s => {
-            const count = db.employees.filter(e => e.shiftId === s.id).length;
-            const dur = Math.max(0, mins(s.end) - mins(s.start) - s.breakMin);
-            return [
-              s.name,
-              `${s.start} - ${s.end}`,
-              `${s.breakStart} - ${s.breakEnd}`,
-              `${s.breakMin} min`,
-              hm(dur),
-              s.branchId ? branchName(db, s.branchId) : 'All branches',
-              count,
-              <span className="att-btns">
-                <button
-                  type="button"
-                  className="mini"
-                  onClick={() => {
-                    setEditShiftId(s.id);
-                    setSf({ name: s.name, start: s.start, end: s.end, breakMin: s.breakMin, breakStart: s.breakStart, breakEnd: s.breakEnd, branchId: s.branchId ?? '' });
-                  }}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="mini no"
-                  disabled={count > 0 || db.shifts.length < 2}
-                  title={count > 0 ? 'Reassign employees before removing' : 'Remove shift'}
-                  onClick={() => act(`Shift removed: ${s.name}`, d => ({ ...d, shifts: d.shifts.filter(x => x.id !== s.id) }), { category: 'System' })}
-                >
-                  Remove
-                </button>
-              </span>,
-            ];
-          })}
-        />
-      </Card>
-
       <Card
         title="Assign shifts to employees"
         right={
@@ -1243,9 +1129,11 @@ export function Shifts({ db, act }: ViewProps): ReactNode {
             branchName(db, e.branchId),
             shiftOf(db, e).name,
             <select
+              key={e.id}
               value={e.shiftId}
               onChange={ev => {
                 const nextId = ev.target.value;
+                if (nextId === e.shiftId) return;
                 const oldSh = shiftOf(db, e);
                 const newSh = db.shifts.find(s => s.id === nextId);
                 act(
@@ -1264,21 +1152,6 @@ export function Shifts({ db, act }: ViewProps): ReactNode {
             >
               {db.shifts.map(s => <option key={s.id} value={s.id}>{s.name} ({s.start}-{s.end})</option>)}
             </select>,
-          ])}
-        />
-      </Card>
-
-      <Card title="Shift change history" right={historyCols.control}>
-        <Tbl
-          head={historyHead}
-          visibleIndices={historyCols.visibleIndices}
-          empty="No shift changes recorded yet."
-          rows={db.shiftChanges.map(sc => [
-            sc.at,
-            nameOf(db, sc.empId),
-            db.shifts.find(s => s.id === sc.fromShiftId)?.name ?? '-',
-            db.shifts.find(s => s.id === sc.toShiftId)?.name ?? '-',
-            sc.effectiveDate,
           ])}
         />
       </Card>

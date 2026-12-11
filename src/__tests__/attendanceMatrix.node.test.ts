@@ -256,7 +256,7 @@ test('quick-mark Late stays Late (not Half-day) when late arrival reduces worked
 });
 
 
-test('performanceFor applies 8-hour thresholds (below/complete/+30m/+1h) and handles no punch', () => {
+test('performanceFor applies shift-based thresholds (below/complete/overtime) and handles no punch', () => {
   const req = 8 * 60;
   assert.equal(performanceFor(0, req, false).status, 'none');
   const below = performanceFor(7 * 60 + 30, req, true);
@@ -265,12 +265,12 @@ test('performanceFor applies 8-hour thresholds (below/complete/+30m/+1h) and han
   const complete = performanceFor(8 * 60, req, true);
   assert.equal(complete.status, 'complete');
   assert.equal(complete.extraMin, 0);
-  const ot30 = performanceFor(8 * 60 + 30, req, true);
-  assert.equal(ot30.status, 'overtime30');
-  assert.equal(ot30.extraMin, 30);
-  const ot60 = performanceFor(9 * 60, req, true);
-  assert.equal(ot60.status, 'overtime60');
-  assert.equal(ot60.extraMin, 60);
+  const ot = performanceFor(8 * 60 + 30, req, true);
+  assert.equal(ot.status, 'overtime');
+  assert.equal(ot.extraMin, 30);
+  const otLong = performanceFor(9 * 60, req, true);
+  assert.equal(otLong.status, 'overtime');
+  assert.equal(otLong.extraMin, 60);
 });
 
 test('requiredShiftMinutes uses shift span minus break (falls back to workHours)', () => {
@@ -304,7 +304,7 @@ test('inline edit recalculation: calc() derives worked hours and OT from actual 
   assert.equal(resolveRegisterRowStatus(dayStatus(db1, emp, '2026-12-10')), 'Present');
   assert.equal(resolveRegisterRowStatus(dayStatus(db2, emp, '2026-12-10')), 'Present');
   const perf = performanceFor(c2.worked, requiredShiftMinutes(db, emp), true);
-  assert.equal(perf.status, 'overtime30');
+  assert.equal(perf.status, 'overtime');
   assert.equal(perf.extraMin, 30);
 });
 

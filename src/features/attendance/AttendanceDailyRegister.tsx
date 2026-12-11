@@ -1056,7 +1056,7 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
             const extraLabel = perf.extraMin > 0 ? `+${fmtDur(perf.extraMin)}` : (perf.shortMin > 0 ? `-${fmtDur(perf.shortMin)}` : 'On target');
             const tipOpen = tipEmpId === e.id;
             const toggleTip = () => setTipEmpId(cur => cur === e.id ? '' : e.id);
-            const perfLabel = perf.status === 'below' ? 'Below Shift' : perf.status === 'complete' ? 'Completed' : perf.status === 'overtime60' ? '1h+ Overtime' : perf.status === 'overtime30' ? 'Overtime' : 'No Punch';
+            const perfLabel = perf.status === 'below' ? 'Below Shift' : perf.status === 'complete' ? 'Completed' : perf.status === 'overtime' ? 'Overtime' : 'No Punch';
 
             const workCell = (
               <div key={`${e.id}-work`} className={`att-work-cell ${tipOpen ? 'open' : ''}`} onMouseEnter={() => setTipEmpId(e.id)} onMouseLeave={() => setTipEmpId(cur => cur === e.id ? '' : cur)}>
@@ -1192,16 +1192,15 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
         </div>
         <div className="att-reg-legend" aria-label="Attendance row color legend">
           <span className="att-reg-legend-lbl">Legend:</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch present" aria-hidden="true" /> <strong>P</strong> Present</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch late" aria-hidden="true" /> <strong>L</strong> Late</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch absent" aria-hidden="true" /> <strong>A</strong> Absent</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch halfday" aria-hidden="true" /> <strong>HD</strong> Half-day</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch unmarked" aria-hidden="true" /> Unmarked</span>
-          <span className="att-reg-legend-lbl" style={{ marginLeft: 8 }}>Perf:</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-below" aria-hidden="true" /> Below 8h</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-complete" aria-hidden="true" /> 8h Complete</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-ot30" aria-hidden="true" /> +30m OT</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-ot60" aria-hidden="true" /> +1h OT</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch present" aria-hidden="true" /> Present</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch late" aria-hidden="true" /> Late</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch absent" aria-hidden="true" /> Absent</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch leave" aria-hidden="true" /> Leave</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch half" aria-hidden="true" /> Half-day</span>
+          <span className="att-reg-legend-lbl" style={{ marginLeft: 8 }}>Performance:</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-below" aria-hidden="true" /> Below Shift</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-complete" aria-hidden="true" /> Completed</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-ot" aria-hidden="true" /> Overtime</span>
         </div>
       </Card>
 

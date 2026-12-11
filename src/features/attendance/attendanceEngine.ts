@@ -26,7 +26,57 @@ import type {
 } from './attendance.types';
 
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const STORAGE_KEY = 'washdoor_attendance_v1';
+export const STORAGE_KEY = 'washdoor_attendance_v1';
+
+export function loadAttendanceDbFromStorage(): AttendanceDb | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return normalizeDb(JSON.parse(raw) as Partial<AttendanceDb>);
+  } catch {
+    return null;
+  }
+}
+
+export function saveAttendanceDbToStorage(db: AttendanceDb): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+function syncPayrollShiftAssignmentsFromAttendance(db: AttendanceDb): void {
+  try {
+    const raw = localStorage.getItem('washdoor_payroll_v1');
+    if (!raw) return;
+    const payroll = JSON.parse(raw) as { employees?: Array<{ code?: string; name?: string; shift?: string }> };
+    if (!Array.isArray(payroll.employees)) return;
+    let changed = false;
+    const nextEmployees = payroll.employees.map(emp => {
+      const match = db.employees.find(e => e.code === emp.code)
+        ?? db.employees.find(e => e.name.trim().toLowerCase() === String(emp.name ?? '').trim().toLowerCase());
+      if (!match) return emp;
+      const shiftId = match.shiftId ?? '';
+      if ((emp.shift ?? '') === shiftId) return emp;
+      changed = true;
+      return { ...emp, shift: shiftId };
+    });
+    if (!changed) return;
+    localStorage.setItem('washdoor_payroll_v1', JSON.stringify({ ...payroll, employees: nextEmployees }));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function shiftLabelOf(shift: Pick<Shift, 'name' | 'start' | 'end'>): string {
+  return `${shift.name} (${shift.start}-${shift.end})`;
+}
+
+export function shiftIsReferenced(db: AttendanceDb, shiftId: string): boolean {
+  return db.employees.some(e => e.shiftId === shiftId)
+    || db.shiftChanges.some(sc => sc.fromShiftId === shiftId || sc.toShiftId === shiftId);
+}
 
 export const uid = (): string => Math.random().toString(36).slice(2, 9);
 export const pad = (n: number): string => String(n).padStart(2, '0');
@@ -37,6 +87,14 @@ export const mins = (t: string): number => {
   if (!t) return 0;
   const [h, m] = t.split(':').map(Number);
   return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+};
+
+/** Shift span in minutes; supports overnight shifts where end <= start. */
+export const shiftSpanMinutes = (start: string, end: string): number => {
+  const s = mins(start);
+  const e = mins(end);
+  if (!start || !end) return 0;
+  return e > s ? e - s : (24 * 60 - s) + e;
 };
 
 export const fmt = (m: number): string => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
@@ -341,6 +399,7 @@ export function useAttendanceDb(): {
     } catch {
       /* ignore quota errors */
     }
+    syncPayrollShiftAssignmentsFromAttendance(db);
     if (!hydratedRef.current) {
       if (dirtyBeforeHydrateRef.current) lastSyncedRef.current = db;
       return;
@@ -416,7 +475,7 @@ export function getDayClosure(db: AttendanceDb, date: string, branchId: string):
   return { closed: false, closedAt: '', closedBy: '' };
 }
 
-export type PerfStatus = 'below' | 'complete' | 'overtime30' | 'overtime60' | 'none';
+export type PerfStatus = 'below' | 'complete' | 'overtime' | 'none';
 
 export interface PerfInfo {
   status: PerfStatus;
@@ -432,19 +491,16 @@ export function performanceFor(workedMin: number, requiredMin: number, hasPunch:
   if (!hasPunch) return { status: 'none', label: '-', requiredMin, workedMin: 0, extraMin: 0, shortMin: 0 };
   const extraMin = Math.max(0, workedMin - requiredMin);
   const shortMin = Math.max(0, requiredMin - workedMin);
-  if (extraMin >= 60) return { status: 'overtime60', label: `+${fmtDur(extraMin)} Extra`, requiredMin, workedMin, extraMin, shortMin: 0 };
-  if (extraMin >= 30) return { status: 'overtime30', label: `+${fmtDur(extraMin)} Extra`, requiredMin, workedMin, extraMin, shortMin: 0 };
-  if (extraMin > 0) return { status: 'overtime30', label: `+${fmtDur(extraMin)} Extra`, requiredMin, workedMin, extraMin, shortMin: 0 };
+  if (extraMin > 0) return { status: 'overtime', label: `+${fmtDur(extraMin)} Overtime`, requiredMin, workedMin, extraMin, shortMin: 0 };
   if (shortMin > 0) return { status: 'below', label: `${fmtDur(shortMin)} remaining`, requiredMin, workedMin, extraMin: 0, shortMin };
   return { status: 'complete', label: 'Completed', requiredMin, workedMin, extraMin: 0, shortMin: 0 };
 }
 
-/** Required shift minutes for an employee (break-adjusted). */
+/** Required shift minutes for an employee (break-adjusted, supports overnight). */
 export function requiredShiftMinutes(db: AttendanceDb, e: Employee): number {
   const sh = db.shifts.find(s => s.id === e.shiftId) ?? db.shifts[0];
   if (!sh) return Math.round((db.settings.workHours || 8) * 60);
-  const span = Math.max(0, mins(sh.end) - mins(sh.start) - (sh.breakMin || 0));
-  // Prefer actual shift span; fall back to configured workHours.
+  const span = Math.max(0, shiftSpanMinutes(sh.start, sh.end) - (sh.breakMin || 0));
   return span > 0 ? span : Math.round((db.settings.workHours || 8) * 60);
 }
 
@@ -452,19 +508,26 @@ export function calc(r: AttendanceRecord, sh: Shift, s: AttendanceSettings): Com
   if (r.statusOverride === 'Absent') {
     return { worked: 0, late: 0, early: 0, ot: 0, missingIn: false, missingOut: false, isHalfDay: false };
   }
-  const i = mins(r.in);
-  const o = r.out ? mins(r.out) : 0;
-  const hasBoth = Boolean(r.in && r.out);
-  const worked = hasBoth ? Math.max(0, o - i - r.breakMin) : 0;
-
-  const shiftMid = mins(sh.breakEnd) || mins(sh.start) + Math.floor((mins(sh.end) - mins(sh.start)) / 2);
-  const isSecondHalf = r.statusOverride === 'Half-day' && (r.halfDayPart === 'Second-half' || (!r.halfDayPart && i >= shiftMid));
+  const start = mins(sh.start);
+  const end = mins(sh.end);
+  const overnight = end <= start;
+  const inMin = mins(r.in);
+  const outMin = r.out ? mins(r.out) : 0;
+  const outAdj = r.out && overnight && outMin <= inMin ? outMin + 24 * 60 : outMin;
+  const endAdj = overnight ? end + 24 * 60 : end;
+  const span = Math.max(0, shiftSpanMinutes(sh.start, sh.end));
+  const midOffset = mins(sh.breakEnd) > start
+    ? Math.min(span, mins(sh.breakEnd) - start)
+    : Math.floor(span / 2);
+  const shiftMid = start + midOffset;
+  const isSecondHalf = r.statusOverride === 'Half-day' && (r.halfDayPart === 'Second-half' || (!r.halfDayPart && inMin >= shiftMid));
   const isFirstHalf = r.statusOverride === 'Half-day' && !isSecondHalf;
-
-  const expectedStart = isSecondHalf ? shiftMid : mins(sh.start);
-  const late = r.in ? Math.max(0, i - expectedStart - s.graceMin) : 0;
-  const early = r.out && !isFirstHalf ? Math.max(0, mins(sh.end) - o) : 0;
-  const rawOt = r.out ? Math.max(0, o - mins(sh.end)) : 0;
+  const hasBoth = Boolean(r.in && r.out);
+  const worked = hasBoth ? Math.max(0, outAdj - inMin - r.breakMin) : 0;
+  const expectedStart = isSecondHalf ? shiftMid : start;
+  const late = r.in ? Math.max(0, inMin - expectedStart - s.graceMin) : 0;
+  const early = r.out && !isFirstHalf ? Math.max(0, endAdj - outAdj) : 0;
+  const rawOt = r.out ? Math.max(0, outAdj - endAdj) : 0;
   const ot = rawOt >= s.minOtMin ? rawOt : 0;
   const isHalfDay =
     r.statusOverride === 'Half-day' ||
