@@ -1,7 +1,25 @@
 import { useEffect, useState } from 'react';
-import type { StaffMember } from './staff.types';
-import { seed } from '../attendance/attendanceEngine';
-import { logAudit } from './auditStore';
+import type { SalaryType, StaffMember } from './staff.types';
+import { seed } from '../attendance/attendanceEngine.ts';
+import { logAudit } from './auditStore.ts';
+
+export const SALARY_UNIT: Record<SalaryType, string> = {
+  Monthly: 'month',
+  Weekly: 'week',
+  Daily: 'day',
+  Hourly: 'hour',
+  'Garment-based': 'garment',
+  'Delivery-based': 'delivery',
+  Contract: 'contract',
+};
+
+export const monthlyEstimate = (s: StaffMember): number => {
+  if (s.salaryType === 'Monthly' || s.salaryType === 'Contract') return s.baseSalary;
+  if (s.salaryType === 'Weekly') return s.baseSalary * 4.33;
+  if (s.salaryType === 'Daily') return s.baseSalary * 26;
+  if (s.salaryType === 'Hourly') return s.baseSalary * 8 * 26;
+  return s.baseSalary * 200;
+};
 
 const STORAGE_KEY = 'washdoor_staff_v1';
 const ATTENDANCE_KEY = 'washdoor_attendance_v1';
@@ -113,9 +131,14 @@ function loadStaff(): StaffMember[] {
   return buildFromAttendance();
 }
 
+export const nextStaffCode = (list: StaffMember[]): string => {
+  const max = Math.max(0, ...list.map(m => Number(m.code.replace(/\D/g, '')) || 0));
+  return `EMP-${String(max + 1).padStart(3, '0')}`;
+};
+
 export function useStaff(): {
   staff: StaffMember[];
-  addStaff: (s: Omit<StaffMember, 'id' | 'code'>) => StaffMember;
+  addStaff: (s: Omit<StaffMember, 'id' | 'code'> & { code?: string }) => StaffMember;
   updateStaff: (id: string, changes: Partial<StaffMember>) => void;
 } {
   const [staff, setStaff] = useState<StaffMember[]>(loadStaff);
@@ -128,12 +151,12 @@ export function useStaff(): {
     }
   }, [staff]);
 
-  const addStaff = (s: Omit<StaffMember, 'id' | 'code'>): StaffMember => {
-    const next = staff.length + 1;
+  const addStaff = (s: Omit<StaffMember, 'id' | 'code'> & { code?: string }): StaffMember => {
+    const code = s.code?.trim().toUpperCase() || nextStaffCode(staff);
     const member: StaffMember = {
       ...s,
       id: 'e' + Date.now().toString(36),
-      code: 'WD-' + String(next).padStart(3, '0'),
+      code,
     };
     setStaff(list => [...list, member]);
     logAudit('Added', member.name + ' (' + member.code + ')', 'New employee added to ' + (member.dept || 'no department'));

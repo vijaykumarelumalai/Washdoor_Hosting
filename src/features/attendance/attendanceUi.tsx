@@ -253,13 +253,6 @@ export function Fld({ label, children }: { label: string; children: ReactNode })
 
 const PAGE_SIZES = [5, 10, 20, 50];
 
-function getPageNumbers(current: number, total: number): (number | 'ellipsis')[] {
-  if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
-  if (current <= 3) return [1, 2, 3, 4, 'ellipsis', total];
-  if (current >= total - 2) return [1, 'ellipsis', total - 3, total - 2, total - 1, total];
-  return [1, 'ellipsis', current - 1, current, current + 1, 'ellipsis', total];
-}
-
 export function Tbl({
   head,
   rows,
@@ -281,7 +274,6 @@ export function Tbl({
   const startIdx = (safePage - 1) * pageSize;
   const endIdx = Math.min(startIdx + pageSize, rows.length);
   const pagedRows = rows.slice(startIdx, endIdx);
-  const pageNumbers = getPageNumbers(safePage, totalPages);
 
   return (
     <div className={`att-tbl-wrap${className ? ` ${className}` : ''}`}>
@@ -313,44 +305,35 @@ export function Tbl({
         </table>
       </div>
       <div className="att-pag" role="navigation" aria-label="Table pagination">
-        <div className="att-pag-info">
-          <span>Showing <strong>{startIdx + 1}–{endIdx}</strong> of <strong>{rows.length}</strong></span>
-          <label className="att-pag-size">
-            <span>Rows</span>
-            <select
-              aria-label="Rows per page"
-              value={pageSize}
-              onChange={e => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-            >
-              {PAGE_SIZES.map(sz => <option key={sz} value={sz}>{sz}</option>)}
-            </select>
-          </label>
+        <div className="att-pag-size">
+          <span>Rows per page:</span>
+          <select
+            className="att-pag-select"
+            aria-label="Rows per page"
+            value={pageSize}
+            onChange={e => {
+              setPageSize(Number(e.target.value));
+              setPage(1);
+            }}
+          >
+            {PAGE_SIZES.map(sz => <option key={sz} value={sz}>{sz}</option>)}
+          </select>
         </div>
+        <span className="att-pag-range">
+          {startIdx + 1}–{endIdx} of {rows.length}
+        </span>
         <div className="att-pag-ctrl">
-          <button type="button" className="att-pag-btn" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} aria-label="Previous page">
-            <Icon name="chevLeft" size={14} /><span>Prev</span>
+          <button type="button" className="att-pag-icon-btn" disabled={safePage <= 1} onClick={() => setPage(1)} aria-label="First page" title="First page">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg>
           </button>
-          <div className="att-pag-pages">
-            {pageNumbers.map((item, idx) => item === 'ellipsis' ? (
-              <span key={`e-${idx}`} className="att-pag-gap" aria-hidden="true">…</span>
-            ) : (
-              <button
-                key={item}
-                type="button"
-                className={`att-pag-num${item === safePage ? ' on' : ''}`}
-                onClick={() => setPage(item)}
-                aria-label={`Page ${item}`}
-                aria-current={item === safePage ? 'page' : undefined}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-          <button type="button" className="att-pag-btn" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)} aria-label="Next page">
-            <span>Next</span><Icon name="chevRight" size={14} />
+          <button type="button" className="att-pag-icon-btn" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} aria-label="Previous page" title="Previous page">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg>
+          </button>
+          <button type="button" className="att-pag-icon-btn" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)} aria-label="Next page" title="Next page">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg>
+          </button>
+          <button type="button" className="att-pag-icon-btn" disabled={safePage >= totalPages} onClick={() => setPage(totalPages)} aria-label="Last page" title="Last page">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.59 7.41 10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" /></svg>
           </button>
         </div>
       </div>

@@ -1,9 +1,16 @@
 export type StaffStatus = 'Active' | 'Probation' | 'On Leave' | 'Inactive';
-export type EmploymentType = 'Full-time' | 'Part-time' | 'Contract';
-export type SalaryType = 'Monthly' | 'Daily' | 'Hourly';
+export type EmploymentType = 'Full-time' | 'Part-time' | 'Contract' | 'Intern' | 'Temporary';
+export type SalaryType =
+  | 'Monthly'
+  | 'Weekly'
+  | 'Daily'
+  | 'Hourly'
+  | 'Garment-based'
+  | 'Delivery-based'
+  | 'Contract';
 
 export interface StaffDocument {
-  type: string;        // e.g. 'Aadhaar', 'PAN', 'Address proof'
+  type: string;        // e.g. 'Aadhaar', 'PAN', 'Address proof', 'Bank Passbook', 'UPI QR Code'
   fileName: string;    // name of the uploaded file
   expiry?: string;     // optional expiry date (YYYY-MM-DD)
   dataUrl?: string;    // file content (demo storage in the browser)
@@ -18,19 +25,37 @@ export interface StaffMember {
   dob: string;
   gender: string;
   address: string;
+  refName?: string;
+  refPhone?: string;
   emergencyName: string;
   emergencyPhone: string;
   dept: string;
   role: string;
   branchId: string;
+  shiftId?: string;
   joinDate: string;
   employmentType: EmploymentType;
   status: StaffStatus;
+  workHistory?: string;
   salaryType: SalaryType;
   baseSalary: number;
+  payMode?: string;
+  divisor?: number;
+  otRate?: number;
+  allowance?: number;
+  pfApplicable?: 'Yes' | 'No';
+  pfUan?: string;
+  pfMemberId?: string;
+  esiApplicable?: 'Yes' | 'No';
+  esiNumber?: string;
   bankName: string;
+  accountHolder?: string;
   accountNo: string;
   ifsc: string;
+  bankBranch?: string;
+  upiApp?: string;
+  upiId?: string;
+  upiMobile?: string;
   crmAccess: boolean;
   username: string;
   permissions: string[];

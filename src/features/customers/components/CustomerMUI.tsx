@@ -80,6 +80,10 @@ import CallOutlinedIcon from '@mui/icons-material/CallOutlined';
 import MailOutlinedIcon from '@mui/icons-material/MailOutlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import FirstPageIcon from '@mui/icons-material/FirstPage';
+import LastPageIcon from '@mui/icons-material/LastPage';
+import KeyboardArrowLeftIcon from '@mui/icons-material/KeyboardArrowLeft';
+import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
 
 import {
   getAllCustomers,
@@ -2020,13 +2024,18 @@ export default function CustomerMUI({
                 gap: 1.5,
               }}
             >
-              <Typography sx={{ fontSize: '0.8rem', color: 'text.secondary', fontWeight: 500 }}>
-                Showing {startItem}–{endItem} of {gridRows.length} customers • Page {safeGridPage + 1} of {totalGridPages}
-              </Typography>
-
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, flexWrap: 'wrap' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Typography sx={{ fontSize: '0.8rem', color: 'text.secondary' }}>
+              <Box
+                sx={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
                     Rows per page:
                   </Typography>
                   <Select
@@ -2034,26 +2043,72 @@ export default function CustomerMUI({
                     aria-label="Grid rows per page"
                     value={paginationModel.pageSize}
                     onChange={(e) => setPaginationModel({ page: 0, pageSize: Number(e.target.value) })}
-                    sx={{ height: 32, minWidth: 68, fontSize: '0.8rem' }}
+                    sx={{ height: 28, fontSize: '0.78rem', '& .MuiSelect-select': { py: 0.35, pl: 1.25, pr: 2.5 } }}
                   >
-                    <MenuItem value={5}>5</MenuItem>
-                    <MenuItem value={10}>10</MenuItem>
-                    <MenuItem value={20}>20</MenuItem>
-                    <MenuItem value={50}>50</MenuItem>
-                    <MenuItem value={100}>100</MenuItem>
+                    {[5, 10, 20, 50, 100].map(sz => (
+                      <MenuItem key={sz} value={sz}>{sz}</MenuItem>
+                    ))}
                   </Select>
                 </Box>
 
-                <Pagination
-                  count={totalGridPages}
-                  page={safeGridPage + 1}
-                  onChange={(_, p) => setPaginationModel((prev) => ({ ...prev, page: p - 1 }))}
-                  color="primary"
-                  size="small"
-                  shape="rounded"
-                  showFirstButton
-                  showLastButton
-                />
+                <Typography variant="caption" fontWeight={700} sx={{ whiteSpace: 'nowrap' }}>
+                  {startItem}–{endItem} of {gridRows.length}
+                </Typography>
+
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <Tooltip title="First page">
+                    <span>
+                      <IconButton
+                        size="small"
+                        aria-label="First page"
+                        disabled={safeGridPage <= 0}
+                        onClick={() => setPaginationModel((prev) => ({ ...prev, page: 0 }))}
+                        sx={{ color: '#2563eb', '&:hover': { bgcolor: 'rgba(37, 99, 235, 0.08)' }, '&.Mui-disabled': { color: 'text.disabled' } }}
+                      >
+                        <FirstPageIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="Previous page">
+                    <span>
+                      <IconButton
+                        size="small"
+                        aria-label="Previous page"
+                        disabled={safeGridPage <= 0}
+                        onClick={() => setPaginationModel((prev) => ({ ...prev, page: Math.max(0, safeGridPage - 1) }))}
+                        sx={{ color: '#2563eb', '&:hover': { bgcolor: 'rgba(37, 99, 235, 0.08)' }, '&.Mui-disabled': { color: 'text.disabled' } }}
+                      >
+                        <KeyboardArrowLeftIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="Next page">
+                    <span>
+                      <IconButton
+                        size="small"
+                        aria-label="Next page"
+                        disabled={safeGridPage >= totalGridPages - 1}
+                        onClick={() => setPaginationModel((prev) => ({ ...prev, page: Math.min(totalGridPages - 1, safeGridPage + 1) }))}
+                        sx={{ color: '#2563eb', '&:hover': { bgcolor: 'rgba(37, 99, 235, 0.08)' }, '&.Mui-disabled': { color: 'text.disabled' } }}
+                      >
+                        <KeyboardArrowRightIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="Last page">
+                    <span>
+                      <IconButton
+                        size="small"
+                        aria-label="Last page"
+                        disabled={safeGridPage >= totalGridPages - 1}
+                        onClick={() => setPaginationModel((prev) => ({ ...prev, page: totalGridPages - 1 }))}
+                        sx={{ color: '#2563eb', '&:hover': { bgcolor: 'rgba(37, 99, 235, 0.08)' }, '&.Mui-disabled': { color: 'text.disabled' } }}
+                      >
+                        <LastPageIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                </Box>
               </Box>
             </Box>
           </Paper>
@@ -2332,51 +2387,93 @@ export default function CustomerMUI({
               variant="outlined"
               sx={{
                 mt: 2,
-                p: 1.5,
                 px: 2,
+                py: 1,
                 borderRadius: 2,
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
+                justifyContent: 'flex-end',
                 flexWrap: 'wrap',
-                gap: 2,
+                gap: 1.5,
               }}
             >
-              <Typography sx={{ fontSize: '0.84rem' }} color="text.secondary" fontWeight={600}>
-                Showing {gridRows.length === 0 ? 0 : (safeCardsPage - 1) * cardsPageSize + 1}–
-                {Math.min(safeCardsPage * cardsPageSize, gridRows.length)} of {gridRows.length} customers • Page {safeCardsPage} of {cardsTotalPages}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                  Rows per page:
+                </Typography>
+                <Select
+                  size="small"
+                  aria-label="Cards rows per page"
+                  value={cardsPageSize}
+                  onChange={(e) => {
+                    setCardsPageSize(Number(e.target.value));
+                    setCardsPage(1);
+                  }}
+                  sx={{ height: 28, fontSize: '0.78rem', '& .MuiSelect-select': { py: 0.35, pl: 1.25, pr: 2.5 } }}
+                >
+                  {[6, 12, 24, 50, 100].map(sz => (
+                    <MenuItem key={sz} value={sz}>{sz}</MenuItem>
+                  ))}
+                </Select>
+              </Box>
+
+              <Typography variant="caption" fontWeight={700} sx={{ whiteSpace: 'nowrap' }}>
+                {gridRows.length === 0 ? 0 : (safeCardsPage - 1) * cardsPageSize + 1}–{Math.min(safeCardsPage * cardsPageSize, gridRows.length)} of {gridRows.length}
               </Typography>
 
-              <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
-                <FormControl size="small" sx={{ minWidth: 96 }}>
-                  <InputLabel id="cards-page-size-lbl">Show</InputLabel>
-                  <Select
-                    labelId="cards-page-size-lbl"
-                    label="Show"
-                    value={cardsPageSize}
-                    onChange={(e) => {
-                      setCardsPageSize(Number(e.target.value));
-                      setCardsPage(1);
-                    }}
-                  >
-                    <MenuItem value={6}>6</MenuItem>
-                    <MenuItem value={12}>12</MenuItem>
-                    <MenuItem value={24}>24</MenuItem>
-                    <MenuItem value={50}>50</MenuItem>
-                    <MenuItem value={100}>100</MenuItem>
-                  </Select>
-                </FormControl>
-
-                <Pagination
-                  count={cardsTotalPages}
-                  page={safeCardsPage}
-                  onChange={(_, p) => setCardsPage(p)}
-                  color="primary"
-                  size="small"
-                  shape="rounded"
-                  showFirstButton
-                  showLastButton
-                />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                <Tooltip title="First page">
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label="First page"
+                      disabled={safeCardsPage <= 1}
+                      onClick={() => setCardsPage(1)}
+                      sx={{ color: '#2563eb', '&:hover': { bgcolor: 'rgba(37, 99, 235, 0.08)' }, '&.Mui-disabled': { color: 'text.disabled' } }}
+                    >
+                      <FirstPageIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Previous page">
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label="Previous page"
+                      disabled={safeCardsPage <= 1}
+                      onClick={() => setCardsPage(p => Math.max(1, p - 1))}
+                      sx={{ color: '#2563eb', '&:hover': { bgcolor: 'rgba(37, 99, 235, 0.08)' }, '&.Mui-disabled': { color: 'text.disabled' } }}
+                    >
+                      <KeyboardArrowLeftIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Next page">
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label="Next page"
+                      disabled={safeCardsPage >= cardsTotalPages}
+                      onClick={() => setCardsPage(p => Math.min(cardsTotalPages, p + 1))}
+                      sx={{ color: '#2563eb', '&:hover': { bgcolor: 'rgba(37, 99, 235, 0.08)' }, '&.Mui-disabled': { color: 'text.disabled' } }}
+                    >
+                      <KeyboardArrowRightIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Last page">
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label="Last page"
+                      disabled={safeCardsPage >= cardsTotalPages}
+                      onClick={() => setCardsPage(cardsTotalPages)}
+                      sx={{ color: '#2563eb', '&:hover': { bgcolor: 'rgba(37, 99, 235, 0.08)' }, '&.Mui-disabled': { color: 'text.disabled' } }}
+                    >
+                      <LastPageIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
               </Box>
             </Paper>
           </Box>

@@ -996,69 +996,66 @@ export default function CustomerManagement({ showToast, searchQuery = '', onSear
           </div>
 
           {/* ── Customer Table Footer Pagination Bar ── */}
-          <div className="pagination-bar cust-pagination-bar cust-table-pagination-footer">
-            <span className="pagination-info">
-              Showing {customers.length === 0 ? 0 : ((custPage - 1) * CUSTS_PER_PAGE) + 1}–{Math.min(custPage * CUSTS_PER_PAGE, customers.length)} of {customers.length} customers
+          <div className="pagination-bar cust-pagination-bar cust-table-pagination-footer" role="navigation" aria-label="Customers table pagination">
+            <div className="pagination-size-wrap">
+              <span className="pagination-size-label">Rows per page:</span>
+              <select
+                className="pagination-size-select"
+                value={custsPageSizeKey}
+                onChange={(e) => { setCustsPageSizeKey(e.target.value); setCustPage(1); }}
+                aria-label="Rows per page"
+              >
+                <option value="5">5</option>
+                <option value="10">10</option>
+                <option value="20">20</option>
+                <option value="50">50</option>
+                <option value="all">All</option>
+              </select>
+            </div>
+            <span className="pagination-range">
+              {customers.length === 0 ? 0 : ((custPage - 1) * CUSTS_PER_PAGE) + 1}–{Math.min(custPage * CUSTS_PER_PAGE, customers.length)} of {customers.length}
             </span>
-            <div className="pagination-right">
-              <div className="pagination-size-wrap">
-                <label className="pagination-size-label">Show:</label>
-                <select
-                  className="pagination-size-select"
-                  value={custsPageSizeKey}
-                  onChange={(e) => { setCustsPageSizeKey(e.target.value); setCustPage(1); }}
-                >
-                  <option value="5">5</option>
-                  <option value="10">10</option>
-                  <option value="20">20</option>
-                  <option value="50">50</option>
-                  <option value="all">All</option>
-                </select>
-              </div>
-              <div className="pagination-controls">
-                <button
-                  className="pagination-btn"
-                  onClick={() => setCustPage(1)}
-                  disabled={custPage === 1}
-                  title="First page"
-                >«</button>
-                <button
-                  className="pagination-btn"
-                  onClick={() => setCustPage(p => Math.max(1, p - 1))}
-                  disabled={custPage === 1}
-                  title="Previous page"
-                >‹</button>
-                {Array.from({ length: custTotalPages }, (_, i) => i + 1)
-                  .filter(p => p === 1 || p === custTotalPages || Math.abs(p - custPage) <= 1)
-                  .reduce((acc, p, idx, arr) => {
-                    if (idx > 0 && arr[idx - 1] !== p - 1) acc.push('...');
-                    acc.push(p);
-                    return acc;
-                  }, [])
-                  .map((item, idx) =>
-                    item === '...' ? (
-                      <span key={`ellipsis-${idx}`} className="pagination-ellipsis">…</span>
-                    ) : (
-                      <button
-                        key={item}
-                        className={`pagination-btn pagination-num ${item === custPage ? 'active' : ''}`}
-                        onClick={() => setCustPage(item)}
-                      >{item}</button>
-                    )
-                  )}
-                <button
-                  className="pagination-btn"
-                  onClick={() => setCustPage(p => Math.min(custTotalPages, p + 1))}
-                  disabled={custPage === custTotalPages}
-                  title="Next page"
-                >›</button>
-                <button
-                  className="pagination-btn"
-                  onClick={() => setCustPage(custTotalPages)}
-                  disabled={custPage === custTotalPages}
-                  title="Last page"
-                >»</button>
-              </div>
+            <div className="pagination-controls">
+              <button
+                type="button"
+                className="pagination-icon-btn"
+                onClick={() => setCustPage(1)}
+                disabled={custPage <= 1}
+                title="First page"
+                aria-label="First page"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg>
+              </button>
+              <button
+                type="button"
+                className="pagination-icon-btn"
+                onClick={() => setCustPage(p => Math.max(1, p - 1))}
+                disabled={custPage <= 1}
+                title="Previous page"
+                aria-label="Previous page"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg>
+              </button>
+              <button
+                type="button"
+                className="pagination-icon-btn"
+                onClick={() => setCustPage(p => Math.min(custTotalPages, p + 1))}
+                disabled={custPage >= custTotalPages}
+                title="Next page"
+                aria-label="Next page"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg>
+              </button>
+              <button
+                type="button"
+                className="pagination-icon-btn"
+                onClick={() => setCustPage(custTotalPages)}
+                disabled={custPage >= custTotalPages}
+                title="Last page"
+                aria-label="Last page"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.59 7.41 10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" /></svg>
+              </button>
             </div>
           </div>
         </div>

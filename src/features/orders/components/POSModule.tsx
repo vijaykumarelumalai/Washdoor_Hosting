@@ -3278,69 +3278,66 @@ export default function POSModule({
                     ))}
                   </div>
                   {/* ── Cards View Pagination Bar ── */}
-                  <div className="pagination-bar pos-cards-pagination-bar">
-                    <span className="pagination-info">
-                      Showing {filteredOrders.length === 0 ? 0 : ((ordersPage - 1) * ORDERS_PER_PAGE) + 1}–{Math.min(ordersPage * ORDERS_PER_PAGE, filteredOrders.length)} of {filteredOrders.length} orders
+                  <div className="pagination-bar pos-cards-pagination-bar" role="navigation" aria-label="Orders cards pagination">
+                    <div className="pagination-size-wrap">
+                      <span className="pagination-size-label">Rows per page:</span>
+                      <select
+                        className="pagination-size-select"
+                        value={ordersPageSizeKey}
+                        onChange={(e) => { setOrdersPageSizeKey(e.target.value); setOrdersPage(1); }}
+                        aria-label="Rows per page"
+                      >
+                        <option value="5">5</option>
+                        <option value="10">10</option>
+                        <option value="20">20</option>
+                        <option value="50">50</option>
+                        <option value="all">All</option>
+                      </select>
+                    </div>
+                    <span className="pagination-range">
+                      {filteredOrders.length === 0 ? 0 : ((ordersPage - 1) * ORDERS_PER_PAGE) + 1}–{Math.min(ordersPage * ORDERS_PER_PAGE, filteredOrders.length)} of {filteredOrders.length}
                     </span>
-                    <div className="pagination-right">
-                      <div className="pagination-size-wrap">
-                        <label className="pagination-size-label">Show:</label>
-                        <select
-                          className="pagination-size-select"
-                          value={ordersPageSizeKey}
-                          onChange={(e) => { setOrdersPageSizeKey(e.target.value); setOrdersPage(1); }}
-                        >
-                          <option value="5">5</option>
-                          <option value="10">10</option>
-                          <option value="20">20</option>
-                          <option value="50">50</option>
-                          <option value="all">All</option>
-                        </select>
-                      </div>
-                      <div className="pagination-controls">
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setOrdersPage(1)}
-                          disabled={ordersPage === 1}
-                          title="First page"
-                        >«</button>
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setOrdersPage(p => Math.max(1, p - 1))}
-                          disabled={ordersPage === 1}
-                          title="Previous page"
-                        >‹</button>
-                        {Array.from({ length: ordersTotalPages }, (_, i) => i + 1)
-                          .filter(p => p === 1 || p === ordersTotalPages || Math.abs(p - ordersPage) <= 1)
-                          .reduce((acc, p, idx, arr) => {
-                            if (idx > 0 && arr[idx - 1] !== p - 1) acc.push('...');
-                            acc.push(p);
-                            return acc;
-                          }, [])
-                          .map((item, idx) =>
-                            item === '...' ? (
-                              <span key={`ellipsis-c-${idx}`} className="pagination-ellipsis">…</span>
-                            ) : (
-                              <button
-                                key={item}
-                                className={`pagination-btn pagination-num ${item === ordersPage ? 'active' : ''}`}
-                                onClick={() => setOrdersPage(item)}
-                              >{item}</button>
-                            )
-                          )}
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setOrdersPage(p => Math.min(ordersTotalPages, p + 1))}
-                          disabled={ordersPage === ordersTotalPages}
-                          title="Next page"
-                        >›</button>
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setOrdersPage(ordersTotalPages)}
-                          disabled={ordersPage === ordersTotalPages}
-                          title="Last page"
-                        >»</button>
-                      </div>
+                    <div className="pagination-controls">
+                      <button
+                        type="button"
+                        className="pagination-icon-btn"
+                        onClick={() => setOrdersPage(1)}
+                        disabled={ordersPage <= 1}
+                        title="First page"
+                        aria-label="First page"
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="pagination-icon-btn"
+                        onClick={() => setOrdersPage(p => Math.max(1, p - 1))}
+                        disabled={ordersPage <= 1}
+                        title="Previous page"
+                        aria-label="Previous page"
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="pagination-icon-btn"
+                        onClick={() => setOrdersPage(p => Math.min(ordersTotalPages, p + 1))}
+                        disabled={ordersPage >= ordersTotalPages}
+                        title="Next page"
+                        aria-label="Next page"
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="pagination-icon-btn"
+                        onClick={() => setOrdersPage(ordersTotalPages)}
+                        disabled={ordersPage >= ordersTotalPages}
+                        title="Last page"
+                        aria-label="Last page"
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.59 7.41 10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" /></svg>
+                      </button>
                     </div>
                   </div>
                 </>
@@ -6389,71 +6386,68 @@ export default function POSModule({
                     );
                   })()}
                 {/* ── Orders Table Footer Pagination Bar ── */}
-                <div className="pagination-bar pos-table-pagination-footer">
-                    <span className="pagination-info">
-                      Showing {filteredOrders.length === 0 ? 0 : ((ordersPage - 1) * ORDERS_PER_PAGE) + 1}–{Math.min(ordersPage * ORDERS_PER_PAGE, filteredOrders.length)} of {filteredOrders.length} orders
-                    </span>
-                    <div className="pagination-right">
-                      <div className="pagination-size-wrap">
-                        <label className="pagination-size-label">Show:</label>
-                        <select
-                          className="pagination-size-select"
-                          value={ordersPageSizeKey}
-                          onChange={(e) => { setOrdersPageSizeKey(e.target.value); setOrdersPage(1); }}
-                        >
-                          <option value="5">5</option>
-                          <option value="10">10</option>
-                          <option value="20">20</option>
-                          <option value="50">50</option>
-                          <option value="all">All</option>
-                        </select>
-                      </div>
-                      <div className="pagination-controls">
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setOrdersPage(1)}
-                          disabled={ordersPage === 1}
-                          title="First page"
-                        >«</button>
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setOrdersPage(p => Math.max(1, p - 1))}
-                          disabled={ordersPage === 1}
-                          title="Previous page"
-                        >‹</button>
-                        {Array.from({ length: ordersTotalPages }, (_, i) => i + 1)
-                          .filter(p => p === 1 || p === ordersTotalPages || Math.abs(p - ordersPage) <= 1)
-                          .reduce((acc, p, idx, arr) => {
-                            if (idx > 0 && arr[idx - 1] !== p - 1) acc.push('...');
-                            acc.push(p);
-                            return acc;
-                          }, [])
-                          .map((item, idx) =>
-                            item === '...' ? (
-                              <span key={`ellipsis-${idx}`} className="pagination-ellipsis">…</span>
-                            ) : (
-                              <button
-                                key={item}
-                                className={`pagination-btn pagination-num ${item === ordersPage ? 'active' : ''}`}
-                                onClick={() => setOrdersPage(item)}
-                              >{item}</button>
-                            )
-                          )}
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setOrdersPage(p => Math.min(ordersTotalPages, p + 1))}
-                          disabled={ordersPage === ordersTotalPages}
-                          title="Next page"
-                        >›</button>
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setOrdersPage(ordersTotalPages)}
-                          disabled={ordersPage === ordersTotalPages}
-                          title="Last page"
-                        >»</button>
-                      </div>
-                    </div>
+                <div className="pagination-bar pos-table-pagination-footer" role="navigation" aria-label="Orders table pagination">
+                  <div className="pagination-size-wrap">
+                    <span className="pagination-size-label">Rows per page:</span>
+                    <select
+                      className="pagination-size-select"
+                      value={ordersPageSizeKey}
+                      onChange={(e) => { setOrdersPageSizeKey(e.target.value); setOrdersPage(1); }}
+                      aria-label="Rows per page"
+                    >
+                      <option value="5">5</option>
+                      <option value="10">10</option>
+                      <option value="20">20</option>
+                      <option value="50">50</option>
+                      <option value="all">All</option>
+                    </select>
                   </div>
+                  <span className="pagination-range">
+                    {filteredOrders.length === 0 ? 0 : ((ordersPage - 1) * ORDERS_PER_PAGE) + 1}–{Math.min(ordersPage * ORDERS_PER_PAGE, filteredOrders.length)} of {filteredOrders.length}
+                  </span>
+                  <div className="pagination-controls">
+                    <button
+                      type="button"
+                      className="pagination-icon-btn"
+                      onClick={() => setOrdersPage(1)}
+                      disabled={ordersPage <= 1}
+                      title="First page"
+                      aria-label="First page"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="pagination-icon-btn"
+                      onClick={() => setOrdersPage(p => Math.max(1, p - 1))}
+                      disabled={ordersPage <= 1}
+                      title="Previous page"
+                      aria-label="Previous page"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="pagination-icon-btn"
+                      onClick={() => setOrdersPage(p => Math.min(ordersTotalPages, p + 1))}
+                      disabled={ordersPage >= ordersTotalPages}
+                      title="Next page"
+                      aria-label="Next page"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="pagination-icon-btn"
+                      onClick={() => setOrdersPage(ordersTotalPages)}
+                      disabled={ordersPage >= ordersTotalPages}
+                      title="Last page"
+                      aria-label="Last page"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.59 7.41 10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" /></svg>
+                    </button>
+                  </div>
+                </div>
                 </div>
               )}
             </>

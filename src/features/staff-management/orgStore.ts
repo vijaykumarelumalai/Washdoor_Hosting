@@ -31,15 +31,28 @@ const DEFAULT_STATE: OrgState = {
     { id: 'd3', name: 'Dry Clean', headId: '', active: true },
     { id: 'd4', name: 'Delivery', headId: '', active: true },
     { id: 'd5', name: 'Counter', headId: '', active: true },
+    { id: 'd6', name: 'Packing', headId: '', active: true },
+    { id: 'd7', name: 'Quality Check', headId: '', active: true },
+    { id: 'd8', name: 'Admin', headId: '', active: true },
   ],
   roles: [
     { id: 'r1', name: 'Laundry Operator', crmAccess: 'None', active: true },
     { id: 'r2', name: 'Delivery Staff', crmAccess: 'Limited', active: true },
-    { id: 'r3', name: 'Supervisor', crmAccess: 'Full', active: true },
-    { id: 'r4', name: 'Manager', crmAccess: 'Full', active: true },
+    { id: 'r3', name: 'Counter Executive', crmAccess: 'Limited', active: true },
+    { id: 'r4', name: 'Dry Clean Specialist', crmAccess: 'None', active: true },
+    { id: 'r5', name: 'Ironing Specialist', crmAccess: 'None', active: true },
+    { id: 'r6', name: 'Supervisor', crmAccess: 'Full', active: true },
+    { id: 'r7', name: 'Branch Manager', crmAccess: 'Full', active: true },
+    { id: 'r8', name: 'Manager', crmAccess: 'Full', active: true },
   ],
   branchManagers: {},
 };
+
+function mergeDefaults<T extends { name: string }>(stored: T[] | undefined, defaults: T[]): T[] {
+  if (!Array.isArray(stored) || stored.length === 0) return defaults;
+  const existing = new Set(stored.map(x => x.name.trim().toLowerCase()));
+  return [...stored, ...defaults.filter(d => !existing.has(d.name.trim().toLowerCase()))];
+}
 
 function loadOrgState(): OrgState {
   try {
@@ -47,8 +60,8 @@ function loadOrgState(): OrgState {
     if (!raw) return DEFAULT_STATE;
     const parsed = JSON.parse(raw) as Partial<OrgState>;
     return {
-      departments: Array.isArray(parsed.departments) && parsed.departments.length ? parsed.departments : DEFAULT_STATE.departments,
-      roles: Array.isArray(parsed.roles) && parsed.roles.length ? parsed.roles : DEFAULT_STATE.roles,
+      departments: mergeDefaults(parsed.departments, DEFAULT_STATE.departments),
+      roles: mergeDefaults(parsed.roles, DEFAULT_STATE.roles),
       branchManagers: parsed.branchManagers && typeof parsed.branchManagers === 'object' ? parsed.branchManagers : {},
     };
   } catch {
