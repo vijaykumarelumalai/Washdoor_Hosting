@@ -14,17 +14,23 @@ import {
   addDays,
   branchName,
   calc,
+  dayClosureKey,
   dayStatus,
   empOf,
   exportTabularData,
   fmt,
+  fmtDur,
   formatMinutesToHHMM,
+  getDayClosure,
   hm,
+  isDayClosed,
   isMonthLocked,
   mins,
   money,
   parseOtHours,
+  performanceFor,
   removeOvertimeRequest,
+  requiredShiftMinutes,
   resolveEmployeeDateOvertime,
   resolveRegisterRowStatus,
   setStatus,
@@ -204,7 +210,11 @@ function excludeLeaveDate(leaves: LeaveRecord[], empId: string, date: string): L
 export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
   const { user } = useAuth();
   const roles = (user?.roles ?? []).map(r => r.toLowerCase());
-  const canEditAttendance = roles.length === 0 || roles.some(role => ['admin', 'owner', 'manager', 'supervisor'].includes(role));
+  // Preserve existing behavior (empty roles => allowed) while explicitly recognizing admin/super-user.
+  const canEditAttendance = roles.length === 0 || roles.some(role => ['admin', 'owner', 'manager', 'supervisor', 'super_user', 'superuser', 'super-admin', 'superadmin']);
+  const isAdminLike = roles.some(role => ['admin', 'owner', 'super_user', 'superuser', 'super-admin', 'superadmin']);
+  const canCloseAttendance = isAdminLike; // Close/Reopen restricted to Admin/Super User as requested
+  const actorName = user?.name || user?.email || 'Admin';
 
   const [draft, setDraft] = useState<RegisterFilters>(initialFilters);
   const [applied, setApplied] = useState<RegisterFilters>(initialFilters);
@@ -215,10 +225,20 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
   const [viewEmpId, setViewEmpId] = useState('');
   const [rejectTarget, setRejectTarget] = useState<{ empId: string; empName: string; ot: EmployeeDateOvertimeInfo } | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [inlineEdit, setInlineEdit] = useState<{ empId: string; field: 'in' | 'out'; value: string } | null>(null);
+  const [tipEmpId, setTipEmpId] = useState('');
+  const [closeDialogOpen, setCloseDialogOpen] = useState(false);
 
-  const locked = isMonthLocked(db, applied.date);
+  const monthLocked = isMonthLocked(db, applied.date);
+  const closureScopeBranch = applied.branch || ''; // '' means all branches (explicitly shown in UI)
+  const dayClosure = getDayClosure(db, applied.date, closureScopeBranch);
+  const dayClosed = dayClosure.closed;
+  const locked = monthLocked || dayClosed;
   const monthKey = applied.date.slice(0, 7);
   const depts = [...new Set(db.employees.map(e => e.dept))].sort((a, b) => a.localeCompare(b));
+
+  const isRowClosed = (emp: Employee): boolean => isDayClosed(db, applied.date, emp.branchId) || isDayClosed(db, applied.date, '');
+  const isRowLocked = (emp: Employee): boolean => monthLocked || isRowClosed(emp);
 
   const needle = search.trim().toLowerCase();
   const rows = db.employees
@@ -252,9 +272,10 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
   });
 
   useEffect(() => {
-    if (!markOpen && !viewEmpId && !rejectTarget) return undefined;
+    if (!markOpen && !viewEmpId && !rejectTarget && !inlineEdit) return undefined;
     const onKey = (ev: KeyboardEvent): void => {
       if (ev.key === 'Escape') {
+        if (inlineEdit) { setInlineEdit(null); return; }
         setMarkOpen(false);
         setViewEmpId('');
         setRejectTarget(null);
@@ -262,7 +283,7 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [markOpen, viewEmpId, rejectTarget]);
+  }, [markOpen, viewEmpId, rejectTarget, inlineEdit]);
 
   useEffect(() => {
     if (!viewEmpId) return undefined;
@@ -337,6 +358,10 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       onNotify?.(`Month ${date.slice(0, 7)} is locked. Unlock it in Employee Attendance first.`);
       return;
     }
+    if (isDayClosed(db, date, emp.branchId) || isDayClosed(db, date, '')) {
+      onNotify?.(`Attendance is closed for ${date}. Reopen to make changes.`);
+      return;
+    }
     if (kind === 'Leave') {
       applyLeave(emp, date, 'Quick marked LV from Daily Attendance Register');
       return;
@@ -392,6 +417,10 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       onNotify?.('No employees are available to mark.');
       return;
     }
+    if (dayClosed) {
+      onNotify?.(`Attendance is closed for ${applied.date}. Reopen to make changes.`);
+      return;
+    }
     const baseId = empId ?? rows[0]?.e.id ?? db.employees[0]?.id;
     setMarkMode('create');
     setMarkForm(blankMark(db, applied.date, baseId));
@@ -405,6 +434,11 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     }
     if (isMonthLocked(db, applied.date)) {
       onNotify?.(`Month ${applied.date.slice(0, 7)} is locked. Unlock it in Employee Attendance first.`);
+      return;
+    }
+    const emp = empOf(db, empId);
+    if (emp && (isDayClosed(db, applied.date, emp.branchId) || isDayClosed(db, applied.date, ''))) {
+      onNotify?.(`Attendance is closed for ${applied.date}. Reopen to make changes.`);
       return;
     }
     setMarkMode('edit');
@@ -479,6 +513,10 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     }
     if (isMonthLocked(db, markForm.date)) {
       onNotify?.(`Month ${markForm.date.slice(0, 7)} is locked. Unlock it in Employee Attendance first.`);
+      return;
+    }
+    if (isDayClosed(db, markForm.date, emp.branchId) || isDayClosed(db, markForm.date, '')) {
+      onNotify?.(`Attendance is closed for ${markForm.date}. Reopen to make changes.`);
       return;
     }
     if (markForm.status === 'Leave') {
@@ -563,6 +601,7 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       onNotify?.(`Month ${applied.date.slice(0, 7)} is locked. Unlock it in Employee Attendance first.`);
       return;
     }
+    if (dayClosed) { onNotify?.(`Attendance is closed for ${applied.date}. Reopen to make changes.`); return; }
     if (ot.kind === 'rec') {
       act(
         `Overtime approved: ${empName}`,
@@ -591,12 +630,14 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       onNotify?.(`Month ${applied.date.slice(0, 7)} is locked. Unlock it in Employee Attendance first.`);
       return;
     }
+    if (dayClosed) { onNotify?.(`Attendance is closed for ${applied.date}. Reopen to make changes.`); return; }
     setRejectTarget({ empId, empName, ot });
     setRejectReason('');
   };
 
   const confirmRejectOvertime = (): void => {
     if (!rejectTarget) return;
+    if (dayClosed) { onNotify?.(`Attendance is closed for ${applied.date}. Reopen to make changes.`); return; }
     const reason = rejectReason.trim();
     if (!reason) return;
     if (rejectTarget.ot.kind === 'rec') {
@@ -618,6 +659,130 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     }
     setRejectTarget(null);
     setRejectReason('');
+  };
+
+  const closureScopeLabel = closureScopeBranch ? branchName(db, closureScopeBranch) : 'All branches';
+  const closureSummaryRows = db.employees
+    .filter(e => !applied.branch || e.branchId === applied.branch)
+    .filter(e => !applied.dept || e.dept === applied.dept)
+    .map(e => {
+      const s = dayStatus(db, e, applied.date);
+      const sh = shiftOf(db, e);
+      const c = s.rec ? calc(s.rec, sh, db.settings) : null;
+      const ot = resolveEmployeeDateOvertime(db, e, applied.date);
+      return { e, s, c, ot };
+    });
+  const closureSummary = {
+    total: closureSummaryRows.length,
+    present: closureSummaryRows.filter(x => x.s.label === 'Present' || x.s.label === 'Worked on Holiday').length,
+    late: closureSummaryRows.filter(x => x.s.label === 'Late').length,
+    absent: closureSummaryRows.filter(x => x.s.label === 'Absent' || (!x.s.rec && resolveRegisterRowStatus(x.s) === 'Unmarked')).length,
+    halfDay: closureSummaryRows.filter(x => x.s.label === 'Half-day').length,
+    missingIn: closureSummaryRows.filter(x => Boolean(x.s.rec?.out) && !x.s.rec?.in).length,
+    missingOut: closureSummaryRows.filter(x => Boolean(x.s.rec?.in) && !x.s.rec?.out).length,
+    incomplete: closureSummaryRows.filter(x => !x.s.rec || !x.s.rec.in || !x.s.rec.out).length,
+    overtime: closureSummaryRows.filter(x => (x.ot?.minutes ?? 0) > 0).length,
+  };
+
+  const startInlineTimeEdit = (emp: Employee, field: 'in' | 'out', currentValue: string): void => {
+    if (!canEditAttendance) { onNotify?.('You are not authorized to edit attendance.'); return; }
+    if (isRowLocked(emp)) { onNotify?.(dayClosed ? `Attendance is closed for ${applied.date}. Reopen to make changes.` : `Month ${monthKey} is locked.`); return; }
+    // Independent inline edit: only the clicked time column enters edit mode.
+    setInlineEdit({ empId: emp.id, field, value: currentValue || '' });
+  };
+
+  const cancelInlineTimeEdit = (): void => { setInlineEdit(null); };
+
+  const saveInlineTimeEdit = (emp: Employee): void => {
+    if (!inlineEdit || inlineEdit.empId !== emp.id) return;
+    if (!canEditAttendance) { onNotify?.('You are not authorized to edit attendance.'); return; }
+    if (isRowLocked(emp)) { onNotify?.(dayClosed ? `Attendance is closed for ${applied.date}. Reopen to make changes.` : `Month ${monthKey} is locked.`); return; }
+
+    const prev = dayStatus(db, emp, applied.date);
+    const field = inlineEdit.field;
+    const raw = inlineEdit.value.trim();
+    if (raw && !/^\d{2}:\d{2}$/.test(raw)) {
+      onNotify?.(field === 'in' ? 'Check-in time is invalid.' : 'Check-out time is invalid.');
+      return;
+    }
+    const inT = field === 'in' ? raw : (prev.rec?.in ?? '');
+    const outT = field === 'out' ? raw : (prev.rec?.out ?? '');
+    // Allow partial (one side) but validate ordering when both present.
+    if (inT && outT && mins(outT) <= mins(inT)) { onNotify?.('Check-out must be after check-in.'); return; }
+
+    const sh = shiftOf(db, emp);
+    const breakMin = prev.rec?.breakMin ?? (inT && outT ? sh.breakMin : 0);
+    const workedMin = (inT && outT) ? Math.max(0, mins(outT) - mins(inT) - breakMin) : 0;
+    const lateMin = inT ? Math.max(0, mins(inT) - mins(sh.start) - db.settings.graceMin) : 0;
+    const halfByHours = workedMin > 0 && workedMin >= db.settings.halfDayHours * 60 && workedMin < db.settings.fullDayHours * 60;
+
+    // Determine status from actual times (independent of overtime). Late is still Present-family.
+    let statusOverride: 'Present' | 'Absent' | 'Half-day' = 'Present';
+    if (!inT && !outT) statusOverride = 'Absent';
+    else if (halfByHours) statusOverride = 'Half-day';
+    else statusOverride = 'Present';
+    const labelAfter = statusOverride === 'Half-day' ? 'Half-day' : (lateMin > 0 ? 'Late' : 'Present');
+
+    act(
+      `Inline time edit: ${emp.name} (${applied.date})`,
+      d => upsertRec(d, {
+        empId: emp.id,
+        date: applied.date,
+        in: inT,
+        out: outT,
+        breakMin,
+        source: prev.rec?.source ?? 'Manual',
+        statusOverride,
+        halfDayPart: statusOverride === 'Half-day' ? (prev.rec?.halfDayPart ?? 'First-half') : undefined,
+        remarks: prev.rec?.remarks ?? '',
+      }),
+      {
+        category: 'Correction',
+        actor: actorName,
+        oldValue: `${prev.rec?.in || '-'} - ${prev.rec?.out || '-'}`,
+        newValue: `${inT || '-'} - ${outT || '-'} (${labelAfter})`,
+      }
+    );
+    setInlineEdit(null);
+    onNotify?.(`Attendance updated for ${emp.name}. Working hours recalculated.`);
+  };
+
+  const confirmCloseDay = (): void => {
+    if (!canCloseAttendance) { onNotify?.('Only Admin/Super User can close attendance.'); return; }
+    if (monthLocked) { onNotify?.(`Month ${monthKey} is locked.`); return; }
+    const key = dayClosureKey(applied.date, closureScopeBranch);
+    if (db.dayClosures?.[key]?.closed) { onNotify?.('Attendance is already closed for this date/branch.'); setCloseDialogOpen(false); return; }
+    act(
+      `Attendance closed: ${applied.date} (${closureScopeLabel})`,
+      d => ({
+        ...d,
+        dayClosures: {
+          ...(d.dayClosures ?? {}),
+          [key]: { closed: true, closedAt: new Date().toLocaleString(), closedBy: actorName, branchId: closureScopeBranch, date: applied.date, reason: 'Daily attendance closed' },
+        },
+      }),
+      { category: 'System', actor: actorName, newValue: `Closed ${applied.date} ${closureScopeLabel}` }
+    );
+    setCloseDialogOpen(false);
+    onNotify?.(`Attendance closed for ${applied.date} (${closureScopeLabel}).`);
+  };
+
+  const reopenDay = (): void => {
+    if (!canCloseAttendance) { onNotify?.('Only Admin/Super User can reopen attendance.'); return; }
+    const key = dayClosureKey(applied.date, closureScopeBranch);
+    if (!db.dayClosures?.[key]?.closed) { onNotify?.('Attendance is not closed for this date/branch.'); return; }
+    act(
+      `Attendance reopened: ${applied.date} (${closureScopeLabel})`,
+      d => ({
+        ...d,
+        dayClosures: {
+          ...(d.dayClosures ?? {}),
+          [key]: { ...(d.dayClosures?.[key] ?? { closed: false, closedAt: '', closedBy: '', branchId: closureScopeBranch, date: applied.date }), closed: false, closedAt: '', closedBy: actorName, reason: 'Reopened' },
+        },
+      }),
+      { category: 'System', actor: actorName, oldValue: `Closed ${applied.date} ${closureScopeLabel}`, newValue: 'Reopened' }
+    );
+    onNotify?.(`Attendance reopened for ${applied.date} (${closureScopeLabel}).`);
   };
 
   const exportRegister = (): void => {
@@ -749,8 +914,17 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
         <div className="att-banner warn">
           <div className="att-banner-msg">
             <Icon name="lock" size={16} />
-            <span>Attendance for <strong>{monthKey}</strong> is locked. Unlock it from Employee Attendance to mark or edit.</span>
+            <span>
+              {dayClosed
+                ? <>Attendance for <strong>{applied.date}</strong> ({closureScopeLabel}) is <strong>Closed</strong>{dayClosure.closedBy ? ` by ${dayClosure.closedBy}` : ''}{dayClosure.closedAt ? ` at ${dayClosure.closedAt}` : ''}. Reopen to make changes.</>
+                : <>Attendance for <strong>{monthKey}</strong> is locked. Unlock it from Employee Attendance to mark or edit.</>}
+            </span>
           </div>
+          {dayClosed && canCloseAttendance && (
+            <div className="att-banner-act">
+              <button type="button" className="mini" onClick={reopenDay}>Reopen Attendance</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -790,6 +964,16 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
             >
               <Icon name="send" size={13} /> Send Report
             </button>
+            {canCloseAttendance && !dayClosed && (
+              <button type="button" className="mini" onClick={() => setCloseDialogOpen(true)} disabled={!rows.length || monthLocked} title="Close attendance for this date/branch">
+                <Icon name="lock" size={13} /> Close Attendance
+              </button>
+            )}
+            {canCloseAttendance && dayClosed && (
+              <button type="button" className="mini" onClick={reopenDay} title="Reopen attendance for this date/branch">
+                <Icon name="unlock" size={13} /> Reopen Attendance
+              </button>
+            )}
             <button
               type="button"
               className="primary"
@@ -844,13 +1028,62 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
           head={registerHead}
           visibleIndices={registerCols.visibleIndices}
           empty="No employees match the selected filters."
-          rowClasses={rows.map(({ s }) => rowClassForStatus(resolveRegisterRowStatus(s)))}
+          rowClasses={rows.map(({ e, s }) => {
+            const base = rowClassForStatus(resolveRegisterRowStatus(s));
+            const st = dayStatus(db, e, applied.date);
+            const rec = st.rec;
+            const hasPunch = Boolean(rec?.in && rec?.out);
+            if (!hasPunch) return base;
+            const worked = calc(rec!, shiftOf(db, e), db.settings).worked;
+            const req = requiredShiftMinutes(db, e);
+            const perf = performanceFor(worked, req, true);
+            return `${base} att-perf-${perf.status}`;
+          })}
           rows={rows.map(({ e, s }) => {
             const sh = shiftOf(db, e);
             const c = s.rec ? calc(s.rec, sh, db.settings) : null;
             const ot = resolveEmployeeDateOvertime(db, e, applied.date);
             const active = activeKindOf(s);
-            const disabled = !canEditAttendance || locked;
+            const rowLocked = !canEditAttendance || isRowLocked(e);
+            const disabled = rowLocked;
+            const isEditingIn = inlineEdit?.empId === e.id && inlineEdit.field === 'in';
+            const isEditingOut = inlineEdit?.empId === e.id && inlineEdit.field === 'out';
+            const hasPunch = Boolean(s.rec?.in && s.rec?.out);
+            const workedMin = c?.worked ?? 0;
+            const reqMin = requiredShiftMinutes(db, e);
+            const perf = performanceFor(workedMin, reqMin, hasPunch);
+            const pct = reqMin > 0 ? Math.min(100, Math.round((workedMin / reqMin) * 100)) : 0;
+            const extraLabel = perf.extraMin > 0 ? `+${fmtDur(perf.extraMin)}` : (perf.shortMin > 0 ? `-${fmtDur(perf.shortMin)}` : 'On target');
+            const tipOpen = tipEmpId === e.id;
+            const toggleTip = () => setTipEmpId(cur => cur === e.id ? '' : e.id);
+            const perfLabel = perf.status === 'below' ? 'Below Shift' : perf.status === 'complete' ? 'Completed' : perf.status === 'overtime60' ? '1h+ Overtime' : perf.status === 'overtime30' ? 'Overtime' : 'No Punch';
+
+            const workCell = (
+              <div key={`${e.id}-work`} className={`att-work-cell ${tipOpen ? 'open' : ''}`} onMouseEnter={() => setTipEmpId(e.id)} onMouseLeave={() => setTipEmpId(cur => cur === e.id ? '' : cur)}>
+                <button type="button" className="att-work-trigger" onClick={toggleTip} aria-expanded={tipOpen} aria-label={`Attendance details for ${e.name} on ${applied.date}`}>
+                  <span className="att-work-hours">{hasPunch ? hm(workedMin) : '-'}</span>
+                  <span className={`att-perf-pill ${perf.status}`}>{perfLabel}</span>
+                </button>
+                <div className="att-work-bar" aria-hidden="true"><div className={`att-work-bar-fill ${perf.status}`} style={{ width: `${hasPunch ? pct : 0}%` }} /></div>
+                <div className="att-work-meta">
+                  <span>{hasPunch ? `${pct}% of ${fmtDur(reqMin)}` : `Req ${fmtDur(reqMin)}`}</span>
+                  {hasPunch && <span className={`att-work-delta ${perf.extraMin > 0 ? 'over' : perf.shortMin > 0 ? 'under' : 'ok'}`}>{extraLabel}</span>}
+                </div>
+                {tipOpen && (
+                  <div className="att-hovercard" role="status">
+                    <div className="att-hovercard-title">{e.name}</div>
+                    <div className="att-hovercard-row"><span>Date</span><strong>{applied.date}</strong></div>
+                    <div className="att-hovercard-row"><span>Check-in</span><strong>{s.rec?.in || '-'}</strong></div>
+                    <div className="att-hovercard-row"><span>Check-out</span><strong>{s.rec?.out || '-'}</strong></div>
+                    <div className="att-hovercard-row"><span>Required Shift</span><strong>{fmtDur(reqMin)}</strong></div>
+                    <div className="att-hovercard-row"><span>Total Working Hours</span><strong>{hasPunch ? hm(workedMin) : '-'}</strong></div>
+                    <div className="att-hovercard-row"><span>Extra / Overtime</span><strong>{perf.extraMin > 0 ? `+${fmtDur(perf.extraMin)}` : '0m'}</strong></div>
+                    <div className="att-hovercard-row"><span>Status</span><strong>{resolveRegisterRowStatus(s)}{perf.extraMin > 0 ? ' + Overtime' : ''}</strong></div>
+                  </div>
+                )}
+              </div>
+            );
+
             return [
               <span key={`${e.id}-emp`} className="att-emp-cell" data-emp-id={e.code?.trim() || e.id}>
                 <strong>{e.name}</strong>
@@ -879,9 +1112,29 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
                 ))}
               </span>,
               sh.name,
-              s.rec?.in || '-',
-              s.rec?.out || '-',
-              c && s.rec?.out ? hm(c.worked) : '-',
+              isEditingIn ? (
+                <span key={`${e.id}-in`} className="att-inline-time-wrap">
+                  <input type="time" className="att-inline-time" value={inlineEdit?.value ?? ''} onChange={ev => setInlineEdit(cur => (cur && cur.empId === e.id && cur.field === 'in') ? { ...cur, value: ev.target.value } : cur)} aria-label={`Check-in for ${e.name}`} autoFocus />
+                  <button type="button" className="att-icon-action ok" onClick={() => saveInlineTimeEdit(e)} title="Save check-in" aria-label={`Save check-in for ${e.name}`}><Icon name="check" size={13} /></button>
+                  <button type="button" className="att-icon-action no" onClick={cancelInlineTimeEdit} title="Cancel" aria-label={`Cancel check-in edit for ${e.name}`}><Icon name="close" size={13} /></button>
+                </span>
+              ) : (
+                <button key={`${e.id}-in`} type="button" className="att-time-cell-btn" onClick={() => startInlineTimeEdit(e, 'in', s.rec?.in || '')} disabled={disabled} title={disabled ? (s.rec?.in || '-') : 'Click to edit check-in'} aria-label={`Edit check-in for ${e.name}`}>
+                  {s.rec?.in || '-'}
+                </button>
+              ),
+              isEditingOut ? (
+                <span key={`${e.id}-out`} className="att-inline-time-wrap">
+                  <input type="time" className="att-inline-time" value={inlineEdit?.value ?? ''} onChange={ev => setInlineEdit(cur => (cur && cur.empId === e.id && cur.field === 'out') ? { ...cur, value: ev.target.value } : cur)} aria-label={`Check-out for ${e.name}`} autoFocus />
+                  <button type="button" className="att-icon-action ok" onClick={() => saveInlineTimeEdit(e)} title="Save check-out" aria-label={`Save check-out for ${e.name}`}><Icon name="check" size={13} /></button>
+                  <button type="button" className="att-icon-action no" onClick={cancelInlineTimeEdit} title="Cancel" aria-label={`Cancel check-out edit for ${e.name}`}><Icon name="close" size={13} /></button>
+                </span>
+              ) : (
+                <button key={`${e.id}-out`} type="button" className="att-time-cell-btn" onClick={() => startInlineTimeEdit(e, 'out', s.rec?.out || '')} disabled={disabled} title={disabled ? (s.rec?.out || '-') : 'Click to edit check-out'} aria-label={`Edit check-out for ${e.name}`}>
+                  {s.rec?.out || '-'}
+                </button>
+              ),
+              workCell,
               <span key={`${e.id}-ot-det`} className="att-ot-details" title={ot?.details}>{ot ? ot.details : '-'}</span>,
               ot ? hm(ot.minutes) : '-',
               ot ? money(ot.amount) : '-',
@@ -916,19 +1169,19 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
                 <button
                   type="button"
                   className="att-icon-action"
-                  onClick={() => openEdit(e.id)}
+                  onClick={() => { cancelInlineTimeEdit(); openEdit(e.id); }}
                   disabled={disabled}
-                  title={disabled ? 'Edit disabled (locked or unauthorized)' : `Edit attendance & overtime for ${e.name}`}
-                  aria-label={`Edit attendance and overtime for ${e.name}`}
+                  title={disabled ? 'Edit disabled (locked/closed or unauthorized)' : `Edit attendance for ${e.name}`}
+                  aria-label={`Edit attendance for ${e.name}`}
                 >
                   <Icon name="pencil" size={15} />
                 </button>
                 <button
                   type="button"
                   className="att-icon-action"
-                  onClick={() => setViewEmpId(e.id)}
-                  title={`View attendance & overtime details for ${e.name}`}
-                  aria-label={`View attendance and overtime details for ${e.name}`}
+                  onClick={() => { cancelInlineTimeEdit(); setViewEmpId(e.id); }}
+                  title={`View attendance details for ${e.name}`}
+                  aria-label={`View attendance details for ${e.name}`}
                 >
                   <Icon name="eye" size={15} />
                 </button>
@@ -944,8 +1197,44 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
           <span className="att-reg-leg-item"><i className="att-reg-swatch absent" aria-hidden="true" /> <strong>A</strong> Absent</span>
           <span className="att-reg-leg-item"><i className="att-reg-swatch halfday" aria-hidden="true" /> <strong>HD</strong> Half-day</span>
           <span className="att-reg-leg-item"><i className="att-reg-swatch unmarked" aria-hidden="true" /> Unmarked</span>
+          <span className="att-reg-legend-lbl" style={{ marginLeft: 8 }}>Perf:</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-below" aria-hidden="true" /> Below 8h</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-complete" aria-hidden="true" /> 8h Complete</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-ot30" aria-hidden="true" /> +30m OT</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-ot60" aria-hidden="true" /> +1h OT</span>
         </div>
       </Card>
+
+      {closeDialogOpen && (
+        <div className="att-modal-overlay" role="presentation" onClick={ev => { if (ev.target === ev.currentTarget) setCloseDialogOpen(false); }}>
+          <div className="att-modal" role="dialog" aria-modal="true" aria-labelledby="att-close-title">
+            <div className="att-modal-head">
+              <h3 id="att-close-title">Close Attendance for the Day</h3>
+              <button type="button" className="att-modal-close" onClick={() => setCloseDialogOpen(false)} aria-label="Close"><Icon name="close" size={16} /></button>
+            </div>
+            <div className="att-modal-body">
+              <p className="att-note">Date: <strong>{applied.date}</strong> &nbsp;|&nbsp; Branch: <strong>{closureScopeLabel}</strong></p>
+              <p className="att-note">Closing will lock attendance for this date/branch. Only Admin/Super User can reopen (audit logged).</p>
+              <div className="att-close-summary">
+                <div className="att-close-sum-item"><span>Total Employees</span><strong>{closureSummary.total}</strong></div>
+                <div className="att-close-sum-item ok"><span>Present</span><strong>{closureSummary.present}</strong></div>
+                <div className="att-close-sum-item warn"><span>Late</span><strong>{closureSummary.late}</strong></div>
+                <div className="att-close-sum-item bad"><span>Absent / Unmarked</span><strong>{closureSummary.absent}</strong></div>
+                <div className="att-close-sum-item info"><span>Half Day</span><strong>{closureSummary.halfDay}</strong></div>
+                <div className="att-close-sum-item warn"><span>Missing Check-in</span><strong>{closureSummary.missingIn}</strong></div>
+                <div className="att-close-sum-item warn"><span>Missing Check-out</span><strong>{closureSummary.missingOut}</strong></div>
+                <div className="att-close-sum-item bad"><span>Incomplete Records</span><strong>{closureSummary.incomplete}</strong></div>
+                <div className="att-close-sum-item ok"><span>With Overtime</span><strong>{closureSummary.overtime}</strong></div>
+              </div>
+              {closureSummary.incomplete > 0 && <p className="att-ot-error" role="status">⚠ {closureSummary.incomplete} record(s) are incomplete. You can still close, or cancel to correct them.</p>}
+            </div>
+            <div className="att-modal-foot">
+              <button type="button" className="mini" onClick={() => setCloseDialogOpen(false)}>Cancel</button>
+              <button type="button" className="primary" onClick={confirmCloseDay} disabled={!canCloseAttendance || monthLocked}>Confirm Closure</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {markOpen && (
         <div

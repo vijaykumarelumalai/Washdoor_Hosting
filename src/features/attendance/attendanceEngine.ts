@@ -237,6 +237,7 @@ export function seed(): AttendanceDb {
     otStatus: {},
     otReasons: {},
     monthLocks: {},
+    dayClosures: {},
     payroll: {},
     templates: defaultTemplates(),
     notificationLogs: [],
@@ -288,6 +289,7 @@ function normalizeDb(raw: Partial<AttendanceDb>): AttendanceDb {
     otRequests: raw.otRequests ?? base.otRequests,
     otReasons: raw.otReasons ?? {},
     monthLocks: raw.monthLocks ?? {},
+    dayClosures: (raw as Partial<AttendanceDb>).dayClosures ?? {},
     templates: raw.templates?.length ? raw.templates : base.templates,
     notificationLogs: raw.notificationLogs ?? [],
     regs: (raw.regs ?? base.regs).map(r => ({ ...r, type: r.type ?? 'Missed Check-out' })),
@@ -392,6 +394,60 @@ export const branchName = (db: AttendanceDb, id: Id): string =>
 export const isMonthLocked = (db: AttendanceDb, dateOrMonth: string): boolean =>
   Boolean(db.monthLocks[dateOrMonth.slice(0, 7)]?.locked);
 
+export function dayClosureKey(date: string, branchId: string): string {
+  return `${date}__${branchId || 'all'}`;
+}
+
+export function isDayClosed(db: AttendanceDb, date: string, branchId: string): boolean {
+  const key = dayClosureKey(date, branchId);
+  const direct = db.dayClosures?.[key];
+  if (direct?.closed) return true;
+  // Legacy/global closure (all branches)
+  const all = db.dayClosures?.[dayClosureKey(date, '')];
+  return Boolean(all?.closed);
+}
+
+export function getDayClosure(db: AttendanceDb, date: string, branchId: string): { closed: boolean; closedAt: string; closedBy: string } {
+  const key = dayClosureKey(date, branchId);
+  const direct = db.dayClosures?.[key];
+  if (direct?.closed) return { closed: true, closedAt: direct.closedAt, closedBy: direct.closedBy };
+  const all = db.dayClosures?.[dayClosureKey(date, '')];
+  if (all?.closed) return { closed: true, closedAt: all.closedAt, closedBy: all.closedBy };
+  return { closed: false, closedAt: '', closedBy: '' };
+}
+
+export type PerfStatus = 'below' | 'complete' | 'overtime30' | 'overtime60' | 'none';
+
+export interface PerfInfo {
+  status: PerfStatus;
+  label: string;
+  requiredMin: number;
+  workedMin: number;
+  extraMin: number;
+  shortMin: number;
+}
+
+/** Computes performance vs required shift duration (independent of attendance status). */
+export function performanceFor(workedMin: number, requiredMin: number, hasPunch: boolean): PerfInfo {
+  if (!hasPunch) return { status: 'none', label: '-', requiredMin, workedMin: 0, extraMin: 0, shortMin: 0 };
+  const extraMin = Math.max(0, workedMin - requiredMin);
+  const shortMin = Math.max(0, requiredMin - workedMin);
+  if (extraMin >= 60) return { status: 'overtime60', label: `+${fmtDur(extraMin)} Extra`, requiredMin, workedMin, extraMin, shortMin: 0 };
+  if (extraMin >= 30) return { status: 'overtime30', label: `+${fmtDur(extraMin)} Extra`, requiredMin, workedMin, extraMin, shortMin: 0 };
+  if (extraMin > 0) return { status: 'overtime30', label: `+${fmtDur(extraMin)} Extra`, requiredMin, workedMin, extraMin, shortMin: 0 };
+  if (shortMin > 0) return { status: 'below', label: `${fmtDur(shortMin)} remaining`, requiredMin, workedMin, extraMin: 0, shortMin };
+  return { status: 'complete', label: 'Completed', requiredMin, workedMin, extraMin: 0, shortMin: 0 };
+}
+
+/** Required shift minutes for an employee (break-adjusted). */
+export function requiredShiftMinutes(db: AttendanceDb, e: Employee): number {
+  const sh = db.shifts.find(s => s.id === e.shiftId) ?? db.shifts[0];
+  if (!sh) return Math.round((db.settings.workHours || 8) * 60);
+  const span = Math.max(0, mins(sh.end) - mins(sh.start) - (sh.breakMin || 0));
+  // Prefer actual shift span; fall back to configured workHours.
+  return span > 0 ? span : Math.round((db.settings.workHours || 8) * 60);
+}
+
 export function calc(r: AttendanceRecord, sh: Shift, s: AttendanceSettings): ComputedRecord {
   if (r.statusOverride === 'Absent') {
     return { worked: 0, late: 0, early: 0, ot: 0, missingIn: false, missingOut: false, isHalfDay: false };
@@ -446,8 +502,12 @@ export function dayStatus(db: AttendanceDb, e: Employee, date: string): DayStatu
   if (rec) {
     if (rec.statusOverride === 'Absent') return { label: 'Absent', rec };
     const c = calc(rec, shiftOf(db, e), db.settings);
-    if (rec.statusOverride === 'Half-day' || c.isHalfDay) return { label: 'Half-day', rec };
+    if (rec.statusOverride === 'Half-day') return { label: 'Half-day', rec };
+    // Explicit Present override means the user marked Present/Late; keep that intent
+    // even if late-arrival minutes reduce computed hours into the half-day range.
     if (rec.statusOverride === 'Present') return { label: c.late > 0 ? 'Late' : 'Present', rec };
+    // No explicit override: auto-detect half-day from computed hours.
+    if (c.isHalfDay) return { label: 'Half-day', rec };
     return { label: c.late > 0 ? 'Late' : 'Present', rec };
   }
 
@@ -459,14 +519,16 @@ export type RegisterRowStatus = 'Present' | 'Late' | 'Absent' | 'Half-day' | 'Un
 /**
  * Resolves the actual marked attendance status for the Daily Attendance Register row.
  * Unmarked rows (`!s.rec`) are returned as `'Unmarked'` rather than `'Absent'`.
+ * Explicit statusOverride is honored first so quick-mark selection and row tint stay in sync.
  */
 export function resolveRegisterRowStatus(s: DayStatusResult): RegisterRowStatus {
   if (!s.rec) return 'Unmarked';
-  if (s.rec.statusOverride === 'Absent') return 'Absent';
-  if (s.label === 'Half-day' || s.rec.statusOverride === 'Half-day') return 'Half-day';
+  if (s.rec.statusOverride === 'Absent' || s.label === 'Absent') return 'Absent';
+  if (s.rec.statusOverride === 'Half-day' || s.label === 'Half-day') return 'Half-day';
   if (s.label === 'Late') return 'Late';
   if (s.label === 'Present' || s.label === 'Worked on Holiday') return 'Present';
-  return 'Unmarked';
+  // Fallback for any other recorded-but-unclassified state: treat as Present-marked.
+  return 'Present';
 }
 
 export type MatrixStatusCode = 'Present' | 'Absent' | 'Half-day' | 'No Entry';

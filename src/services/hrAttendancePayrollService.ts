@@ -9,6 +9,7 @@ import type {
   AttendanceSettings,
   Branch,
   CompOff,
+  DayClosure,
   DecisionStatus,
   Employee as AttEmployee,
   ExportFormat,
@@ -195,6 +196,13 @@ async function fetchAttendanceDbInternal(
       supabase.from('washdoor_attendance_notification_logs').select('*'),
       supabase.from('washdoor_attendance_activity_logs').select('*').order('created_at', { ascending: false }).limit(400),
     ]);
+    // Day closures are optional (table may not exist yet); fetch separately to avoid breaking core hydration.
+    let dayClosuresResData: Record<string, unknown>[] = [];
+    try {
+      const dcRes = await supabase.from('washdoor_attendance_day_closures').select('*');
+      if (!dcRes.error) dayClosuresResData = (dcRes.data ?? []) as Record<string, unknown>[];
+      else if (!isMissingTableErr(dcRes.error)) console.warn('[Supabase] fetch day closures failed:', dcRes.error.message);
+    } catch { /* optional */ }
 
     const firstErr =
       branchesRes.error || shiftsRes.error || empsRes.error || recsRes.error || settingsRes.error;
@@ -355,6 +363,23 @@ async function fetchAttendanceDbInternal(
       };
     }
 
+    const dayClosures: Record<string, DayClosure> = {};
+    for (const r of dayClosuresResData) {
+      const key = String((r as Record<string, unknown>).closure_key ?? '');
+      const date = String((r as Record<string, unknown>).work_date ?? '');
+      const branchId = String((r as Record<string, unknown>).branch_id ?? '');
+      const k = key || (date ? `${date}__${branchId || 'all'}` : '');
+      if (!k) continue;
+      dayClosures[k] = {
+        closed: Boolean((r as Record<string, unknown>).closed),
+        closedAt: String((r as Record<string, unknown>).closed_at ?? ''),
+        closedBy: String((r as Record<string, unknown>).closed_by ?? ''),
+        branchId,
+        date,
+        reason: String((r as Record<string, unknown>).reason ?? ''),
+      };
+    }
+
     const payroll: Record<string, string> = {};
     for (const r of syncsRes.data ?? []) {
       payroll[String(r.month_key)] = String(r.synced_at_label ?? r.synced_at ?? '');
@@ -442,6 +467,7 @@ async function fetchAttendanceDbInternal(
       otStatus,
       otReasons,
       monthLocks,
+      dayClosures,
       payroll,
       templates: (tplRes.data ?? []).length
         ? (tplRes.data ?? []).map(r => ({
@@ -666,6 +692,32 @@ async function syncAttendanceDbInternal(prev: AttendanceDb, next: AttendanceDb):
         })),
         { onConflict: 'month_key' }
       );
+    }
+  }
+
+  // Day closures (per date+branch). Tolerant if table not yet created.
+  if (!same(prev.dayClosures ?? {}, next.dayClosures ?? {})) {
+    const prevDc = prev.dayClosures ?? {};
+    const nextDc = next.dayClosures ?? {};
+    const changed = Object.entries(nextDc).filter(([k, v]) => !same(prevDc[k], v));
+    if (changed.length > 0) {
+      try {
+        const { error } = await supabase.from('washdoor_attendance_day_closures').upsert(
+          changed.map(([k, v]) => ({
+            closure_key: k,
+            work_date: v.date,
+            branch_id: v.branchId || '',
+            closed: v.closed,
+            closed_at: v.closedAt,
+            closed_by: v.closedBy,
+            reason: v.reason ?? '',
+          })),
+          { onConflict: 'closure_key' }
+        );
+        if (error && !isMissingTableErr(error)) console.warn('[Supabase] upsert day closures failed:', error.message);
+      } catch (err) {
+        console.warn('[Supabase] upsert day closures error:', err);
+      }
     }
   }
 

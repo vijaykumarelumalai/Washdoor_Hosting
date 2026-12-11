@@ -143,6 +143,15 @@ export interface MonthLock {
   updatedBy: string;
 }
 
+export interface DayClosure {
+  closed: boolean;
+  closedAt: string;
+  closedBy: string;
+  branchId: string; // '' = all branches (legacy); closure is scoped to branch+date
+  date: string;
+  reason?: string;
+}
+
 export interface NotificationTemplate {
   id: Id;
   event: string;
@@ -202,6 +211,7 @@ export interface AttendanceDb {
   otStatus: Record<Id, DecisionStatus>;
   otReasons: Record<Id, string>;
   monthLocks: Record<string, MonthLock>;
+  dayClosures: Record<string, DayClosure>;
   payroll: Record<string, string>;
   templates: NotificationTemplate[];
   notificationLogs: NotificationLog[];

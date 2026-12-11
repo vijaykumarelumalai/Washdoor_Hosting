@@ -515,3 +515,16 @@ END $$;
 
 -- Refresh PostgREST schema cache so API endpoints see new tables immediately
 NOTIFY pgrst, 'reload schema';
+
+-- Daily attendance closure (per date + branch). Added for Close Attendance for the Day.
+CREATE TABLE IF NOT EXISTS public.washdoor_attendance_day_closures (
+  closure_key  TEXT PRIMARY KEY, -- format: YYYY-MM-DD__<branchId|all>
+  work_date    DATE NOT NULL,
+  branch_id    TEXT NOT NULL DEFAULT '',
+  closed       BOOLEAN NOT NULL DEFAULT false,
+  closed_at    TEXT NOT NULL DEFAULT '',
+  closed_by    VARCHAR(120) NOT NULL DEFAULT '',
+  reason       TEXT NOT NULL DEFAULT '',
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_washdoor_att_day_closures_date ON public.washdoor_attendance_day_closures (work_date);
