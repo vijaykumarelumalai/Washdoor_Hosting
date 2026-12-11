@@ -5,6 +5,20 @@ import {
   fetchPayrollDbFromSupabase,
   syncPayrollDbToSupabase,
 } from '../../services/hrAttendancePayrollService.ts';
+import type { AttendanceDb } from '../attendance/attendance.types';
+import {
+  WORK_FIELDS,
+  ZA,
+  ZW,
+  autoComputeAbsent,
+  calcRow,
+  getDivisorMeta,
+  getStatutoryPct,
+  hasAttendanceForPeriod,
+  r2,
+  syncWorkFromAttendance,
+  workKey as k,
+} from './payrollCalc';
 import type {
   Adj,
   EProfile,
@@ -23,7 +37,7 @@ import type {
 /* ---------- types ---------- */
 const blankProfile = (statutory = false): EProfile => ({
   mobile: '', email: '', dob: '', address: '', refName: '', refContact: '', emergencyName: '', emergencyContact: '',
-  payMode: 'Bank Transfer', divisor: 30, workHistory: '',
+  payMode: 'Bank Transfer', divisor: 26, workHistory: '',
   pfApplicable: statutory ? 'Yes' : 'No', pfUan: '', pfMemberId: '', esiApplicable: statutory ? 'Yes' : 'No', esiNumber: '',
   bankName: '', accountHolder: '', accountNo: '', ifsc: '', bankBranch: '', upiApp: '', upiId: '', upiMobile: '',
   docs: { idProof: '', addressProof: '', photo: '', resume: '' },
@@ -41,14 +55,10 @@ const todayStr = () => iso(new Date());
 const dateOf = (d: string) => new Date(`${d}T00:00:00`);
 const addDays = (d: string, n: number) => { const x = dateOf(d); x.setDate(x.getDate() + n); return iso(x); };
 const dayCount = (a: string, b: string) => Math.round((dateOf(b).getTime() - dateOf(a).getTime()) / 86400000) + 1;
-const range = (from: string, to: string) => { const o: string[] = []; for (let d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i++) o.push(d); return o; };
 const monthRange = (d: string): [string, string] => { const x = dateOf(d); return [iso(new Date(x.getFullYear(), x.getMonth(), 1)), iso(new Date(x.getFullYear(), x.getMonth() + 1, 0))]; };
-const mins = (t: string) => { if (!t) return 0; const [h, m] = t.split(':').map(Number); return (h ?? 0) * 60 + (m ?? 0); };
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const RS = '\u20B9';
 const money = (n: number) => `${RS}${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const num = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const k = (pid: string, eid: string) => `${pid}:${eid}`;
 const plabel = (p: Period) => `${p.start} to ${p.end}`;
 
 const MODELS: Model[] = ['monthly', 'weekly', 'daily', 'hourly', 'garment', 'delivery', 'contract'];
@@ -66,9 +76,6 @@ function loadShifts(): ShiftOpt[] {
 }
 const shiftLabel = (s: ShiftOpt) => `${s.name} (${s.start}-${s.end})`;
 const METHODS = ['Cash', 'Bank Transfer', 'UPI', 'Cheque'];
-const ZW: WorkVals = { present: 0, absent: 0, paid: 0, hours: 0, units: 0 };
-const ZA: Adj = { otHours: 0, bonus: 0, allowance: null, advance: 0, other: 0 };
-const WORK_FIELDS: [keyof WorkVals, string][] = [['present', 'Present days'], ['absent', 'Absent days'], ['paid', 'Paid absence days'], ['hours', 'Hours worked'], ['units', 'CRM work units']];
 
 const suggestOt = (m: Model, rate: number, R: Rules) => {
   const hourly = m === 'monthly' ? rate / R.monthDays / R.hoursPerDay : m === 'weekly' ? rate / R.weekDays / R.hoursPerDay : m === 'daily' ? rate / R.hoursPerDay : m === 'hourly' ? rate : 0;
@@ -78,28 +85,6 @@ const statusOf = (e: Employee): EStatus => e.status ?? (e.active === false ? 'In
 const nextCode = (codes: string[]) => `EMP-${String(Math.max(0, ...codes.map(c => Number(c.replace(/\D/g, '')) || 0)) + 1).padStart(3, '0')}`;
 
 /* ---------- payroll calculation ---------- */
-function calcRow(db: Db, p: Period, e: Employee): Row {
-  const w = db.work[k(p.id, e.id)];
-  const a = db.adj[k(p.id, e.id)] ?? ZA;
-  const R = db.rules;
-  const v: WorkVals = w ? { present: w.present, absent: w.absent, paid: w.paid, hours: w.hours, units: w.units } : ZW;
-  const days = v.present + v.paid;
-  let base: number;
-  if (e.model === 'monthly') base = (e.rate / R.monthDays) * Math.min(days, R.monthDays);
-  else if (e.model === 'weekly') base = (e.rate / R.weekDays) * days;
-  else if (e.model === 'daily') base = e.rate * days;
-  else if (e.model === 'hourly') base = e.rate * v.hours;
-  else if (e.model === 'contract') base = e.rate;
-  else base = e.rate * v.units;
-  base = r2(base);
-  const ot = r2(a.otHours * e.otRate);
-  const allowance = a.allowance ?? e.allowance;
-  const gross = r2(base + ot + a.bonus + allowance);
-  const statutory = e.statutory ? r2((base * (R.pfPct + R.esiPct)) / 100) : 0;
-  const deductions = r2(statutory + a.advance + a.other);
-  const net = Math.max(0, r2(gross - deductions));
-  return { empId: e.id, code: e.code, name: e.name, branch: e.branch, model: e.model, rate: e.rate, otRate: e.otRate, work: v, base, otHours: a.otHours, ot, bonus: a.bonus, allowance, gross, statutory, advance: a.advance, other: a.other, deductions, net, paid: 0, outstanding: net };
-}
 function rowsOf(db: Db, p: Period): Row[] {
   const raw = p.status === 'Finalized' && p.snapshot ? p.snapshot : db.employees.map(e => calcRow(db, p, e));
   return raw.map(r => {
@@ -157,6 +142,7 @@ function useDb() {
     return seed();
   });
   const [toast, setToast] = useState('');
+  const [hydrated, setHydrated] = useState(false);
   const hydratedRef = useRef(false);
   const lastSyncedRef = useRef<Db>(db);
   const dirtyBeforeHydrateRef = useRef(false);
@@ -164,7 +150,9 @@ function useDb() {
   useEffect(() => {
     let cancelled = false;
     fetchPayrollDbFromSupabase(lastSyncedRef.current).then(res => {
-      if (cancelled || !res.synced) return;
+      if (cancelled) return;
+      setHydrated(true);
+      if (!res.synced) return;
       hydratedRef.current = true;
       if (dirtyBeforeHydrateRef.current) {
         const current = lastSyncedRef.current;
@@ -201,44 +189,44 @@ function useDb() {
     setToast(text);
     setDb(d => { const n = fn(d); return { ...n, logs: [{ id: uid(), ts: Date.now(), kind, text }, ...n.logs].slice(0, 500) }; });
   };
-  return { db, act, patch, toast };
+  return { db, act, patch, toast, hydrated };
 }
 
 /* ---------- attendance import ---------- */
-interface AttDb {
-  employees: { id: string; name: string }[]; records: { empId: string; date: string; in: string; out: string; breakMin: number }[];
-  leaves: { empId: string; from: string; to: string; status: string }[]; holidays: { date: string }[]; settings: { weeklyOff: number[] };
-}
-function readAttendance(): AttDb | null {
+function readAttendance(): AttendanceDb | null {
   try {
-    const s = localStorage.getItem('washdoor_attendance_v1');
+    const s = localStorage.getItem('washdoor_attendance_v1') ?? localStorage.getItem('washdoor_attendance_v2');
     if (!s) return null;
-    const a = JSON.parse(s) as AttDb;
-    return Array.isArray(a.employees) && Array.isArray(a.records) ? a : null;
+    const a = JSON.parse(s) as Partial<AttendanceDb>;
+    if (!Array.isArray(a.employees) || !Array.isArray(a.records)) return null;
+    return {
+      employees: a.employees,
+      branches: a.branches ?? [],
+      shifts: a.shifts ?? [],
+      shiftChanges: a.shiftChanges ?? [],
+      branchTransfers: a.branchTransfers ?? [],
+      leaveTypes: a.leaveTypes ?? [],
+      leaves: a.leaves ?? [],
+      holidays: a.holidays ?? [],
+      compOffs: a.compOffs ?? [],
+      records: a.records,
+      regs: a.regs ?? [],
+      otRequests: a.otRequests ?? [],
+      otStatus: a.otStatus ?? {},
+      otReasons: a.otReasons ?? {},
+      monthLocks: a.monthLocks ?? {},
+      dayClosures: a.dayClosures ?? {},
+      payroll: a.payroll ?? {},
+      templates: a.templates ?? [],
+      notificationLogs: a.notificationLogs ?? [],
+      settings: a.settings ?? { workHours: 8, graceMin: 10, fullDayHours: 7, halfDayHours: 4, otRate: 1.5, minOtMin: 15, weeklyOff: [0], defaultExport: 'csv', printHeader: 'Washdoor Attendance Register' },
+      logs: a.logs ?? [],
+    };
   } catch { return null; }
 }
-function importWork(db: Db, p: Period, att: AttDb): { work: Record<string, Work>; matched: number } {
-  const last = p.end < todayStr() ? p.end : todayStr();
-  const days = range(p.start, last);
-  const off = att.settings?.weeklyOff ?? [];
-  const working = days.filter(d => !off.includes(dateOf(d).getDay()) && !(att.holidays ?? []).some(h => h.date === d)).length;
-  const work = { ...db.work };
-  let matched = 0;
-  db.employees.forEach(e => {
-    const ae = att.employees.find(x => x.name.trim().toLowerCase() === e.name.trim().toLowerCase());
-    if (!ae) return;
-    matched++;
-    const recs = att.records.filter(r => r.empId === ae.id && r.date >= p.start && r.date <= p.end);
-    const paid = (att.leaves ?? []).filter(l => l.empId === ae.id && l.status === 'Approved').reduce((s, l) => {
-      const lo = l.from > p.start ? l.from : p.start, hi = l.to < last ? l.to : last;
-      return s + (lo <= hi ? dayCount(lo, hi) : 0);
-    }, 0);
-    const hours = r2(recs.reduce((s, r) => s + (r.out ? Math.max(0, mins(r.out) - mins(r.in) - r.breakMin) : 0), 0) / 60);
-    const old = db.work[k(p.id, e.id)];
-    const v: WorkVals = { present: recs.length, absent: Math.max(0, working - recs.length - paid), paid, hours, units: old?.units ?? 0 };
-    work[k(p.id, e.id)] = { ...v, src: { ...v, units: old?.src.units ?? old?.units ?? 0 } };
-  });
-  return { work, matched };
+function importWork(db: Db, p: Period, att: AttendanceDb): { work: Record<string, Work>; adj: Record<string, Adj>; matched: number } {
+  const res = syncWorkFromAttendance(db, p, att);
+  return { work: res.work, adj: res.adj, matched: res.matched };
 }
 
 function download(name: string, head: string[], rows: (string | number)[][]) {
@@ -685,30 +673,38 @@ function PEmployees({ db, act, emps, ask }: V) {
 /* ---------- 4. salary structure ---------- */
 /* ---------- 4. salary structure ---------- */
 /* ---------- 4. salary structure ---------- */
-function SheetCellInput({ val, disabled, onSave }: { val: number; disabled?: boolean; onSave: (n: number) => void }) {
-  const [txt, setTxt] = useState(() => String(val ?? 0));
-  const digits = Math.max(2, String(txt || '0').replace(/[^0-9.]/g, '').length);
+const RATE_SUFFIX: Record<Model, string> = {
+  monthly: '/month',
+  weekly: '/week',
+  daily: '/day',
+  hourly: '/hr',
+  garment: '/garment',
+  delivery: '/delivery',
+  contract: '/contract',
+};
 
-  // Sync when external value changes
-  if (!disabled && Number(txt) !== val && document.activeElement?.getAttribute('data-editing') !== `${val}-${digits}`) {
-    // handled safely on blur/enter below
-  }
+function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabled?: boolean; suffix?: string; onSave: (n: number) => void }) {
+  const [txt, setTxt] = useState(() => String(val ?? 0));
+  useEffect(() => {
+    setTxt(String(val ?? 0));
+  }, [val]);
+  const digits = Math.max(2, String(txt || '0').replace(/[^0-9.]/g, '').length);
 
   const commit = () => {
     const parsed = Number(txt);
-    const next = Number.isFinite(parsed) ? parsed : 0;
+    const next = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
     setTxt(String(next));
     if (next !== val) onSave(next);
   };
 
-  return (
+  const input = (
     <input
       type="text"
       inputMode="decimal"
       className="pay-sheet-in"
       disabled={disabled}
       value={txt}
-      style={{ minWidth: `max(48px, calc(${digits}ch + 18px))` }}
+      style={{ minWidth: suffix ? `calc(${digits}ch + 8px)` : `max(44px, calc(${digits}ch + 14px))` }}
       onFocus={e => e.currentTarget.select()}
       onChange={e => setTxt(e.target.value)}
       onBlur={commit}
@@ -720,6 +716,14 @@ function SheetCellInput({ val, disabled, onSave }: { val: number; disabled?: boo
         }
       }}
     />
+  );
+
+  if (!suffix) return input;
+  return (
+    <span className={`pay-ratebox${disabled ? ' is-disabled' : ''}`}>
+      {input}
+      <small>{suffix}</small>
+    </span>
   );
 }
 
@@ -734,10 +738,14 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
     act('change', `Salary sheet: ${r.name} ${f} ${r.work[f]} to ${n}`, d => {
       const kk = k(p.id, r.empId);
       const old = d.work[kk];
+      const emp = d.employees.find(x => x.id === r.empId);
       const vals: WorkVals = {
         ...(old ? { present: old.present, absent: old.absent, paid: old.paid, hours: old.hours, units: old.units } : ZW),
-        [f]: n,
+        [f]: Math.max(0, n),
       };
+      if (emp && (f === 'present' || f === 'paid')) {
+        vals.absent = autoComputeAbsent(emp.model, vals.present, vals.paid, d.rules, vals.absent);
+      }
       return { ...d, work: { ...d.work, [kk]: { ...vals, src: old ? old.src : { ...vals } } } };
     });
 
@@ -745,14 +753,17 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
     act('change', `Salary sheet: ${r.name} ${f} to ${n}`, d => {
       const kk = k(p.id, r.empId);
       const old = d.adj[kk] ?? ZA;
-      return { ...d, adj: { ...d.adj, [kk]: { ...old, [f]: n } } };
+      return { ...d, adj: { ...d.adj, [kk]: { ...old, [f]: Math.max(0, n) } } };
     });
 
+  const att = readAttendance();
+  const hasAtt = Boolean(att && hasAttendanceForPeriod(att, p));
   const cn = (n: number) => Math.round(n).toLocaleString('en-IN');
-  const ro = (n: number) => <span className="pay-ro" title={num(n)}>{cn(n)}</span>;
-  const ed = (val: number, save: (n: number) => void) => (
-    <SheetCellInput key={`${val}`} val={val} disabled={locked} onSave={save} />
+  const ro = (n: number, tip?: string) => <span className="pay-ro" title={tip ?? num(n)}>{cn(n)}</span>;
+  const ed = (cellKey: string, val: number, save: (n: number) => void, suffix?: string) => (
+    <SheetCellInput key={cellKey} val={val} disabled={locked} suffix={suffix} onSave={save} />
   );
+  const tot = (pick: (r: Row) => number) => ro(sumOf(rows, pick), money(sumOf(rows, pick)));
 
   return (
     <>
@@ -763,34 +774,60 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
         </p>
         <Tbl
           sheet
-          redCols={['Absent', 'Deduction']}
-          head={['Employee', 'Rate', 'Present', 'Absent', 'Paid abs.', 'CRM units', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'Advance', 'Deduction', 'Net']}
+          redCols={['Absent', 'PF/ESI', 'Deduction']}
+          head={['Employee', 'Rate', 'Present', 'Absent', 'Paid abs.', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'PF/ESI', 'Advance', 'Deduction', 'Net']}
           empty="No employees match the filters."
           rows={rows.flatMap(r => {
             const e = db.employees.find(x => x.id === r.empId);
             if (!e) return [];
+            const div = getDivisorMeta(e, db.rules);
+            const shownAbsent = !hasAtt && (e.model === 'monthly' || e.model === 'weekly' || e.model === 'daily') && (r.work.present > 0 || r.work.paid > 0)
+              ? autoComputeAbsent(e.model, r.work.present, r.work.paid, db.rules, r.work.absent)
+              : r.work.absent;
+            const absentTip = hasAtt
+              ? `Synced from Attendance (${shownAbsent} absent/unpaid days)`
+              : div.divisor > 0 && (r.work.present > 0 || r.work.paid > 0)
+                ? `Auto: ${div.divisor} − ${r.work.present} present − ${r.work.paid} paid abs. = ${shownAbsent}`
+                : 'Auto-calculated absent days';
+            const statPct = getStatutoryPct(e, db.rules);
+            const baseTip = e.model === 'monthly'
+              ? `(${money(e.rate)} ÷ ${div.divisor}) × min(${r.work.present + r.work.paid}, ${div.divisor}) = ${money(r.base)}`
+              : e.model === 'weekly'
+                ? `(${money(e.rate)} ÷ ${div.divisor}) × ${r.work.present + r.work.paid} = ${money(r.base)}`
+                : e.model === 'daily'
+                  ? `${money(e.rate)} × ${r.work.present + r.work.paid} days = ${money(r.base)}`
+                  : e.model === 'hourly'
+                    ? `${money(e.rate)} × ${r.work.hours} hrs = ${money(r.base)}`
+                    : e.model === 'contract'
+                      ? `Fixed contract = ${money(r.base)}`
+                      : `${money(e.rate)} × ${r.work.units} units = ${money(r.base)}`;
+            const grossTip = `Base ${money(r.base)} + OT ${money(r.ot)} (${r.otHours}×${e.otRate}) + Bonus ${money(r.bonus)} + Allowance ${money(r.allowance)} = ${money(r.gross)}`;
+            const statTip = statPct > 0 ? `${statPct}% of Base ${money(r.base)} = ${money(r.statutory)}` : 'PF/ESI not applicable';
+            const netTip = `Gross ${money(r.gross)} − PF/ESI ${money(r.statutory)} − Advance ${money(r.advance)} − Deduction ${money(r.other)} = ${money(r.net)}`;
+
             return [[
               <div className="pay-emp2">
                 <b>{r.name}</b>
                 <small>{MODEL_NAME[r.model]}</small>
                 <small>Dept: {e.department?.trim() || DEPARTMENTS[rows.findIndex(x => x.empId === r.empId) % DEPARTMENTS.length]}</small>
               </div>,
-              ed(e.rate, n => setEmp(e, { rate: n }, `rate ${money(e.rate)} to ${money(n)}`)),
-              ed(r.work.present, n => setWork(r, 'present', n)),
-              ed(r.work.absent, n => setWork(r, 'absent', n)),
-              ed(r.work.paid, n => setWork(r, 'paid', n)),
-              ed(r.work.units, n => setWork(r, 'units', n)),
-              ro(r.base),
-              ed(r.otHours, n => setAdj(r, 'otHours', n)),
-              ed(e.otRate, n => setEmp(e, { otRate: n }, `OT rate ${money(e.otRate)} to ${money(n)}`)),
-              ed(r.bonus, n => setAdj(r, 'bonus', n)),
-              ed(r.allowance, n => setAdj(r, 'allowance', n)),
-              ro(r.gross),
-              ed(r.advance, n => setAdj(r, 'advance', n)),
-              ed(r.other, n => setAdj(r, 'other', n)),
-              ro(r.net),
+              ed(`${p.id}-${r.empId}-rate`, e.rate, n => setEmp(e, { rate: n }, `rate ${money(e.rate)} to ${money(n)}`), RATE_SUFFIX[r.model]),
+              ed(`${p.id}-${r.empId}-present`, r.work.present, n => setWork(r, 'present', n)),
+              ro(shownAbsent, absentTip),
+              ed(`${p.id}-${r.empId}-paid`, r.work.paid, n => setWork(r, 'paid', n)),
+              ro(r.base, baseTip),
+              ed(`${p.id}-${r.empId}-otHours`, r.otHours, n => setAdj(r, 'otHours', n)),
+              ed(`${p.id}-${r.empId}-otRate`, e.otRate, n => setEmp(e, { otRate: n }, `OT rate ${money(e.otRate)} to ${money(n)}`)),
+              ed(`${p.id}-${r.empId}-bonus`, r.bonus, n => setAdj(r, 'bonus', n)),
+              ed(`${p.id}-${r.empId}-allowance`, r.allowance, n => setAdj(r, 'allowance', n)),
+              ro(r.gross, grossTip),
+              ro(r.statutory, statTip),
+              ed(`${p.id}-${r.empId}-advance`, r.advance, n => setAdj(r, 'advance', n)),
+              ed(`${p.id}-${r.empId}-other`, r.other, n => setAdj(r, 'other', n)),
+              ro(r.net, netTip),
             ]];
           })}
+          foot={rows.length ? ['Total', '', '', '', '', tot(r => r.base), '', '', tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), tot(r => r.advance), tot(r => r.other), tot(r => r.net)] : undefined}
         />
       </Card>
     </>
@@ -811,8 +848,11 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
     if (!att) return ask({ title: 'No attendance data found', text: 'Nothing was found in this browser. Open the Attendance module first, then try again.', info: true });
     const res = importWork(db, p, att);
     if (!res.matched) return ask({ title: 'No matching employees', text: 'No employee names match between Payroll and Attendance. The names must be spelled the same in both.', info: true });
-    ask({ title: 'Import from Attendance?', text: `${res.matched} employee${res.matched > 1 ? 's match' : ' matches'}. Present, absent, paid absence and hours will be replaced for them.`, yes: 'Import' },
-      () => act('activity', `Attendance imported for ${plabel(p)}: ${res.matched} employees matched`, d => ({ ...d, work: importWork(d, p, att).work })));
+    ask({ title: 'Import from Attendance?', text: `${res.matched} employee${res.matched > 1 ? 's match' : ' matches'}. Present, absent, paid absence, hours and approved OT will be synced for them.`, yes: 'Import' },
+      () => act('activity', `Attendance imported for ${plabel(p)}: ${res.matched} employees matched`, d => {
+        const next = importWork(d, p, att);
+        return { ...d, work: next.work, adj: next.adj };
+      }));
   };
   const edit = (id: string) => { setSel(id); setReason(''); setErr(''); };
   const save = (v: Record<string, number>) => {
@@ -1013,7 +1053,7 @@ const GROUPS: [string, string[]][] = [
 const BAR_TABS = ['dashboard', 'employees', 'structure', 'work', 'payments', 'reports'];
 
 export default function PayrollPage() {
-  const { db, act, patch, toast } = useDb();
+  const { db, act, patch, toast, hydrated } = useDb();
   const [tab, setTab] = useState('dashboard');
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
   const [structureSideOpen, setStructureSideOpen] = useState(false);
@@ -1023,6 +1063,18 @@ export default function PayrollPage() {
   const ask: Ask = (o, run) => setDlg({ o, run });
   const go = (t: string) => { setTab(t); window.scrollTo?.({ top: 0 }); };
   const p = (db.periods.find(x => x.id === db.activeId) ?? db.periods[0]) as Period;
+
+  useEffect(() => {
+    if (!hydrated || p.status !== 'Open') return;
+    const att = readAttendance();
+    if (!att || !hasAttendanceForPeriod(att, p)) return;
+    patch(d => {
+      const curP = d.periods.find(x => x.id === p.id);
+      if (!curP || curP.status !== 'Open') return d;
+      const res = syncWorkFromAttendance(d, curP, att, { preserveManualOverrides: true });
+      return res.updated > 0 ? { ...d, work: res.work, adj: res.adj } : d;
+    });
+  }, [hydrated, p.id, p.start, p.end, p.status]);
   const all = rowsOf(db, p);
   const s = q.trim().toLowerCase();
   const keep = (name: string, code: string, br: string) => (!branch || br === branch) && (!s || `${name} ${code}`.toLowerCase().includes(s));

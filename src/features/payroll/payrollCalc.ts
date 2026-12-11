@@ -1,0 +1,208 @@
+import type { AttendanceDb } from '../attendance/attendance.types';
+import { summary as attendanceSummary } from '../attendance/attendanceEngine.ts';
+import type {
+  Adj,
+  Model,
+  PayrollDb as Db,
+  PayrollEmployee as Employee,
+  Period,
+  Row,
+  Rules,
+  Work,
+  WorkVals,
+} from './payroll.types';
+
+export const ZW: WorkVals = { present: 0, absent: 0, paid: 0, hours: 0, units: 0 };
+export const ZA: Adj = { otHours: 0, bonus: 0, allowance: null, advance: 0, other: 0 };
+export const WORK_FIELDS: [keyof WorkVals, string][] = [
+  ['present', 'Present days'],
+  ['absent', 'Absent days'],
+  ['paid', 'Paid absence days'],
+  ['hours', 'Hours worked'],
+  ['units', 'CRM work units'],
+];
+
+export const r2 = (n: number): number => Math.round(n * 100) / 100;
+export const workKey = (pid: string, eid: string): string => `${pid}:${eid}`;
+
+export interface DivisorMeta {
+  divisor: number;
+  label: string;
+  perUnit: number;
+  unitSuffix: string;
+}
+
+/** Returns the active calculation divisor and per-unit rate for an employee's pay model. */
+export function getDivisorMeta(e: Employee, R: Rules): DivisorMeta {
+  const monthDiv = Math.max(1, R.monthDays || 26);
+  const weekDiv = Math.max(1, R.weekDays || 6);
+  if (e.model === 'monthly') {
+    return { divisor: monthDiv, label: `÷ ${monthDiv}`, perUnit: r2(e.rate / monthDiv), unitSuffix: '/d' };
+  }
+  if (e.model === 'weekly') {
+    return { divisor: weekDiv, label: `÷ ${weekDiv}`, perUnit: r2(e.rate / weekDiv), unitSuffix: '/d' };
+  }
+  if (e.model === 'daily') {
+    return { divisor: monthDiv, label: '1 day', perUnit: r2(e.rate), unitSuffix: '/d' };
+  }
+  if (e.model === 'hourly') {
+    return { divisor: 0, label: '1 hr', perUnit: r2(e.rate), unitSuffix: '/hr' };
+  }
+  if (e.model === 'garment' || e.model === 'delivery') {
+    return { divisor: 0, label: '1 unit', perUnit: r2(e.rate), unitSuffix: '/u' };
+  }
+  return { divisor: 0, label: 'Fixed', perUnit: r2(e.rate), unitSuffix: '' };
+}
+
+/** Auto-calculates absent days from the model's working-day divisor when day-based attendance is entered. */
+export function autoComputeAbsent(
+  model: Model,
+  present: number,
+  paid: number,
+  R: Rules,
+  fallbackAbsent = 0
+): number {
+  if (model !== 'monthly' && model !== 'weekly' && model !== 'daily') {
+    return Math.max(0, r2(fallbackAbsent));
+  }
+  if (present <= 0 && paid <= 0) {
+    return Math.max(0, r2(fallbackAbsent));
+  }
+  const expected = model === 'weekly' ? Math.max(1, R.weekDays || 6) : Math.max(1, R.monthDays || 26);
+  return Math.max(0, r2(expected - present - paid));
+}
+
+/** Computes statutory deduction percentage respecting individual PF and ESI flags when available. */
+export function getStatutoryPct(e: Employee, R: Rules): number {
+  const hasPf = e.profile ? e.profile.pfApplicable === 'Yes' : e.statutory;
+  const hasEsi = e.profile ? e.profile.esiApplicable === 'Yes' : e.statutory;
+  if (!hasPf && !hasEsi && !e.statutory) return 0;
+  return r2((hasPf ? R.pfPct : 0) + (hasEsi ? R.esiPct : 0));
+}
+
+/** Calculates a single employee's payroll row (Base, Gross, PF/ESI, Deductions, Net) for a period. */
+export function calcRow(db: Db, p: Period, e: Employee): Row {
+  const w = db.work[workKey(p.id, e.id)];
+  const a = db.adj[workKey(p.id, e.id)] ?? ZA;
+  const R = db.rules;
+  const monthDiv = Math.max(1, R.monthDays || 26);
+  const weekDiv = Math.max(1, R.weekDays || 6);
+
+  const v: WorkVals = w
+    ? {
+        present: Math.max(0, w.present),
+        absent: Math.max(0, w.absent),
+        paid: Math.max(0, w.paid),
+        hours: Math.max(0, w.hours),
+        units: Math.max(0, w.units),
+      }
+    : ZW;
+
+  const days = v.present + v.paid;
+  let base: number;
+  if (e.model === 'monthly') base = (e.rate / monthDiv) * Math.min(days, monthDiv);
+  else if (e.model === 'weekly') base = (e.rate / weekDiv) * days;
+  else if (e.model === 'daily') base = e.rate * days;
+  else if (e.model === 'hourly') base = e.rate * v.hours;
+  else if (e.model === 'contract') base = e.rate;
+  else base = e.rate * v.units;
+  base = r2(base);
+
+  const otHours = Math.max(0, a.otHours);
+  const ot = r2(otHours * Math.max(0, e.otRate));
+  const bonus = Math.max(0, a.bonus);
+  const allowance = Math.max(0, a.allowance ?? e.allowance);
+  const gross = r2(base + ot + bonus + allowance);
+
+  const statPct = getStatutoryPct(e, R);
+  const statutory = statPct > 0 ? r2((base * statPct) / 100) : 0;
+  const advance = Math.max(0, a.advance);
+  const other = Math.max(0, a.other);
+  const deductions = r2(statutory + advance + other);
+  const net = Math.max(0, r2(gross - deductions));
+
+  return {
+    empId: e.id,
+    code: e.code,
+    name: e.name,
+    branch: e.branch,
+    model: e.model,
+    rate: e.rate,
+    otRate: e.otRate,
+    work: v,
+    base,
+    otHours,
+    ot,
+    bonus,
+    allowance,
+    gross,
+    statutory,
+    advance,
+    other,
+    deductions,
+    net,
+    paid: 0,
+    outstanding: net,
+  };
+}
+
+/** Returns true when the Attendance dataset contains records or leaves overlapping the payroll period. */
+export function hasAttendanceForPeriod(att: AttendanceDb, p: Period): boolean {
+  return (
+    att.records.some(r => r.date >= p.start && r.date <= p.end) ||
+    att.leaves.some(l => l.from <= p.end && l.to >= p.start)
+  );
+}
+
+/** Imports Present, Half-day, Paid Leave, Absent, Worked Hours, and Approved OT from Attendance into Payroll. */
+export function syncWorkFromAttendance(
+  db: Db,
+  p: Period,
+  att: AttendanceDb,
+  options: { preserveManualOverrides?: boolean } = {}
+): { work: Record<string, Work>; adj: Record<string, Adj>; matched: number; updated: number } {
+  const work = { ...db.work };
+  const adj = { ...db.adj };
+  let matched = 0;
+  let updated = 0;
+
+  db.employees.forEach(e => {
+    const ae = att.employees.find(x => x.name.trim().toLowerCase() === e.name.trim().toLowerCase());
+    if (!ae) return;
+    matched++;
+
+    const kk = workKey(p.id, e.id);
+    const old = db.work[kk];
+    const isOverridden = Boolean(old && WORK_FIELDS.some(([f]) => old[f] !== old.src[f]));
+    if (options.preserveManualOverrides && isOverridden) return;
+
+    const s = attendanceSummary(att, ae, p.start, p.end);
+    const present = r2(s.present + s.halfDays * 0.5);
+    const paid = r2(s.paidLeave);
+    const absent = r2(s.absent + s.unpaidLeave);
+    const hours = r2(s.worked / 60);
+    const units = old?.units ?? 0;
+
+    const v: WorkVals = { present, absent, paid, hours, units };
+    const nextWork: Work = { ...v, src: { ...v, units: old?.src.units ?? units } };
+    const changed =
+      !old ||
+      old.present !== nextWork.present ||
+      old.absent !== nextWork.absent ||
+      old.paid !== nextWork.paid ||
+      old.hours !== nextWork.hours;
+
+    work[kk] = nextWork;
+    if (changed) updated++;
+
+    const otHours = r2(s.otApproved / 60);
+    if (otHours > 0) {
+      const oldAdj = adj[kk] ?? ZA;
+      if (oldAdj.otHours === 0) {
+        adj[kk] = { ...oldAdj, otHours };
+      }
+    }
+  });
+
+  return { work, adj, matched, updated };
+}

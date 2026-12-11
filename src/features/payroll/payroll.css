@@ -462,60 +462,128 @@
   background: color-mix(in srgb, var(--bad-bg) 82%, transparent);
 }
 
-/* Auto-sizing editable inputs: fill column evenly and never clip digits */
-.pay .pay-scroll.sheet td input.pay-sheet-in {
+/* Auto-sizing editable inputs: uniform height/radius/border and immune to global theme overrides */
+.pay.pay.pay.is-sheet .pay-scroll.sheet table td input.pay-sheet-in {
   width: 100% !important;
   min-width: 48px;
   max-width: 104px !important;
-  height: 30px !important;
+  height: 34px !important;
+  min-height: 0 !important;
   padding: 0 6px !important;
   box-sizing: border-box !important;
-  font-size: 12.5px !important;
+  font-size: 13px !important;
   font-weight: 500 !important;
   text-align: center !important;
   border: 1px solid var(--line) !important;
-  border-radius: 7px !important;
+  border-radius: 8px !important;
   background: var(--card) !important;
   color: var(--ink) !important;
   font-variant-numeric: tabular-nums !important;
   cursor: text !important;
+  box-shadow: none !important;
 }
 
-.pay .pay-scroll.sheet td input.pay-sheet-in:hover:not(:disabled) {
+.pay.pay.pay.is-sheet .pay-scroll.sheet table td input.pay-sheet-in:hover:not(:disabled) {
   border-color: var(--brand) !important;
 }
 
-.pay .pay-scroll.sheet td input.pay-sheet-in:focus {
+.pay.pay.pay.is-sheet .pay-scroll.sheet table td input.pay-sheet-in:focus {
   outline: 2px solid var(--brand) !important;
   outline-offset: 0 !important;
-  background: #ffffff !important;
+  border-color: var(--brand) !important;
+  background: var(--card) !important;
 }
 
-.pay .pay-scroll.sheet td.col-bad input.pay-sheet-in {
+.pay.pay.pay.is-sheet .pay-scroll.sheet table td.col-bad input.pay-sheet-in {
   background: color-mix(in srgb, var(--bad-bg) 70%, var(--card)) !important;
   border-color: color-mix(in srgb, var(--bad) 45%, var(--line)) !important;
   color: var(--bad) !important;
   font-weight: 600 !important;
 }
-.pay .pay-scroll.sheet td.col-bad input.pay-sheet-in:hover:not(:disabled) {
+.pay.pay.pay.is-sheet .pay-scroll.sheet table td.col-bad input.pay-sheet-in:hover:not(:disabled) {
   border-color: var(--bad) !important;
 }
-.pay .pay-scroll.sheet td.col-bad input.pay-sheet-in:focus {
+.pay.pay.pay.is-sheet .pay-scroll.sheet table td.col-bad input.pay-sheet-in:focus {
   outline: 2px solid var(--bad) !important;
+  border-color: var(--bad) !important;
   background: var(--card) !important;
 }
 
-/* Read-only calculated gray pills (Base, Gross, Net) */
+/* Read-only calculated gray pills (Base, Gross, Net) and red pills (Absent, PF/ESI) */
 .pay .pay-scroll.sheet td .pay-ro {
-  display: inline-block !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   width: 100% !important;
-  min-width: 48px !important;
+  min-width: 44px !important;
   max-width: 88px !important;
-  padding: 5px 6px !important;
-  border-radius: 7px !important;
+  height: 34px !important;
+  padding: 0 6px !important;
+  box-sizing: border-box !important;
+  border-radius: 8px !important;
   background: var(--soft) !important;
-  font-size: 12.5px !important;
+  font-size: 13px !important;
   font-weight: 600 !important;
   text-align: center !important;
   font-variant-numeric: tabular-nums !important;
+}
+.pay .pay-scroll.sheet td.col-bad .pay-ro {
+  background: color-mix(in srgb, var(--bad-bg) 75%, var(--card)) !important;
+  color: var(--bad) !important;
+}
+.pay .pay-ratebox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 108px;
+  max-width: 146px;
+  height: 34px;
+  padding: 0 8px 0 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+.pay .pay-ratebox:hover:not(.is-disabled) {
+  border-color: var(--brand);
+}
+.pay .pay-ratebox:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: 0;
+  border-color: var(--brand);
+  background: var(--card);
+}
+.pay.pay.pay.is-sheet .pay-scroll.sheet table td .pay-ratebox input.pay-sheet-in,
+.pay.pay.pay.is-sheet .pay-scroll.sheet table td .pay-ratebox input.pay-sheet-in:focus {
+  width: auto !important;
+  flex: 1 1 auto !important;
+  min-width: 24px !important;
+  max-width: 68px !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 2px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+  text-align: right !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+}
+.pay .pay-ratebox small {
+  flex: none;
+  color: var(--mut);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  user-select: none;
+}
+.pay .pay-scroll.sheet tfoot td {
+  font-weight: 700;
+  border-top: 2px solid var(--line);
+  background: color-mix(in srgb, var(--soft) 60%, transparent);
 }
