@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import StaffSelect from './StaffSelect';
 
 export interface Paged {
   page: number;
@@ -33,9 +34,13 @@ export default function Pager({ pg, total, cols }: { pg: Paged; total: number; c
         <div className="att-pag" role="navigation" aria-label="Table pagination">
           <div className="att-pag-size">
             <span>Rows per page:</span>
-            <select className="att-pag-select" value={pg.size} onChange={e => { pg.setSize(Number(e.target.value)); pg.setPage(1); }} aria-label="Rows per page">
-              {[5, 8, 10, 20, 50].map(n => <option key={n} value={n}>{n}</option>)}
-            </select>
+            <StaffSelect
+              size="xs"
+              value={String(pg.size)}
+              onChange={v => { pg.setSize(Number(v)); pg.setPage(1); }}
+              options={['5', '8', '10', '20', '50']}
+              aria-label="Rows per page"
+            />
           </div>
           <span className="att-pag-range">{from}–{to} of {total}</span>
           <div className="att-pag-ctrl">

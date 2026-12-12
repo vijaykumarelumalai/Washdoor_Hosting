@@ -4,6 +4,8 @@ import { dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEn
 import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import { useStaff } from './staffStore';
 import { logAudit } from './auditStore';
+import StaffSelect from './StaffSelect';
+import { useStaffPrefs } from './staffPrefs';
 import type { StaffMember } from './staff.types';
 
 interface Review {
@@ -50,6 +52,7 @@ function load(staff: StaffMember[]): Review[] {
 export default function PerformancePage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { db } = useAttendanceDb();
   const { staff } = useStaff();
+  const { t } = useStaffPrefs();
   const today = todayStr();
   const [period, setPeriod] = useState(today.slice(0, 7));
   const [q, setQ] = useState('');
@@ -57,6 +60,7 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
   const [formFor, setFormFor] = useState('');
   const [d, setD] = useState<Draft | null>(null);
   const [selId, setSelId] = useState('');
+  const [fieldErrs, setFieldErrs] = useState<{ orders?: string; onTime?: string }>({});
   const [err, setErr] = useState('');
 
   useEffect(() => {
@@ -98,6 +102,7 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
   function startReview(s: StaffMember): void {
     const r = reviewOf(s.id);
     setErr('');
+    setFieldErrs({});
     setFormFor(s.id);
     setD(r
       ? { orders: String(r.orders), onTime: String(r.onTime), quality: String(r.quality), punctuality: String(r.punctuality), feedback: String(r.feedback), remarks: r.remarks }
@@ -108,8 +113,18 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
     if (!d || !person) return;
     const orders = Number(d.orders);
     const onTime = Number(d.onTime);
-    if (d.orders.trim() === '' || !Number.isFinite(orders) || orders < 0) { setErr('Enter orders handled (0 or more).'); return; }
-    if (d.onTime.trim() === '' || !Number.isFinite(onTime) || onTime < 0 || onTime > 100) { setErr('On-time % must be between 0 and 100.'); return; }
+    const nextErrs: { orders?: string; onTime?: string } = {};
+    if (d.orders.trim() === '' || !Number.isInteger(orders) || orders < 0) {
+      nextErrs.orders = 'Enter a whole number of orders (0 or more).';
+    }
+    if (d.onTime.trim() === '' || !Number.isFinite(onTime) || onTime < 0 || onTime > 100) {
+      nextErrs.onTime = 'On-time % must be between 0 and 100.';
+    }
+    setFieldErrs(nextErrs);
+    if (Object.keys(nextErrs).length > 0) {
+      setErr('Please fix the highlighted review fields.');
+      return;
+    }
     const r: Review = {
       staffId: person.id, period, orders, onTime,
       quality: Number(d.quality), punctuality: Number(d.punctuality), feedback: Number(d.feedback),
@@ -126,54 +141,65 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
   const rating = (key: 'quality' | 'punctuality' | 'feedback', label: string): ReactNode =>
     d && (
       <Fld label={label}>
-        <select value={d[key]} onChange={e => setD({ ...d, [key]: e.target.value })}>
-          {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}
-        </select>
+        <StaffSelect
+          value={d[key]}
+          onChange={v => setD({ ...d, [key]: v })}
+          options={['1', '2', '3', '4', '5']}
+          aria-label={label}
+        />
       </Fld>
     );
 
   return (
     <>
       <div className="att-stats">
-        <Stat label="Reviews this month" value={`${done.length} of ${active.length}`} icon={<Icon name="regularize" size={18} />} />
-        <Stat label="Average rating" value={done.length ? avg.toFixed(1) + ' / 5' : '-'} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label="Top performer" value={topPerson && top ? `${topPerson.name} (${score(top).toFixed(1)})` : '-'} icon={<Icon name="daily" size={18} />} />
-        <Stat label="Pending reviews" value={pending} tone={pending ? 'bad' : 'ok'} icon={<Icon name="overtime" size={18} />} />
+        <Stat label={t('staff_perf_reviews_month', 'Reviews this month')} value={`${done.length} ${t('staff_of', 'of')} ${active.length}`} icon={<Icon name="regularize" size={18} />} />
+        <Stat label={t('staff_perf_avg_rating', 'Average rating')} value={done.length ? avg.toFixed(1) + ' / 5' : '-'} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_perf_top', 'Top performer')} value={topPerson && top ? `${topPerson.name} (${score(top).toFixed(1)})` : '-'} icon={<Icon name="daily" size={18} />} />
+        <Stat label={t('staff_perf_pending', 'Pending reviews')} value={pending} tone={pending ? 'bad' : 'ok'} icon={<Icon name="overtime" size={18} />} />
       </div>
 
       <div className="staff-filter-bar">
         <div className="staff-filter-top">
           <div className="staff-filter-controls">
             <div className="att-fld grow">
-              <span>Search</span>
+              <span>{t('staff_search', 'Search')}</span>
               <div className="staff-search-wrap">
                 <Icon name="search" size={15} />
-                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name, ID or department..." aria-label="Search employee" />
+                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('staff_ph_search_id', 'Name, ID or department...')} aria-label="Search employee" />
               </div>
             </div>
-            <Fld label="Month">
+            <Fld label={t('staff_month', 'Month')}>
               <input type="month" value={period} onChange={e => { if (e.target.value) { setPeriod(e.target.value); setFormFor(''); setD(null); setSelId(''); } }} />
             </Fld>
           </div>
           <div className="staff-filter-actions">
-            <span className="staff-count-pill">Showing<strong>{filteredStaff.length}</strong>of<strong>{staff.length}</strong></span>
+            <span className="staff-count-pill">{t('staff_showing', 'Showing')}<strong>{filteredStaff.length}</strong>{t('staff_of', 'of')}<strong>{staff.length}</strong></span>
             {q && (
               <button type="button" className="mini cancel" onClick={() => setQ('')}>
-                <Icon name="close" size={12} /> Clear
+                <Icon name="close" size={12} /> {t('staff_clear', 'Clear')}
               </button>
             )}
           </div>
         </div>
         <div className="staff-filter-foot">
-          <span>Rating = average of quality, punctuality, feedback and on-time % (out of 5).</span>
+          <span>{t('staff_perf_note', 'Rating = average of quality, punctuality, feedback and on-time % (out of 5).')}</span>
         </div>
       </div>
 
-      <Card title={`Performance Reviews (${period})`} icon={<Icon name="overtime" size={16} />}>
+      <Card title={`${t('staff_perf_title', 'Performance Reviews')} (${period})`} icon={<Icon name="overtime" size={16} />}>
         <Tbl
-          head={['Employee', 'Department', 'Attendance', 'Orders', 'On-time', 'Rating', 'Action']}
+          head={[
+            t('staff_col_employee', 'Employee'),
+            t('staff_col_department', 'Department'),
+            t('staff_attendance', 'Attendance'),
+            'Orders',
+            'On-time',
+            'Rating',
+            t('staff_col_action', 'Action'),
+          ]}
           defaultPageSize={10}
-          empty="No employees match the filter."
+          empty={t('staff_no_employees', 'No employees match the filter.')}
           rows={filteredStaff.map(s => {
             const r = reviewOf(s.id);
             const [gLabel, gCls] = r ? grade(score(r)) : ['', ''];
@@ -192,11 +218,11 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
               r ? <span className={`att-badge ${gCls}`}>{score(r).toFixed(1)} · {gLabel}</span> : <span className="att-badge">Pending</span>,
               <div className="att-inline">
                 <button type="button" className="mini" onClick={() => startReview(s)}>
-                  <Icon name="edit" size={13} /> {r ? 'Edit' : 'Review'}
+                  <Icon name="edit" size={13} /> {r ? t('staff_edit', 'Edit') : t('staff_perf_review_btn', 'Review')}
                 </button>
                 {r && (
                   <button type="button" className={`mini${selId === s.id ? ' on' : ''}`} onClick={() => setSelId(selId === s.id ? '' : s.id)}>
-                    <Icon name="eye" size={13} /> Remarks
+                    <Icon name="eye" size={13} /> {t('staff_perf_remarks_btn', 'Remarks')}
                   </button>
                 )}
               </div>,
@@ -229,12 +255,18 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
             </div>
             <div className="att-modal-body">
               <div className="att-form">
-                <Fld label="Orders handled">
-                  <input type="number" min={0} value={d.orders} onChange={e => setD({ ...d, orders: e.target.value })} />
-                </Fld>
-                <Fld label="On-time %">
-                  <input type="number" min={0} max={100} value={d.onTime} onChange={e => setD({ ...d, onTime: e.target.value })} />
-                </Fld>
+                <div className="staff-field-wrap">
+                  <Fld label="Orders handled">
+                    <input className={fieldErrs.orders ? 'is-invalid' : ''} type="number" min={0} step={1} value={d.orders} onChange={e => { setD({ ...d, orders: e.target.value }); setFieldErrs(p => ({ ...p, orders: undefined })); }} />
+                  </Fld>
+                  {fieldErrs.orders && <span className="staff-fld-err" role="alert">{fieldErrs.orders}</span>}
+                </div>
+                <div className="staff-field-wrap">
+                  <Fld label="On-time %">
+                    <input className={fieldErrs.onTime ? 'is-invalid' : ''} type="number" min={0} max={100} value={d.onTime} onChange={e => { setD({ ...d, onTime: e.target.value }); setFieldErrs(p => ({ ...p, onTime: undefined })); }} />
+                  </Fld>
+                  {fieldErrs.onTime && <span className="staff-fld-err" role="alert">{fieldErrs.onTime}</span>}
+                </div>
                 {rating('quality', 'Quality (1-5)')}
                 {rating('punctuality', 'Punctuality (1-5)')}
                 {rating('feedback', 'Customer feedback (1-5)')}
@@ -245,8 +277,8 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
               {err && <div className="staff-err" role="alert">{err}</div>}
             </div>
             <div className="att-modal-foot">
-              <button type="button" className="cancel" onClick={() => { setD(null); setFormFor(''); setErr(''); }}>Cancel</button>
-              <button type="button" className="primary" onClick={saveReview}>Save review</button>
+              <button type="button" className="cancel" onClick={() => { setD(null); setFormFor(''); setErr(''); }}>{t('staff_cancel', 'Cancel')}</button>
+              <button type="button" className="primary" onClick={saveReview}>{t('staff_perf_save_btn', 'Save review')}</button>
             </div>
           </div>
         </div>

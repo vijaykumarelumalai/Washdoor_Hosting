@@ -4,6 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import {
+  cleanPhoneInput,
+  isValidMobile10,
+  validateBankAccountNo,
+  validateEsiNumber,
+  validateIfscCode,
+  validateUanNumber,
+  validateUpiAddress,
+} from '../features/staff-management/staffValidation.ts';
+import { translations, SUPPORTED_LANGUAGES } from '../i18n/translations.ts';
 
 const root = process.cwd();
 const staffDir = path.join(root, 'src', 'features', 'staff-management');
@@ -29,7 +39,7 @@ test('EmployeeForm requires Mobile Number and highlights necessary fields as bol
   assert.match(formSrc, /<StaffFld label="Department" required>/);
   assert.match(formSrc, /<StaffFld label="Role" required>/);
   assert.match(formSrc, /<StaffFld label="Branch" required>/);
-  assert.match(formSrc, /<StaffFld label="Salary Amount \(₹\)" required>/);
+  assert.match(formSrc, /<StaffFld label=\{`Salary Amount \(\$\{currencySymbol\}\)`\} required>/);
   assert.match(formSrc, /att-fld\$\{required \? ' is-req' : ''\}/, 'Required fields apply bold .is-req styling');
   assert.match(formSrc, /className="cancel"/, 'Modal footer uses unified cancel button');
 });
@@ -49,18 +59,22 @@ test('staff.css and Staff Management modals unify Cancel buttons, dropdown chevr
   }
 });
 
-test('EmployeesPage and DocumentsPage include enhanced filters and Employees list includes Shift, Employment Type, and Salary Type', () => {
+test('EmployeesPage and DocumentsPage include streamlined filters and Employees list shows exact requested columns', () => {
   const empSrc = fs.readFileSync(path.join(staffDir, 'EmployeesPage.tsx'), 'utf8');
-  assert.match(empSrc, /'Shift',\s*'Employment Type',\s*'Salary Type'/);
-  assert.match(empSrc, /aria-label="Filter by shift"/);
-  assert.match(empSrc, /aria-label="Filter by employment type"/);
+  assert.match(empSrc, /t\('staff_col_employee',\s*'Employee'\)[\s\S]*?t\('staff_col_branch',\s*'Branch'\)[\s\S]*?t\('staff_col_designation',\s*'Designation'\)[\s\S]*?t\('staff_col_department',\s*'Department'\)[\s\S]*?t\('staff_col_salary_type',\s*'Salary & Type'\)[\s\S]*?t\('staff_col_status',\s*'Status'\)[\s\S]*?t\('staff_col_action',\s*'Action'\)/);
+  assert.match(empSrc, /aria-label="Filter by branch"/);
   assert.match(empSrc, /aria-label="Filter by salary type"/);
+  assert.doesNotMatch(empSrc, /aria-label="Filter by department"/);
+  assert.doesNotMatch(empSrc, /aria-label="Filter by shift"/);
+  assert.doesNotMatch(empSrc, /aria-label="Filter by employment type"/);
+  assert.doesNotMatch(empSrc, /aria-label="Filter by status"/);
   assert.match(empSrc, /staff-filter-pill/);
 
   const docSrc = fs.readFileSync(path.join(staffDir, 'DocumentsPage.tsx'), 'utf8');
   assert.match(docSrc, /aria-label="Filter by document type"/);
   assert.match(docSrc, /aria-label="Filter by department"/);
   assert.match(docSrc, /aria-label="Filter by branch"/);
+  assert.doesNotMatch(docSrc, /aria-label="Filter by status"/);
   assert.match(docSrc, /staff-filter-pill/);
 });
 
@@ -69,7 +83,11 @@ test('staff.css covers desktop, laptop, tablet, and mobile responsive breakpoint
   assert.match(css, /@media \(max-width: 1180px\)/);
   assert.match(css, /@media \(max-width: 900px\)/);
   assert.match(css, /@media \(max-width: 640px\)/);
+  assert.match(css, /@media \(max-width: 520px\)/);
   assert.match(css, /@media \(max-width: 460px\)/);
+  assert.match(css, /\.att\.staff-root \.att-modal\s*\{[\s\S]*?display:\s*flex/);
+  assert.match(css, /\.att\.staff-root \.staff-org-search-actions/);
+  assert.match(css, /\.att\.staff-root \.staff-split > \.att-card > \.staff-split-body/);
 });
 
 test('All active module paginations match the unified Orders & POS Reference layout except PayrollPage', () => {
@@ -106,4 +124,76 @@ test('All active module paginations match the unified Orders & POS Reference lay
   const payroll = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'PayrollPage.tsx'), 'utf8');
   assert.match(payroll, /pay-pager/);
   assert.doesNotMatch(payroll, /Rows per page:/);
+});
+
+test('Add, View, and Edit Employee dialogs share the exact same dialog box size', () => {
+  const formSrc = fs.readFileSync(path.join(staffDir, 'EmployeeForm.tsx'), 'utf8');
+  const empSrc = fs.readFileSync(path.join(staffDir, 'EmployeesPage.tsx'), 'utf8');
+  const css = fs.readFileSync(path.join(staffDir, 'staff.css'), 'utf8');
+
+  assert.match(formSrc, /className="att-modal staff-emp-modal staff-emp-dialog"/);
+  assert.match(empSrc, /className="att-modal staff-emp-modal staff-emp-dialog"/);
+  assert.match(css, /\.att-modal\.staff-emp-modal\.staff-emp-dialog\s*\{[\s\S]*?width:\s*min\(880px,\s*96vw\)/);
+  assert.match(css, /\.att-modal\.staff-emp-modal\.staff-emp-dialog\s*\{[\s\S]*?height:\s*min\(820px,\s*calc\(100dvh - 44px\)\)/);
+});
+
+test('All Staff Management dropdowns use viewport-safe StaffSelect instead of native select', () => {
+  const selectSrc = fs.readFileSync(path.join(staffDir, 'StaffSelect.tsx'), 'utf8');
+  assert.match(selectSrc, /vw - pad \* 2/);
+  assert.match(selectSrc, /createPortal/);
+
+  for (const file of ['EmployeesPage.tsx', 'DocumentsPage.tsx', 'EmployeeForm.tsx', 'OrganizationPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'AuditPage.tsx', 'Pager.tsx']) {
+    const src = fs.readFileSync(path.join(staffDir, file), 'utf8');
+    assert.match(src, /StaffSelect/, `${file} should use StaffSelect`);
+    assert.doesNotMatch(src, /<select[\s>]/, `${file} should not render raw native <select>`);
+  }
+
+  const attUi = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendanceUi.tsx'), 'utf8');
+  assert.match(attUi, /function PagSelect/, 'Tbl pagination should use viewport-safe PagSelect');
+  assert.doesNotMatch(attUi, /<select[^>]*att-pag-select/, 'attendanceUi.tsx Tbl should not render raw native <select>');
+});
+
+test('staffValidation enforces phone normalization, UAN/ESI, bank, and UPI rules', () => {
+  assert.equal(cleanPhoneInput('+91 98765 43210'), '9876543210');
+  assert.equal(cleanPhoneInput('09876543210'), '9876543210');
+  assert.equal(isValidMobile10('9876543210'), true);
+  assert.equal(isValidMobile10('0000000000'), false);
+  assert.equal(validateBankAccountNo('12345678'), 'Account number must be 9 to 18 digits.');
+  assert.equal(validateBankAccountNo('123456789012'), '');
+  assert.equal(validateIfscCode('SBIN0001234'), '');
+  assert.notEqual(validateIfscCode('INVALID'), '');
+  assert.equal(validateUpiAddress('washdoor@sbi'), '');
+  assert.notEqual(validateUpiAddress('washdoor'), '');
+  assert.notEqual(validateUanNumber('', 'Yes'), '');
+  assert.equal(validateUanNumber('100123456789', 'Yes'), '');
+  assert.notEqual(validateEsiNumber('', 'Yes'), '');
+  assert.equal(validateEsiNumber('3100012345', 'Yes'), '');
+});
+
+test('Staff Management integrates live App currency and all 9 i18n languages', () => {
+  const appSrc = fs.readFileSync(path.join(root, 'src', 'App.tsx'), 'utf8');
+  assert.match(appSrc, /<StaffManagementPage[\s\S]*?currencySymbol=\{currentCurrency\?\.symbol \|\| '₹'\}/);
+  assert.match(appSrc, /<StaffManagementPage[\s\S]*?currencyCode=\{currentCurrency\?\.code \|\| 'IN'\}/);
+
+  const staffKeys = [
+    'staff_title',
+    'staff_nav_dashboard',
+    'staff_nav_employees',
+    'staff_nav_documents',
+    'staff_nav_organization',
+    'staff_nav_salary',
+    'staff_nav_performance',
+    'staff_nav_reports',
+    'staff_nav_audit',
+    'staff_btn_add_employee',
+  ];
+  for (const lang of SUPPORTED_LANGUAGES) {
+    const dict = translations[lang.code as keyof typeof translations] as Record<string, string>;
+    for (const k of staffKeys) {
+      assert.ok(dict[k], `Missing "${k}" for language "${lang.code}"`);
+    }
+    for (const k of Object.keys(translations.en).filter(key => key.startsWith('staff_'))) {
+      assert.ok(dict[k], `Missing Staff Management key "${k}" for language "${lang.code}"`);
+    }
+  }
 });

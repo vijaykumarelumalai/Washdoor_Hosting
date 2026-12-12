@@ -4,6 +4,8 @@ import { todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
 import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import { useStaff } from './staffStore';
 import { readDoc } from './docUtils';
+import StaffSelect from './StaffSelect';
+import { useStaffPrefs } from './staffPrefs';
 import type { StaffDocument, StaffMember } from './staff.types';
 
 interface Row { s: StaffMember; type: string; doc?: StaffDocument; status: string }
@@ -19,6 +21,13 @@ const DOC_TYPES = [
   { type: 'Educational certificate', required: false },
   { type: 'Employment agreement', required: false },
 ];
+const DOC_STATUS_KEYS: Record<string, string> = {
+  Uploaded: 'staff_st_uploaded',
+  'Record only': 'staff_st_record_only',
+  Missing: 'staff_st_missing',
+  'Expiring soon': 'staff_st_expiring',
+  Expired: 'staff_st_expired',
+};
 const STATUSES = ['Uploaded', 'Record only', 'Missing', 'Expiring soon', 'Expired'];
 const BADGE: Record<string, string> = {
   Uploaded: 't-present', 'Record only': 't-leave', Missing: 't-absent', 'Expiring soon': 't-pending', Expired: 't-absent',
@@ -40,6 +49,7 @@ function statusOf(doc: StaffDocument | undefined, today: string): string {
 export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { db } = useAttendanceDb();
   const { staff, updateStaff } = useStaff();
+  const { t } = useStaffPrefs();
   const today = todayStr();
   const [q, setQ] = useState('');
   const [docType, setDocType] = useState('');
@@ -117,52 +127,55 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
   return (
     <>
       <div className="att-stats">
-        <Stat label="Files uploaded" value={count('Uploaded')} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label="Record only" value={count('Record only')} tone="info" sub="File name only" icon={<Icon name="regularize" size={18} />} />
-        <Stat label="Missing required" value={missCount} tone={missCount ? 'bad' : 'ok'} icon={<Icon name="close" size={18} />} />
-        <Stat label="Expiring / expired" value={expCount} tone={count('Expired') ? 'bad' : expCount ? 'warn' : 'ok'} icon={<Icon name="shifts" size={18} />} />
+        <Stat label={t('staff_doc_uploaded', 'Files uploaded')} value={count('Uploaded')} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_doc_record_only', 'Record only')} value={count('Record only')} tone="info" sub={t('staff_doc_file_name_only', 'File name only')} icon={<Icon name="regularize" size={18} />} />
+        <Stat label={t('staff_doc_missing_req', 'Missing required')} value={missCount} tone={missCount ? 'bad' : 'ok'} icon={<Icon name="close" size={18} />} />
+        <Stat label={t('staff_doc_exp_count', 'Expiring / expired')} value={expCount} tone={count('Expired') ? 'bad' : expCount ? 'warn' : 'ok'} icon={<Icon name="shifts" size={18} />} />
       </div>
 
       <div className="staff-filter-bar">
         <div className="staff-filter-top">
           <div className="staff-filter-controls">
             <div className="att-fld grow">
-              <span>Search</span>
+              <span>{t('staff_search', 'Search')}</span>
               <div className="staff-search-wrap">
                 <Icon name="search" size={15} />
-                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name, ID, document or file..." aria-label="Search employee or document" />
+                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('staff_ph_search_doc', 'Name, ID, document or file...')} aria-label="Search employee or document" />
               </div>
             </div>
-            <Fld label="Document Type">
-              <select value={docType} onChange={e => setDocType(e.target.value)} aria-label="Filter by document type">
-                <option value="">All documents</option>
-                {DOC_TYPES.map(t => <option key={t.type} value={t.type}>{t.type}</option>)}
-              </select>
+            <Fld label={t('staff_document_type', 'Document Type')}>
+              <StaffSelect
+                value={docType}
+                onChange={setDocType}
+                placeholder={t('staff_doc_all', 'All documents')}
+                options={DOC_TYPES.map(dt => dt.type)}
+                aria-label="Filter by document type"
+              />
             </Fld>
-            <Fld label="Department">
-              <select value={dept} onChange={e => setDept(e.target.value)} aria-label="Filter by department">
-                <option value="">All departments</option>
-                {depts.map(d => <option key={d}>{d}</option>)}
-              </select>
+            <Fld label={t('staff_department', 'Department')}>
+              <StaffSelect
+                value={dept}
+                onChange={setDept}
+                placeholder={t('staff_all_depts', 'All departments')}
+                options={depts}
+                aria-label="Filter by department"
+              />
             </Fld>
-            <Fld label="Branch">
-              <select value={branch} onChange={e => setBranch(e.target.value)} aria-label="Filter by branch">
-                <option value="">All branches</option>
-                {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </Fld>
-            <Fld label="Status">
-              <select value={st} onChange={e => setSt(e.target.value)} aria-label="Filter by status">
-                <option value="">All statuses</option>
-                {STATUSES.map(x => <option key={x}>{x}</option>)}
-              </select>
+            <Fld label={t('staff_branch', 'Branch')}>
+              <StaffSelect
+                value={branch}
+                onChange={setBranch}
+                placeholder={t('staff_all_branches', 'All branches')}
+                options={db.branches.map(b => ({ value: b.id, label: b.name }))}
+                aria-label="Filter by branch"
+              />
             </Fld>
           </div>
           <div className="staff-filter-actions">
-            <span className="staff-count-pill">Showing<strong>{shown.length}</strong>of<strong>{all.length}</strong></span>
+            <span className="staff-count-pill">{t('staff_showing', 'Showing')}<strong>{shown.length}</strong>{t('staff_of', 'of')}<strong>{all.length}</strong></span>
             {hasFilter && (
               <button type="button" className="mini cancel" onClick={clearFilters}>
-                <Icon name="close" size={12} /> Clear
+                <Icon name="close" size={12} /> {t('staff_clear', 'Clear')}
               </button>
             )}
           </div>
@@ -170,23 +183,30 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
         <div className="staff-filter-foot">
           <div className="staff-filter-pills" role="group" aria-label="Quick document status filters">
             <button type="button" className={`staff-filter-pill${!st ? ' on' : ''}`} onClick={() => setSt('')}>
-              All <span className="staff-pill-cnt">{all.length}</span>
+              {t('staff_all', 'All')} <span className="staff-pill-cnt">{all.length}</span>
             </button>
             {STATUSES.map(x => (
               <button key={x} type="button" className={`staff-filter-pill${st === x ? ' on' : ''}`} onClick={() => setSt(st === x ? '' : x)}>
-                {x} <span className="staff-pill-cnt">{count(x)}</span>
+                {t(DOC_STATUS_KEYS[x] || x, x)} <span className="staff-pill-cnt">{count(x)}</span>
               </button>
             ))}
           </div>
-          <span>Files up to 800 KB, saved locally in this browser.</span>
+          <span>{t('staff_doc_note', 'Files up to 800 KB, saved locally in this browser.')}</span>
         </div>
       </div>
 
-      <Card title="Employee Documents" icon={<Icon name="regularize" size={16} />}>
+      <Card title={t('staff_emp_docs', 'Employee Documents')} icon={<Icon name="regularize" size={16} />}>
         <Tbl
-          head={['Employee', 'Document', 'File name', 'Expiry date', 'Status', 'Action']}
+          head={[
+            t('staff_col_employee', 'Employee'),
+            t('staff_col_document', 'Document'),
+            t('staff_col_filename', 'File name'),
+            t('staff_col_expiry', 'Expiry date'),
+            t('staff_col_status', 'Status'),
+            t('staff_col_action', 'Action'),
+          ]}
           defaultPageSize={10}
-          empty="No documents found."
+          empty={t('staff_no_docs', 'No documents found.')}
           rows={shown.map(r => [
             <div className="staff-emp" key={`${r.s.id}-${r.type}`}>
               <span className="staff-avatar">{initials(r.s.name)}</span>
@@ -200,16 +220,16 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
             r.doc?.fileName
               ? <input type="date" value={r.doc.expiry ?? ''} onChange={e => saveDoc(r.s, r.type, { expiry: e.target.value })} aria-label="Expiry date" />
               : '-',
-            <span className={`att-badge ${BADGE[r.status]}`}>{r.status}</span>,
+            <span className={`att-badge ${BADGE[r.status]}`}>{t(DOC_STATUS_KEYS[r.status] || r.status, r.status)}</span>,
             <div className="att-inline">
               {r.doc?.fileName && (
                 <button type="button" className="mini" onClick={() => setViewing({ title: `${r.s.name} - ${r.type}`, doc: r.doc as StaffDocument })}>
-                  <Icon name="eye" size={13} /> View
+                  <Icon name="eye" size={13} /> {t('staff_view', 'View')}
                 </button>
               )}
               <label className="mini">
                 <Icon name="download" size={13} />
-                {r.doc?.fileName ? 'Replace' : 'Upload'}
+                {r.doc?.fileName ? t('staff_replace', 'Replace') : t('staff_upload', 'Upload')}
                 <input type="file" hidden onChange={e => { void upload(r.s, r.type, e.target.files?.[0]); e.target.value = ''; }} />
               </label>
             </div>,
@@ -257,10 +277,10 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
             <div className="att-modal-foot">
               {dataUrl && blobUrl && (
                 <a className="mini" href={blobUrl} download={viewing.doc.fileName} style={{ textDecoration: 'none' }}>
-                  <Icon name="download" size={13} /> Download
+                  <Icon name="download" size={13} /> {t('staff_download', 'Download')}
                 </a>
               )}
-              <button type="button" className="primary" onClick={() => setViewing(null)}>Close</button>
+              <button type="button" className="primary" onClick={() => setViewing(null)}>{t('staff_close', 'Close')}</button>
             </div>
           </div>
         </div>

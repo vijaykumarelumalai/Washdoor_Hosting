@@ -51,7 +51,7 @@ const LABELS: Record<string, string> = {
   crmAccess: 'CRM access', username: 'Username', permissions: 'Permissions', documents: 'Documents',
 };
 const SALARY_KEYS = ['salaryType', 'baseSalary', 'bankName', 'accountNo', 'ifsc'];
-const show = (v: unknown): string => String(v === '' || v == null ? '-' : v).slice(0, 40);
+const show = (v: unknown): string => String(v === '' || v === null || v === undefined ? '-' : v).slice(0, 40);
 
 // Compare old record with the changes and describe what changed (for the Audit page)
 function describe(old: StaffMember, changes: Partial<StaffMember>): { action: string; detail: string } | null {

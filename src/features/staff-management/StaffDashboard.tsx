@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Badge, Card, Icon, ProgressRing, Stat, Tbl } from '../attendance/attendanceUi';
 import { branchName, dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
+import { useStaffPrefs } from './staffPrefs';
 
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
 
@@ -9,6 +10,7 @@ const initials = (name: string): string =>
 
 export default function StaffDashboard(): ReactNode {
   const { db } = useAttendanceDb();
+  const { t } = useStaffPrefs();
   const today = todayStr();
 
   const rows = db.employees.map(e => {
@@ -31,32 +33,32 @@ export default function StaffDashboard(): ReactNode {
   return (
     <>
       <div className="att-stats">
-        <Stat label="Total Staff" value={total} icon={<Icon name="daily" size={18} />} />
-        <Stat label="Present Today" value={present} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label="Absent Today" value={absent} tone="bad" icon={<Icon name="close" size={18} />} />
-        <Stat label="On Leave" value={onLeave} tone="info" icon={<Icon name="plane" size={18} />} />
-        <ProgressRing percent={pct} label="Attendance" />
+        <Stat label={t('staff_total_staff', 'Total Staff')} value={total} icon={<Icon name="daily" size={18} />} />
+        <Stat label={t('staff_present_today', 'Present Today')} value={present} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_absent_today', 'Absent Today')} value={absent} tone="bad" icon={<Icon name="close" size={18} />} />
+        <Stat label={t('staff_on_leave', 'On Leave')} value={onLeave} tone="info" icon={<Icon name="plane" size={18} />} />
+        <ProgressRing percent={pct} label={t('staff_attendance', 'Attendance')} />
       </div>
 
       <div className="att-grid2">
-        <Card title="Department-wise summary" icon={<Icon name="branches" size={16} />}>
+        <Card title={t('staff_dept_summary', 'Department-wise summary')} icon={<Icon name="branches" size={16} />}>
           {depts.map(d => {
             const s = summary(rows.filter(r => r.e.dept === d));
             return (
               <div key={d} className="att-prog">
-                <div><b>{d}</b><span>{s.present} of {s.total} present</span></div>
+                <div><b>{d}</b><span>{t('staff_present_of_total', { present: s.present, total: s.total })}</span></div>
                 <div className="track"><i style={{ width: `${s.total ? (s.present / s.total) * 100 : 0}%` }} /></div>
               </div>
             );
           })}
         </Card>
 
-        <Card title="Branch-wise summary" icon={<Icon name="branches" size={16} />}>
+        <Card title={t('staff_branch_summary', 'Branch-wise summary')} icon={<Icon name="branches" size={16} />}>
           {db.branches.map(b => {
             const s = summary(rows.filter(r => r.e.branchId === b.id));
             return (
               <div key={b.id} className="att-prog">
-                <div><b>{b.name}</b><span>{s.present} of {s.total} present</span></div>
+                <div><b>{b.name}</b><span>{t('staff_present_of_total', { present: s.present, total: s.total })}</span></div>
                 <div className="track"><i style={{ width: `${s.total ? (s.present / s.total) * 100 : 0}%` }} /></div>
               </div>
             );
@@ -64,11 +66,17 @@ export default function StaffDashboard(): ReactNode {
         </Card>
       </div>
 
-      <Card title="Team directory" icon={<Icon name="daily" size={16} />}>
+      <Card title={t('staff_team_directory', 'Team directory')} icon={<Icon name="daily" size={16} />}>
         <Tbl
-          head={['Employee', 'Department', 'Branch', 'Check-in', 'Today']}
+          head={[
+            t('staff_col_employee', 'Employee'),
+            t('staff_col_department', 'Department'),
+            t('staff_col_branch', 'Branch'),
+            t('staff_col_checkin', 'Check-in'),
+            t('staff_col_today', 'Today'),
+          ]}
           defaultPageSize={10}
-          empty="No employees found."
+          empty={t('staff_no_employees', 'No employees found.')}
           rows={rows.map(r => [
             <div className="staff-emp" key={r.e.id}>
               <span className="staff-avatar">{initials(r.e.name)}</span>

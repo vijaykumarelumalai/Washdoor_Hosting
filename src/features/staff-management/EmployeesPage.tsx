@@ -4,13 +4,20 @@ import { Card, ExportBar, Fld, Icon, Stat, Tbl } from '../attendance/attendanceU
 import { branchName, useAttendanceDb } from '../attendance/attendanceEngine';
 import { nextStaffCode, useStaff } from './staffStore';
 import EmployeeForm from './EmployeeForm';
+import StaffSelect from './StaffSelect';
+import { useStaffPrefs } from './staffPrefs';
 import type { StaffFormData } from './EmployeeForm';
-import type { EmploymentType, SalaryType, StaffMember, StaffStatus } from './staff.types';
+import type { SalaryType, StaffMember, StaffStatus } from './staff.types';
 
-const EMPLOYMENT_TYPES: EmploymentType[] = ['Full-time', 'Part-time', 'Contract', 'Intern', 'Temporary'];
 const SALARY_TYPES: SalaryType[] = ['Monthly', 'Weekly', 'Daily', 'Hourly', 'Garment-based', 'Delivery-based', 'Contract'];
-const STATUS_OPTIONS: StaffStatus[] = ['Active', 'Probation', 'On Leave', 'Inactive'];
+const STATUS_KEYS: Record<StaffStatus, string> = {
+  Active: 'staff_status_active',
+  Probation: 'staff_status_probation',
+  'On Leave': 'staff_status_on_leave',
+  Inactive: 'staff_status_inactive',
+};
 
+const STATUS_OPTIONS: StaffStatus[] = ['Active', 'Probation', 'On Leave', 'Inactive'];
 const STATUS_CLASS: Record<StaffStatus, string> = {
   Active: 't-present',
   Probation: 't-pending',
@@ -26,14 +33,12 @@ type FormModalState = { open: false } | { open: true; id?: string };
 export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { db } = useAttendanceDb();
   const { staff, addStaff, updateStaff } = useStaff();
+  const { formatMoney, t } = useStaffPrefs();
   const [formModal, setFormModal] = useState<FormModalState>({ open: false });
   const [viewId, setViewId] = useState('');
   const [q, setQ] = useState('');
-  const [dept, setDept] = useState('');
   const [branch, setBranch] = useState('');
-  const [empType, setEmpType] = useState('');
   const [salType, setSalType] = useState('');
-  const [shiftId, setShiftId] = useState('');
   const [status, setStatus] = useState('');
 
   useEffect(() => {
@@ -47,8 +52,10 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
 
   const defaultCode = nextStaffCode(staff);
   const existingCodes = staff.map(s => s.code);
+  const existingUsernames = staff
+    .filter(s => s.id !== formModal.id && s.username?.trim())
+    .map(s => s.username.trim().toLowerCase());
 
-  const depts = [...new Set(staff.map(s => s.dept).filter(Boolean))];
   const editing = formModal.open && formModal.id ? staff.find(s => s.id === formModal.id) : undefined;
 
   const handleSave = (data: StaffFormData): void => {
@@ -62,50 +69,33 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
     setFormModal({ open: false });
   };
 
-  const hasFilter = Boolean(q || dept || branch || empType || salType || shiftId || status);
+  const hasFilter = Boolean(q || branch || salType || status);
   const clearFilters = (): void => {
     setQ('');
-    setDept('');
     setBranch('');
-    setEmpType('');
     setSalType('');
-    setShiftId('');
     setStatus('');
   };
 
-  const shiftLabel = (id?: string): { name: string; time: string } | null => {
-    if (!id) return null;
-    const sh = db.shifts.find(x => x.id === id);
-    return sh ? { name: sh.name, time: `${sh.start}-${sh.end}` } : null;
-  };
-
   const list = staff.filter(s =>
-    (!dept || s.dept === dept) &&
     (!branch || s.branchId === branch) &&
-    (!empType || s.employmentType === empType) &&
     (!salType || s.salaryType === salType) &&
-    (!shiftId || (shiftId === '__none__' ? !s.shiftId : s.shiftId === shiftId)) &&
     (!status || s.status === status) &&
     (!q || (s.name + s.code + s.phone).toLowerCase().includes(q.toLowerCase()))
   );
 
-  const exportHead = ['Code', 'Name', 'Department', 'Designation', 'Branch', 'Shift', 'Employment Type', 'Salary Type', 'Joined', 'Status', 'Phone'];
-  const exportRows: (string | number)[][] = list.map((s: StaffMember) => {
-    const sh = shiftLabel(s.shiftId);
-    return [
-      s.code,
-      s.name,
-      s.dept,
-      s.role,
-      branchName(db, s.branchId),
-      sh ? `${sh.name} (${sh.time})` : '-',
-      s.employmentType,
-      s.salaryType,
-      s.joinDate,
-      s.status,
-      s.phone,
-    ];
-  });
+  const exportHead = ['Code', 'Name', 'Branch', 'Designation', 'Department', 'Salary Type', 'Salary', 'Status', 'Phone'];
+  const exportRows: (string | number)[][] = list.map((s: StaffMember) => [
+    s.code,
+    s.name,
+    branchName(db, s.branchId),
+    s.role,
+    s.dept,
+    s.salaryType,
+    s.baseSalary,
+    s.status,
+    s.phone,
+  ]);
 
   const viewed = viewId ? staff.find(x => x.id === viewId) : undefined;
   const profileRows: [string, string][] = viewed
@@ -124,7 +114,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
         ['Shift', db.shifts.find(sh => sh.id === viewed.shiftId)?.name || '-'],
         ['Joined', viewed.joinDate || '-'],
         ['Employment type', viewed.employmentType],
-        ['Salary', `Rs ${viewed.baseSalary.toLocaleString('en-IN')} / ${viewed.salaryType.toLowerCase()} (${viewed.payMode || 'Bank Transfer'})`],
+        ['Salary', `${formatMoney(viewed.baseSalary)} / ${viewed.salaryType.toLowerCase()} (${viewed.payMode || 'Bank Transfer'})`],
         ['PF / ESI', `PF: ${viewed.pfApplicable ?? 'No'}${viewed.pfUan ? ` (${viewed.pfUan})` : ''} • ESI: ${viewed.esiApplicable ?? 'No'}${viewed.esiNumber ? ` (${viewed.esiNumber})` : ''}`],
         ['Bank', viewed.bankName ? `${viewed.bankName} - ${viewed.accountNo} (${viewed.ifsc || '-'})` : '-'],
         ['UPI', viewed.upiId ? `${viewed.upiId}${viewed.upiApp ? ` (${viewed.upiApp})` : ''}` : '-'],
@@ -136,86 +126,67 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
   return (
     <>
       <div className="att-stats">
-        <Stat label="All employees" value={staff.length} sub="Registered team" icon={<Icon name="daily" size={18} />} />
-        <Stat label="Active" value={staff.filter(s => s.status === 'Active').length} tone="ok" sub="Active employment" icon={<Icon name="check" size={18} />} />
-        <Stat label="On probation" value={staff.filter(s => s.status === 'Probation').length} tone="warn" sub="Pending confirmation" icon={<Icon name="shifts" size={18} />} />
-        <Stat label="Inactive" value={staff.filter(s => s.status === 'Inactive').length} tone="bad" sub="Not currently active" icon={<Icon name="close" size={18} />} />
+        <Stat label={t('staff_all_employees', 'All employees')} value={staff.length} sub={t('staff_registered_team', 'Registered team')} icon={<Icon name="daily" size={18} />} />
+        <Stat label={t('staff_active', 'Active')} value={staff.filter(s => s.status === 'Active').length} tone="ok" sub={t('staff_active_employment', 'Active employment')} icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_on_probation', 'On probation')} value={staff.filter(s => s.status === 'Probation').length} tone="warn" sub={t('staff_pending_confirm', 'Pending confirmation')} icon={<Icon name="shifts" size={18} />} />
+        <Stat label={t('staff_inactive', 'Inactive')} value={staff.filter(s => s.status === 'Inactive').length} tone="bad" sub={t('staff_not_active_sub', 'Not currently active')} icon={<Icon name="close" size={18} />} />
       </div>
 
       <div className="staff-filter-bar">
         <div className="staff-filter-top">
           <div className="staff-filter-controls">
             <div className="att-fld grow">
-              <span>Search</span>
+              <span>{t('staff_search', 'Search')}</span>
               <div className="staff-search-wrap">
                 <Icon name="search" size={15} />
                 <input
                   type="search"
                   value={q}
                   onChange={e => setQ(e.target.value)}
-                  placeholder="Name, ID, or phone..."
+                  placeholder={t('staff_ph_search_emp', 'Name, ID, or phone...')}
                   aria-label="Search employee"
                 />
               </div>
             </div>
-            <Fld label="Department">
-              <select value={dept} onChange={e => setDept(e.target.value)} aria-label="Filter by department">
-                <option value="">All departments</option>
-                {depts.map(d => <option key={d}>{d}</option>)}
-              </select>
+            <Fld label={t('staff_branch', 'Branch')}>
+              <StaffSelect
+                value={branch}
+                onChange={setBranch}
+                placeholder={t('staff_all_branches', 'All branches')}
+                options={db.branches.map(b => ({ value: b.id, label: b.name }))}
+                aria-label="Filter by branch"
+              />
             </Fld>
-            <Fld label="Branch">
-              <select value={branch} onChange={e => setBranch(e.target.value)} aria-label="Filter by branch">
-                <option value="">All branches</option>
-                {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </Fld>
-            <Fld label="Shift">
-              <select value={shiftId} onChange={e => setShiftId(e.target.value)} aria-label="Filter by shift">
-                <option value="">All shifts</option>
-                <option value="__none__">Not assigned</option>
-                {db.shifts.map(sh => <option key={sh.id} value={sh.id}>{sh.name}</option>)}
-              </select>
-            </Fld>
-            <Fld label="Employment Type">
-              <select value={empType} onChange={e => setEmpType(e.target.value)} aria-label="Filter by employment type">
-                <option value="">All types</option>
-                {EMPLOYMENT_TYPES.map(t => <option key={t}>{t}</option>)}
-              </select>
-            </Fld>
-            <Fld label="Salary Type">
-              <select value={salType} onChange={e => setSalType(e.target.value)} aria-label="Filter by salary type">
-                <option value="">All salary types</option>
-                {SALARY_TYPES.map(t => <option key={t}>{t}</option>)}
-              </select>
-            </Fld>
-            <Fld label="Status">
-              <select value={status} onChange={e => setStatus(e.target.value)} aria-label="Filter by status">
-                <option value="">All statuses</option>
-                {STATUS_OPTIONS.map(st => <option key={st}>{st}</option>)}
-              </select>
+            <Fld label={t('staff_salary_type', 'Salary Type')}>
+              <StaffSelect
+                value={salType}
+                onChange={setSalType}
+                placeholder={t('staff_all_salary_types', 'All salary types')}
+                options={SALARY_TYPES}
+                aria-label="Filter by salary type"
+              />
             </Fld>
           </div>
           <div className="staff-filter-actions">
-            <span className="staff-count-pill">Showing<strong>{list.length}</strong>of<strong>{staff.length}</strong></span>
+            <span className="staff-count-pill">{t('staff_showing', 'Showing')}<strong>{list.length}</strong>{t('staff_of', 'of')}<strong>{staff.length}</strong></span>
             {hasFilter && (
               <button type="button" className="mini cancel" onClick={clearFilters}>
-                <Icon name="close" size={12} /> Clear
+                <Icon name="close" size={12} /> {t('staff_clear', 'Clear')}
               </button>
             )}
             <button type="button" className="primary" onClick={() => setFormModal({ open: true })}>
-              + Add Employee
+              {t('staff_btn_add_employee', '+ Add Employee')}
             </button>
           </div>
         </div>
         <div className="staff-filter-foot">
           <div className="staff-filter-pills" role="group" aria-label="Quick status filters">
             <button type="button" className={`staff-filter-pill${!status ? ' on' : ''}`} onClick={() => setStatus('')}>
-              All <span className="staff-pill-cnt">{staff.length}</span>
+              {t('staff_all', 'All')} <span className="staff-pill-cnt">{staff.length}</span>
             </button>
             {STATUS_OPTIONS.map(st => (
               <button key={st} type="button" className={`staff-filter-pill${status === st ? ' on' : ''}`} onClick={() => setStatus(status === st ? '' : st)}>
-                {st} <span className="staff-pill-cnt">{staff.filter(x => x.status === st).length}</span>
+                {t(STATUS_KEYS[st], st)} <span className="staff-pill-cnt">{staff.filter(x => x.status === st).length}</span>
               </button>
             ))}
           </div>
@@ -223,52 +194,47 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
       </div>
 
       <Card
-        title="Employee Directory"
+        title={t('staff_employee_directory', 'Employee Directory')}
         icon={<Icon name="daily" size={16} />}
         right={<ExportBar filenameBase="staff-directory" title="Washdoor Staff Directory" head={exportHead} rows={exportRows} />}
       >
         <Tbl
-          head={['Employee', 'Department', 'Designation', 'Branch', 'Shift', 'Employment Type', 'Salary Type', 'Joined', 'Status', 'Action']}
+          head={[
+            t('staff_col_employee', 'Employee'),
+            t('staff_col_branch', 'Branch'),
+            t('staff_col_designation', 'Designation'),
+            t('staff_col_department', 'Department'),
+            t('staff_col_salary_type', 'Salary & Type'),
+            t('staff_col_status', 'Status'),
+            t('staff_col_action', 'Action'),
+          ]}
           defaultPageSize={10}
-          empty="No employees found."
-          rows={list.map(s => {
-            const sh = shiftLabel(s.shiftId);
-            return [
-              <div className="staff-emp" key={s.id}>
-                <span className="staff-avatar">{initials(s.name)}</span>
-                <div className="staff-emp-meta">
-                  <b>{s.name}</b>
-                  <small>{s.code}</small>
-                </div>
-              </div>,
-              s.dept || '-',
-              s.role || '-',
-              branchName(db, s.branchId),
-              sh ? (
-                <div className="staff-emp-meta">
-                  <b>{sh.name}</b>
-                  <small>{sh.time}</small>
-                </div>
-              ) : (
-                <span className="att-mut">-</span>
-              ),
-              <span className="att-badge t-leave">{s.employmentType || '-'}</span>,
+          empty={t('staff_no_employees', 'No employees found.')}
+          rows={list.map(s => [
+            <div className="staff-emp" key={s.id}>
+              <span className="staff-avatar">{initials(s.name)}</span>
               <div className="staff-emp-meta">
-                <b>{s.salaryType}</b>
-                <small>₹{s.baseSalary.toLocaleString('en-IN')}</small>
-              </div>,
-              s.joinDate || '-',
-              <span className={`att-badge ${STATUS_CLASS[s.status]}`}>{s.status}</span>,
-              <div className="att-inline">
-                <button type="button" className="mini" onClick={() => setViewId(s.id)}>
-                  <Icon name="eye" size={13} /> View
-                </button>
-                <button type="button" className="mini" onClick={() => setFormModal({ open: true, id: s.id })}>
-                  <Icon name="edit" size={13} /> Edit
-                </button>
-              </div>,
-            ];
-          })}
+                <b>{s.name}</b>
+                <small>{s.code}</small>
+              </div>
+            </div>,
+            branchName(db, s.branchId),
+            s.role || '-',
+            s.dept || '-',
+            <div className="staff-emp-meta">
+              <b>{s.salaryType}</b>
+              <small>{formatMoney(s.baseSalary)}</small>
+            </div>,
+            <span className={`att-badge ${STATUS_CLASS[s.status]}`}>{t(STATUS_KEYS[s.status], s.status)}</span>,
+            <div className="att-inline">
+              <button type="button" className="mini" onClick={() => setViewId(s.id)}>
+                <Icon name="eye" size={13} /> {t('staff_view', 'View')}
+              </button>
+              <button type="button" className="mini" onClick={() => setFormModal({ open: true, id: s.id })}>
+                <Icon name="edit" size={13} /> {t('staff_edit', 'Edit')}
+              </button>
+            </div>,
+          ])}
         />
       </Card>
 
@@ -278,6 +244,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
           initial={editing}
           defaultCode={defaultCode}
           existingCodes={existingCodes}
+          existingUsernames={existingUsernames}
           onSave={handleSave}
           onCancel={() => setFormModal({ open: false })}
         />
@@ -291,7 +258,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
           aria-modal="true"
           aria-label={`Profile: ${viewed.name}`}
         >
-          <div className="att-modal att-view-modal" onClick={e => e.stopPropagation()}>
+          <div className="att-modal staff-emp-modal staff-emp-dialog" onClick={e => e.stopPropagation()}>
             <div className="att-modal-head">
               <div className="att-inline">
                 <h3>{viewed.name} ({viewed.code})</h3>
@@ -312,7 +279,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
               </div>
             </div>
             <div className="att-modal-foot">
-              <button type="button" className="cancel" onClick={() => setViewId('')}>Close</button>
+              <button type="button" className="cancel" onClick={() => setViewId('')}>{t('staff_close', 'Close')}</button>
               <button
                 type="button"
                 className="primary"
@@ -322,7 +289,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
                   setFormModal({ open: true, id });
                 }}
               >
-                <Icon name="edit" size={14} /> Edit employee
+                <Icon name="edit" size={14} /> {t('staff_edit_employee', 'Edit employee')}
               </button>
             </div>
           </div>

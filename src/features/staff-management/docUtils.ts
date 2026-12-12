@@ -1,4 +1,4 @@
-export const MAX_DOC_BYTES = 800000;
+export const MAX_DOC_BYTES = 800 * 1024;
 
 // Read a chosen file as a data URL so it can be viewed later
 export function readDoc(file: File): Promise<{ dataUrl: string; error: string }> {

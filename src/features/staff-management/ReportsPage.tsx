@@ -3,29 +3,31 @@ import type { ReactNode } from 'react';
 import { branchName, useAttendanceDb } from '../attendance/attendanceEngine';
 import { Card, ExportBar, Icon, Tbl } from '../attendance/attendanceUi';
 import { monthlyEstimate, useStaff } from './staffStore';
+import { useStaffPrefs } from './staffPrefs';
 import type { StaffMember } from './staff.types';
 
 type Cell = string | number;
 interface Built { cols: string[]; rows: Cell[][] }
 
 const REPORTS = [
-  { key: 'employees', title: 'Employee list', desc: 'Full staff directory with job details' },
-  { key: 'status', title: 'Active / inactive', desc: 'Employees by employment status' },
-  { key: 'dept', title: 'Department-wise', desc: 'Team size and payroll per department' },
-  { key: 'branch', title: 'Branch-wise', desc: 'Team size and payroll per branch' },
-  { key: 'joining', title: 'Joining report', desc: 'Joining dates and time in service' },
-  { key: 'salary', title: 'Salary summary', desc: 'Salary and bank overview' },
-  { key: 'docs', title: 'Document status', desc: 'Required documents per employee' },
+  { key: 'employees', titleKey: 'staff_rep_employees', title: 'Employee list', desc: 'Full staff directory with job details' },
+  { key: 'status', titleKey: 'staff_rep_status', title: 'Active / inactive', desc: 'Employees by employment status' },
+  { key: 'dept', titleKey: 'staff_rep_dept', title: 'Department-wise', desc: 'Team size and payroll per department' },
+  { key: 'branch', titleKey: 'staff_rep_branch', title: 'Branch-wise', desc: 'Team size and payroll per branch' },
+  { key: 'joining', titleKey: 'staff_rep_joining', title: 'Joining report', desc: 'Joining dates and time in service' },
+  { key: 'salary', titleKey: 'staff_rep_salary', title: 'Salary summary', desc: 'Salary and bank overview' },
+  { key: 'docs', titleKey: 'staff_rep_docs', title: 'Document status', desc: 'Required documents per employee' },
 ];
-const inr = (n: number): string => 'Rs ' + Math.round(n).toLocaleString('en-IN');
 
 export default function ReportsPage(): ReactNode {
   const { db } = useAttendanceDb();
   const { staff } = useStaff();
+  const { formatMoney, t } = useStaffPrefs();
   const [key, setKey] = useState('employees');
   const report = REPORTS.find(r => r.key === key) ?? REPORTS[0];
 
-  function build(): Built {
+  function build(pdfSafe = false): Built {
+    const inr = (n: number): string => formatMoney(n, { pdfSafe });
     const has = (s: StaffMember, t: string): string => (s.documents.some(d => d.type === t && d.fileName) ? 'Yes' : 'No');
     if (key === 'status') {
       const list = ['Active', 'Probation', 'On Leave', 'Inactive'];
@@ -88,11 +90,12 @@ export default function ReportsPage(): ReactNode {
     };
   }
 
-  const data = build();
+  const data = build(false);
+  const exportData = build(true);
 
   return (
-    <div className="staff-split">
-      <Card title="Report Types" icon={<Icon name="reports" size={16} />}>
+    <div className="staff-split staff-split-tall">
+      <Card title={t('staff_rep_types', 'Report Types')} icon={<Icon name="reports" size={16} />}>
         <div className="staff-side-list">
           {REPORTS.map(r => {
             const on = r.key === key;
@@ -104,7 +107,7 @@ export default function ReportsPage(): ReactNode {
                 onClick={() => setKey(r.key)}
               >
                 <span style={{ minWidth: 0 }}>
-                  <b style={{ display: 'block' }}>{r.title}</b>
+                  <b style={{ display: 'block' }}>{t(r.titleKey, r.title)}</b>
                   <small>{r.desc}</small>
                 </span>
               </button>
@@ -114,14 +117,16 @@ export default function ReportsPage(): ReactNode {
       </Card>
 
       <Card
-        title={report.title}
+        title={t(report.titleKey, report.title)}
         icon={<Icon name="reports" size={16} />}
-        right={<ExportBar filenameBase={`staff-${report.key}-report`} title={`Washdoor Staff Report: ${report.title}`} head={data.cols} rows={data.rows} />}
+        right={<ExportBar filenameBase={`staff-${report.key}-report`} title={`Washdoor Staff Report: ${report.title}`} head={exportData.cols} rows={exportData.rows} />}
       >
-        <p className="att-note" style={{ marginBottom: 12 }}>
-          {data.rows.length} row(s). {report.desc}.
-        </p>
-        <Tbl head={data.cols} rows={data.rows} defaultPageSize={10} empty="No data." />
+        <div className="staff-split-body">
+          <p className="att-note" style={{ marginBottom: 12 }}>
+            {t('staff_rep_rows', { count: data.rows.length })} {report.desc}.
+          </p>
+          <Tbl head={data.cols} rows={data.rows} defaultPageSize={10} empty="No data." />
+        </div>
       </Card>
     </div>
   );

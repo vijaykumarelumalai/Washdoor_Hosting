@@ -4,6 +4,18 @@ import { readDoc } from './docUtils';
 import { Fld, Icon } from '../attendance/attendanceUi';
 import { useAttendanceDb } from '../attendance/attendanceEngine';
 import { useOrg } from './orgStore';
+import StaffSelect from './StaffSelect';
+import { useStaffPrefs } from './staffPrefs';
+import {
+  cleanPhoneInput,
+  isValidMobile10,
+  validateBankAccountNo,
+  validateEmailAddress,
+  validateEsiNumber,
+  validateIfscCode,
+  validateUanNumber,
+  validateUpiAddress,
+} from './staffValidation';
 import type { CrmLevel } from './orgStore';
 import type { EmploymentType, SalaryType, StaffDocument, StaffMember, StaffStatus } from './staff.types';
 
@@ -32,12 +44,19 @@ type FieldKey =
   | 'name'
   | 'phone'
   | 'email'
+  | 'dob'
   | 'refPhone'
   | 'emergencyPhone'
   | 'dept'
   | 'role'
   | 'branchId'
   | 'baseSalary'
+  | 'divisor'
+  | 'otRate'
+  | 'allowance'
+  | 'pfUan'
+  | 'esiNumber'
+  | 'bankName'
   | 'accountNo'
   | 'ifsc'
   | 'upiId'
@@ -76,15 +95,29 @@ interface Props {
   initial?: StaffMember;
   defaultCode: string;
   existingCodes: string[];
+  existingUsernames?: string[];
   onSave: (data: StaffFormData) => void;
   onCancel: () => void;
 }
 
-export default function EmployeeForm({ initial, defaultCode, existingCodes, onSave, onCancel }: Props): ReactNode {
+export default function EmployeeForm({ initial, defaultCode, existingCodes, existingUsernames = [], onSave, onCancel }: Props): ReactNode {
   const { db, act } = useAttendanceDb();
   const { departments, roles, saveDepartment, saveRole } = useOrg();
-  const [f, setF] = useState<StaffFormData>(() => (initial ? { ...makeEmpty(initial.code), ...initial } : makeEmpty(defaultCode)));
+  const { currencySymbol, t } = useStaffPrefs();
+  const [f, setF] = useState<StaffFormData>(() => {
+    if (!initial) return makeEmpty(defaultCode);
+    const merged = { ...makeEmpty(initial.code), ...initial };
+    return {
+      ...merged,
+      phone: cleanPhoneInput(merged.phone),
+      refPhone: merged.refPhone ? cleanPhoneInput(merged.refPhone) : '',
+      emergencyPhone: merged.emergencyPhone ? cleanPhoneInput(merged.emergencyPhone) : '',
+      upiMobile: merged.upiMobile ? cleanPhoneInput(merged.upiMobile) : '',
+    };
+  });
+  const [salaryInput, setSalaryInput] = useState<string>(() => (initial ? String(initial.baseSalary) : ''));
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const [inlineErr, setInlineErr] = useState<{ dept?: string; role?: string; branch?: string }>({});
   const [error, setError] = useState('');
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -104,7 +137,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel]);
 
-  function validateField(key: FieldKey, data: StaffFormData): string {
+  function validateField(key: FieldKey, data: StaffFormData, salStr = salaryInput): string {
     if (key === 'code') {
       const code = data.code.trim().toUpperCase();
       if (!code) return 'Employee ID is required.';
@@ -112,61 +145,94 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
     }
     if (key === 'name' && !data.name.trim()) return 'Full name is required.';
     if (key === 'phone') {
-      const digits = data.phone.replace(/\D/g, '');
+      const digits = cleanPhoneInput(data.phone);
       if (!digits) return 'Mobile number is required.';
-      if (!/^\d{10}$/.test(digits)) return 'Enter a valid 10-digit mobile number.';
+      if (!isValidMobile10(digits)) return 'Enter a valid 10-digit mobile number (starting with 6–9).';
     }
-    if (key === 'email' && data.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
-      return 'Enter a valid email address.';
+    if (key === 'email') return validateEmailAddress(data.email);
+    if (key === 'dob' && data.dob) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (data.dob > today) return 'Date of birth cannot be in the future.';
+      if (data.joinDate && data.dob >= data.joinDate) return 'Date of birth must be before joining date.';
     }
-    if (key === 'refPhone' && data.refPhone?.trim() && !/^\d{10}$/.test(data.refPhone.replace(/\D/g, ''))) {
-      return 'Enter a valid 10-digit referral contact number.';
+    if (key === 'refPhone' && data.refPhone?.trim() && !isValidMobile10(data.refPhone)) {
+      return 'Enter a valid 10-digit referral mobile number.';
     }
-    if (key === 'emergencyPhone' && data.emergencyPhone.trim() && !/^\d{10}$/.test(data.emergencyPhone.replace(/\D/g, ''))) {
-      return 'Enter a valid 10-digit emergency contact number.';
+    if (key === 'emergencyPhone' && data.emergencyPhone.trim() && !isValidMobile10(data.emergencyPhone)) {
+      return 'Enter a valid 10-digit emergency mobile number.';
     }
     if (key === 'dept' && !data.dept) return 'Please select a department.';
     if (key === 'role' && !data.role) return 'Please select a role.';
     if (key === 'branchId' && !data.branchId) return 'Please select a branch.';
-    if (key === 'baseSalary' && (!Number.isFinite(data.baseSalary) || data.baseSalary < 0)) {
-      return 'Salary amount must be 0 or greater.';
+    if (key === 'baseSalary') {
+      if (salStr.trim() === '') return 'Salary amount is required.';
+      if (!Number.isFinite(data.baseSalary) || data.baseSalary < 0) return 'Salary amount must be 0 or greater.';
     }
-    if (key === 'accountNo' && data.accountNo.trim() && !/^\d{9,18}$/.test(data.accountNo.trim())) {
-      return 'Account number must be 9 to 18 digits.';
+    if (key === 'divisor' && (!Number.isFinite(data.divisor ?? 26) || (data.divisor ?? 26) < 1)) {
+      return 'Divisor must be at least 1.';
     }
-    if (key === 'ifsc' && data.ifsc.trim() && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(data.ifsc.trim().toUpperCase())) {
-      return 'IFSC must be 11 characters (e.g. SBIN0001234).';
+    if (key === 'otRate' && (!Number.isFinite(data.otRate ?? 0) || (data.otRate ?? 0) < 0)) {
+      return 'Overtime rate cannot be negative.';
     }
-    if (key === 'upiId' && data.upiId?.trim() && !/^[^\s@]+@[^\s@]+$/.test(data.upiId.trim())) {
-      return 'Enter a valid UPI ID (e.g. name@upi).';
+    if (key === 'allowance' && (!Number.isFinite(data.allowance ?? 0) || (data.allowance ?? 0) < 0)) {
+      return 'Allowance cannot be negative.';
     }
-    if (key === 'upiMobile' && data.upiMobile?.trim() && !/^\d{10}$/.test(data.upiMobile.replace(/\D/g, ''))) {
+    if (key === 'pfUan') return validateUanNumber(data.pfUan ?? '', data.pfApplicable);
+    if (key === 'esiNumber') return validateEsiNumber(data.esiNumber ?? '', data.esiApplicable);
+    if (key === 'bankName' && (data.accountNo.trim() || data.ifsc.trim()) && !data.bankName.trim()) {
+      return 'Enter bank name for the provided account details.';
+    }
+    if (key === 'accountNo') {
+      const fmt = validateBankAccountNo(data.accountNo);
+      if (fmt) return fmt;
+      if ((data.bankName.trim() || data.ifsc.trim()) && !data.accountNo.trim()) {
+        return 'Account number is required with bank details.';
+      }
+    }
+    if (key === 'ifsc') {
+      const fmt = validateIfscCode(data.ifsc);
+      if (fmt) return fmt;
+      if ((data.bankName.trim() || data.accountNo.trim()) && !data.ifsc.trim()) {
+        return 'IFSC code is required with bank details.';
+      }
+    }
+    if (key === 'upiId') {
+      const fmt = validateUpiAddress(data.upiId ?? '');
+      if (fmt) return fmt;
+      if ((data.upiApp?.trim() || data.upiMobile?.trim()) && !data.upiId?.trim()) {
+        return 'UPI ID is required when UPI app or mobile is provided.';
+      }
+    }
+    if (key === 'upiMobile' && data.upiMobile?.trim() && !isValidMobile10(data.upiMobile)) {
       return 'Enter a valid 10-digit UPI mobile number.';
     }
-    if (key === 'username' && data.crmAccess && !data.username.trim()) {
-      return 'Username is required when CRM access is enabled.';
+    if (key === 'username' && data.crmAccess) {
+      const u = data.username.trim();
+      if (!u) return 'Username is required when CRM access is enabled.';
+      if (existingUsernames.includes(u.toLowerCase())) return `Username "${u}" is already in use.`;
     }
     return '';
   }
 
-  function validateAll(data: StaffFormData): Partial<Record<FieldKey, string>> {
+  function validateAll(data: StaffFormData, salStr = salaryInput): Partial<Record<FieldKey, string>> {
     const keys: FieldKey[] = [
-      'code', 'name', 'phone', 'email', 'refPhone', 'emergencyPhone',
-      'dept', 'role', 'branchId', 'baseSalary', 'accountNo', 'ifsc', 'upiId', 'upiMobile', 'username',
+      'code', 'name', 'phone', 'email', 'dob', 'refPhone', 'emergencyPhone',
+      'dept', 'role', 'branchId', 'baseSalary', 'divisor', 'otRate', 'allowance',
+      'pfUan', 'esiNumber', 'bankName', 'accountNo', 'ifsc', 'upiId', 'upiMobile', 'username',
     ];
     const next: Partial<Record<FieldKey, string>> = {};
     keys.forEach(k => {
-      const msg = validateField(k, data);
+      const msg = validateField(k, data, salStr);
       if (msg) next[k] = msg;
     });
     return next;
   }
 
-  function set<K extends keyof StaffFormData>(key: K, value: StaffFormData[K]): void {
+  function set<K extends keyof StaffFormData>(key: K, value: StaffFormData[K], salStr = salaryInput): void {
     const nextData = { ...f, [key]: value };
     setF(nextData);
     if (key in fieldErrors) {
-      const msg = validateField(key as FieldKey, nextData);
+      const msg = validateField(key as FieldKey, nextData, salStr);
       setFieldErrors(prev => {
         const copy = { ...prev };
         if (msg) copy[key as FieldKey] = msg;
@@ -178,6 +244,20 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
       setFieldErrors(prev => {
         const copy = { ...prev };
         delete copy.username;
+        return copy;
+      });
+    }
+    if (key === 'pfApplicable' && value === 'No') {
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        delete copy.pfUan;
+        return copy;
+      });
+    }
+    if (key === 'esiApplicable' && value === 'No') {
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        delete copy.esiNumber;
         return copy;
       });
     }
@@ -213,38 +293,44 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
 
   function handleAddDept(): void {
     const name = newDept.trim();
-    if (!name) return;
-    if (!departments.some(d => d.name.toLowerCase() === name.toLowerCase())) {
-      saveDepartment({ id: 'd' + Date.now().toString(36), name, headId: '', active: true });
+    if (!name) { setInlineErr(p => ({ ...p, dept: 'Enter a department name.' })); return; }
+    if (departments.some(d => d.name.toLowerCase() === name.toLowerCase())) {
+      setInlineErr(p => ({ ...p, dept: `"${name}" already exists.` }));
+      return;
     }
+    saveDepartment({ id: 'd' + Date.now().toString(36), name, headId: '', active: true });
     set('dept', name);
     setNewDept('');
+    setInlineErr(p => ({ ...p, dept: undefined }));
     setAddDeptOpen(false);
   }
 
   function handleAddRole(): void {
     const name = newRole.trim();
-    if (!name) return;
-    if (!roles.some(r => r.name.toLowerCase() === name.toLowerCase())) {
-      saveRole({ id: 'r' + Date.now().toString(36), name, crmAccess: newRoleCrm, active: true });
+    if (!name) { setInlineErr(p => ({ ...p, role: 'Enter a role name.' })); return; }
+    if (roles.some(r => r.name.toLowerCase() === name.toLowerCase())) {
+      setInlineErr(p => ({ ...p, role: `"${name}" already exists.` }));
+      return;
     }
+    saveRole({ id: 'r' + Date.now().toString(36), name, crmAccess: newRoleCrm, active: true });
     set('role', name);
     setNewRole('');
+    setInlineErr(p => ({ ...p, role: undefined }));
     setAddRoleOpen(false);
   }
 
   function handleAddBranch(): void {
     const name = newBranch.trim();
-    if (!name) return;
-    const existing = db.branches.find(b => b.name.toLowerCase() === name.toLowerCase());
-    if (existing) {
-      set('branchId', existing.id);
-    } else {
-      const id = 'b' + Date.now().toString(36);
-      act(`Branch added: ${name}`, d => ({ ...d, branches: [...d.branches, { id, name }] }), { category: 'System' });
-      set('branchId', id);
+    if (!name) { setInlineErr(p => ({ ...p, branch: 'Enter a branch name.' })); return; }
+    if (db.branches.some(b => b.name.toLowerCase() === name.toLowerCase())) {
+      setInlineErr(p => ({ ...p, branch: `"${name}" already exists.` }));
+      return;
     }
+    const id = 'b' + Date.now().toString(36);
+    act(`Branch added: ${name}`, d => ({ ...d, branches: [...d.branches, { id, name }] }), { category: 'System' });
+    set('branchId', id);
     setNewBranch('');
+    setInlineErr(p => ({ ...p, branch: undefined }));
     setAddBranchOpen(false);
   }
 
@@ -268,8 +354,6 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
   const errMsg = (k: FieldKey): ReactNode =>
     fieldErrors[k] ? <span className="staff-fld-err" role="alert">{fieldErrors[k]}</span> : null;
   const cls = (k: FieldKey): string => (fieldErrors[k] ? 'is-invalid' : '');
-  const selCls = (val?: string, k?: FieldKey): string =>
-    [k && fieldErrors[k] ? 'is-invalid' : '', !val ? 'is-placeholder' : ''].filter(Boolean).join(' ');
 
   return (
     <div
@@ -279,9 +363,9 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
       aria-modal="true"
       aria-label={initial ? `Edit ${initial.name}` : 'Add Employee'}
     >
-      <div className="att-modal staff-emp-modal" onClick={e => e.stopPropagation()}>
+      <div className="att-modal staff-emp-modal staff-emp-dialog" onClick={e => e.stopPropagation()}>
         <div className="att-modal-head">
-          <h3>{initial ? `Edit Employee · ${initial.name}` : 'Add Employee'}</h3>
+          <h3>{initial ? `${t('staff_edit_employee', 'Edit Employee')} · ${initial.name}` : t('staff_add_employee', 'Add Employee')}</h3>
           <button type="button" className="att-modal-close" onClick={onCancel} aria-label="Close">
             <Icon name="close" size={16} />
           </button>
@@ -293,7 +377,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
             <strong>Fields in bold with <span className="staff-req-mark">*</span> are required.</strong>
           </div>
 
-          <h4 className="staff-sec-head first">01 · Personal Details</h4>
+          <h4 className="staff-sec-head first">{t('staff_sec_personal', '01 · Personal Details')}</h4>
           <div className="staff-modal-grid">
             <div className="staff-field-wrap" data-field="code">
               <StaffFld label="Employee ID" required>
@@ -303,13 +387,13 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
             </div>
             <div className="staff-field-wrap" data-field="name">
               <StaffFld label="Full Name" required>
-                <input autoFocus className={cls('name')} placeholder="Full name" value={f.name} onChange={e => set('name', e.target.value)} onBlur={() => blurCheck('name')} />
+                <input autoFocus={typeof window !== 'undefined' && window.innerWidth > 768} className={cls('name')} placeholder="Full name" value={f.name} onChange={e => set('name', e.target.value)} onBlur={() => blurCheck('name')} />
               </StaffFld>
               {errMsg('name')}
             </div>
             <div className="staff-field-wrap" data-field="phone">
               <StaffFld label="Mobile Number" required>
-                <input className={cls('phone')} maxLength={10} inputMode="numeric" placeholder="10-digit mobile number" value={f.phone} onChange={e => set('phone', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('phone')} />
+                <input className={cls('phone')} maxLength={16} inputMode="numeric" placeholder="10-digit mobile number" value={f.phone} onChange={e => set('phone', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('phone')} />
               </StaffFld>
               {errMsg('phone')}
             </div>
@@ -319,13 +403,20 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
               </StaffFld>
               {errMsg('email')}
             </div>
-            <StaffFld label="Date of Birth">
-              <input type="date" value={f.dob} onChange={e => set('dob', e.target.value)} />
-            </StaffFld>
+            <div className="staff-field-wrap" data-field="dob">
+              <StaffFld label="Date of Birth">
+                <input className={cls('dob')} type="date" value={f.dob} onChange={e => set('dob', e.target.value)} onBlur={() => blurCheck('dob')} />
+              </StaffFld>
+              {errMsg('dob')}
+            </div>
             <StaffFld label="Gender">
-              <select className={selCls(f.gender)} value={f.gender} onChange={e => set('gender', e.target.value)}>
-                <option value="">Select gender</option><option>Male</option><option>Female</option><option>Other</option>
-              </select>
+              <StaffSelect
+                value={f.gender}
+                onChange={v => set('gender', v)}
+                placeholder="Select gender"
+                options={['Male', 'Female', 'Other']}
+                aria-label="Gender"
+              />
             </StaffFld>
             <StaffFld label="Address">
               <input placeholder="Residential address" value={f.address} onChange={e => set('address', e.target.value)} />
@@ -335,7 +426,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
             </StaffFld>
             <div className="staff-field-wrap" data-field="refPhone">
               <StaffFld label="Referred Person Contact Number">
-                <input className={cls('refPhone')} maxLength={10} inputMode="numeric" placeholder="10-digit contact number" value={f.refPhone ?? ''} onChange={e => set('refPhone', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('refPhone')} />
+                <input className={cls('refPhone')} maxLength={16} inputMode="numeric" placeholder="10-digit contact number" value={f.refPhone ?? ''} onChange={e => set('refPhone', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('refPhone')} />
               </StaffFld>
               {errMsg('refPhone')}
             </div>
@@ -344,28 +435,36 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
             </StaffFld>
             <div className="staff-field-wrap" data-field="emergencyPhone">
               <StaffFld label="Emergency Contact Number">
-                <input className={cls('emergencyPhone')} maxLength={10} inputMode="numeric" placeholder="10-digit contact number" value={f.emergencyPhone} onChange={e => set('emergencyPhone', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('emergencyPhone')} />
+                <input className={cls('emergencyPhone')} maxLength={16} inputMode="numeric" placeholder="10-digit contact number" value={f.emergencyPhone} onChange={e => set('emergencyPhone', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('emergencyPhone')} />
               </StaffFld>
               {errMsg('emergencyPhone')}
             </div>
           </div>
 
-          <h4 className="staff-sec-head">02 · Job Details</h4>
+          <h4 className="staff-sec-head">{t('staff_sec_job', '02 · Job Details')}</h4>
           <div className="staff-modal-grid">
             <div className="staff-field-wrap" data-field="dept">
               <StaffFld label="Department" required>
-                <select className={selCls(f.dept, 'dept')} value={f.dept} onChange={e => set('dept', e.target.value)} onBlur={() => blurCheck('dept')}>
-                  <option value="">Select department</option>
-                  {[...new Set([...departments.filter(d => d.active).map(d => d.name), ...(f.dept ? [f.dept] : [])])].map(d => <option key={d}>{d}</option>)}
-                </select>
+                <StaffSelect
+                  className={cls('dept')}
+                  value={f.dept}
+                  onChange={v => set('dept', v)}
+                  onBlur={() => blurCheck('dept')}
+                  placeholder="Select department"
+                  options={[...new Set([...departments.filter(d => d.active).map(d => d.name), ...(f.dept ? [f.dept] : [])])]}
+                  aria-label="Department"
+                />
               </StaffFld>
               {errMsg('dept')}
               {addDeptOpen ? (
-                <div className="staff-inline-add">
-                  <input value={newDept} onChange={e => setNewDept(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddDept(); } }} placeholder="New department" />
-                  <button type="button" className="mini on" onClick={handleAddDept}>Add</button>
-                  <button type="button" className="mini cancel" onClick={() => setAddDeptOpen(false)}>Cancel</button>
-                </div>
+                <>
+                  <div className="staff-inline-add">
+                    <input className={inlineErr.dept ? 'is-invalid' : ''} value={newDept} onChange={e => { setNewDept(e.target.value); setInlineErr(p => ({ ...p, dept: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddDept(); } }} placeholder="New department" />
+                    <button type="button" className="mini on" onClick={handleAddDept}>Add</button>
+                    <button type="button" className="mini cancel" onClick={() => { setAddDeptOpen(false); setInlineErr(p => ({ ...p, dept: undefined })); }}>Cancel</button>
+                  </div>
+                  {inlineErr.dept && <span className="staff-fld-err" role="alert">{inlineErr.dept}</span>}
+                </>
               ) : (
                 <button type="button" className="mini" style={{ marginTop: 6, alignSelf: 'flex-start' }} onClick={() => setAddDeptOpen(true)}>+ Add Department</button>
               )}
@@ -373,23 +472,37 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
 
             <div className="staff-field-wrap" data-field="role">
               <StaffFld label="Role" required>
-                <select className={selCls(f.role, 'role')} value={f.role} onChange={e => set('role', e.target.value)} onBlur={() => blurCheck('role')}>
-                  <option value="">Select role</option>
-                  {[...new Set([...roles.filter(r => r.active).map(r => r.name), ...(f.role ? [f.role] : [])])].map(r => <option key={r}>{r}</option>)}
-                </select>
+                <StaffSelect
+                  className={cls('role')}
+                  value={f.role}
+                  onChange={v => set('role', v)}
+                  onBlur={() => blurCheck('role')}
+                  placeholder="Select role"
+                  options={[...new Set([...roles.filter(r => r.active).map(r => r.name), ...(f.role ? [f.role] : [])])]}
+                  aria-label="Role"
+                />
               </StaffFld>
               {errMsg('role')}
               {addRoleOpen ? (
-                <div className="staff-inline-add">
-                  <input value={newRole} onChange={e => setNewRole(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddRole(); } }} placeholder="New role" />
-                  <select value={newRoleCrm} onChange={e => setNewRoleCrm(e.target.value as CrmLevel)} aria-label="Default CRM access">
-                    <option value="None">CRM: None</option>
-                    <option value="Limited">CRM: Limited</option>
-                    <option value="Full">CRM: Full</option>
-                  </select>
-                  <button type="button" className="mini on" onClick={handleAddRole}>Add</button>
-                  <button type="button" className="mini cancel" onClick={() => setAddRoleOpen(false)}>Cancel</button>
-                </div>
+                <>
+                  <div className="staff-inline-add">
+                    <input className={inlineErr.role ? 'is-invalid' : ''} value={newRole} onChange={e => { setNewRole(e.target.value); setInlineErr(p => ({ ...p, role: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddRole(); } }} placeholder="New role" />
+                    <StaffSelect
+                      size="sm"
+                      value={newRoleCrm}
+                      onChange={v => setNewRoleCrm(v as CrmLevel)}
+                      options={[
+                        { value: 'None', label: 'CRM: None' },
+                        { value: 'Limited', label: 'CRM: Limited' },
+                        { value: 'Full', label: 'CRM: Full' },
+                      ]}
+                      aria-label="Default CRM access"
+                    />
+                    <button type="button" className="mini on" onClick={handleAddRole}>Add</button>
+                    <button type="button" className="mini cancel" onClick={() => { setAddRoleOpen(false); setInlineErr(p => ({ ...p, role: undefined })); }}>Cancel</button>
+                  </div>
+                  {inlineErr.role && <span className="staff-fld-err" role="alert">{inlineErr.role}</span>}
+                </>
               ) : (
                 <button type="button" className="mini" style={{ marginTop: 6, alignSelf: 'flex-start' }} onClick={() => setAddRoleOpen(true)}>+ Add Role</button>
               )}
@@ -397,42 +510,59 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
 
             <div className="staff-field-wrap" data-field="branchId">
               <StaffFld label="Branch" required>
-                <select className={selCls(f.branchId, 'branchId')} value={f.branchId} onChange={e => set('branchId', e.target.value)} onBlur={() => blurCheck('branchId')}>
-                  <option value="">Select branch</option>
-                  {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
+                <StaffSelect
+                  className={cls('branchId')}
+                  value={f.branchId}
+                  onChange={v => set('branchId', v)}
+                  onBlur={() => blurCheck('branchId')}
+                  placeholder="Select branch"
+                  options={db.branches.map(b => ({ value: b.id, label: b.name }))}
+                  aria-label="Branch"
+                />
               </StaffFld>
               {errMsg('branchId')}
               {addBranchOpen ? (
-                <div className="staff-inline-add">
-                  <input value={newBranch} onChange={e => setNewBranch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddBranch(); } }} placeholder="New branch name" />
-                  <button type="button" className="mini on" onClick={handleAddBranch}>Add</button>
-                  <button type="button" className="mini cancel" onClick={() => setAddBranchOpen(false)}>Cancel</button>
-                </div>
+                <>
+                  <div className="staff-inline-add">
+                    <input className={inlineErr.branch ? 'is-invalid' : ''} value={newBranch} onChange={e => { setNewBranch(e.target.value); setInlineErr(p => ({ ...p, branch: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddBranch(); } }} placeholder="New branch name" />
+                    <button type="button" className="mini on" onClick={handleAddBranch}>Add</button>
+                    <button type="button" className="mini cancel" onClick={() => { setAddBranchOpen(false); setInlineErr(p => ({ ...p, branch: undefined })); }}>Cancel</button>
+                  </div>
+                  {inlineErr.branch && <span className="staff-fld-err" role="alert">{inlineErr.branch}</span>}
+                </>
               ) : (
                 <button type="button" className="mini" style={{ marginTop: 6, alignSelf: 'flex-start' }} onClick={() => setAddBranchOpen(true)}>+ Add Branch</button>
               )}
             </div>
 
             <StaffFld label="Shift">
-              <select className={selCls(f.shiftId)} value={f.shiftId ?? ''} onChange={e => set('shiftId', e.target.value)}>
-                <option value="">Not assigned</option>
-                {db.shifts.map(s => <option key={s.id} value={s.id}>{s.name} ({s.start}-{s.end})</option>)}
-              </select>
+              <StaffSelect
+                value={f.shiftId ?? ''}
+                onChange={v => set('shiftId', v)}
+                placeholder="Not assigned"
+                options={db.shifts.map(s => ({ value: s.id, label: `${s.name} (${s.start}-${s.end})` }))}
+                aria-label="Shift"
+              />
             </StaffFld>
 
             <StaffFld label="Joining Date">
               <input type="date" value={f.joinDate} onChange={e => set('joinDate', e.target.value)} />
             </StaffFld>
             <StaffFld label="Employment Type">
-              <select value={f.employmentType} onChange={e => set('employmentType', e.target.value as EmploymentType)}>
-                {EMPLOYMENT_TYPES.map(t => <option key={t}>{t}</option>)}
-              </select>
+              <StaffSelect
+                value={f.employmentType}
+                onChange={v => set('employmentType', v as EmploymentType)}
+                options={EMPLOYMENT_TYPES}
+                aria-label="Employment Type"
+              />
             </StaffFld>
             <StaffFld label="Employee Status" required>
-              <select value={f.status} onChange={e => set('status', e.target.value as StaffStatus)}>
-                <option>Active</option><option>Probation</option><option>On Leave</option><option>Inactive</option>
-              </select>
+              <StaffSelect
+                value={f.status}
+                onChange={v => set('status', v as StaffStatus)}
+                options={['Active', 'Probation', 'On Leave', 'Inactive']}
+                aria-label="Employee Status"
+              />
             </StaffFld>
 
             <div className="wide">
@@ -442,7 +572,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
             </div>
           </div>
 
-          <h4 className="staff-sec-head">03 · Documents</h4>
+          <h4 className="staff-sec-head">{t('staff_sec_docs', '03 · Documents')}</h4>
           <div className="staff-doc-grid">
             {DOC_TYPES.map(d => {
               const doc = f.documents.find(x => x.type === d.type);
@@ -480,66 +610,112 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
           </div>
           <p className="att-note" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
             Files are stored locally in this browser (up to 800 KB per file).
+            {(() => {
+              const missingReq = DOC_TYPES.filter(d => d.required && !f.documents.find(x => x.type === d.type)?.fileName).map(d => d.type);
+              return missingReq.length > 0 ? ` Pending required: ${missingReq.join(', ')}.` : '';
+            })()}
           </p>
 
-          <h4 className="staff-sec-head">04 · Salary &amp; Bank Details</h4>
+          <h4 className="staff-sec-head">{t('staff_sec_salary', '04 · Salary & Bank Details')}</h4>
           <div className="staff-subsec">Salary Settings</div>
           <div className="staff-modal-grid">
             <StaffFld label="Salary Type" required>
-              <select value={f.salaryType} onChange={e => set('salaryType', e.target.value as SalaryType)}>
-                {SALARY_TYPES.map(t => <option key={t}>{t}</option>)}
-              </select>
+              <StaffSelect
+                value={f.salaryType}
+                onChange={v => set('salaryType', v as SalaryType)}
+                options={SALARY_TYPES}
+                aria-label="Salary Type"
+              />
             </StaffFld>
             <div className="staff-field-wrap" data-field="baseSalary">
-              <StaffFld label="Salary Amount (₹)" required>
-                <input className={cls('baseSalary')} type="number" min={0} value={f.baseSalary} onChange={e => set('baseSalary', Number(e.target.value))} onBlur={() => blurCheck('baseSalary')} />
+              <StaffFld label={`Salary Amount (${currencySymbol})`} required>
+                <input
+                  className={cls('baseSalary')}
+                  type="number"
+                  min={0}
+                  placeholder="Enter salary amount"
+                  value={salaryInput}
+                  onChange={e => {
+                    const raw = e.target.value;
+                    setSalaryInput(raw);
+                    set('baseSalary', raw.trim() === '' ? 0 : Number(raw), raw);
+                  }}
+                  onBlur={() => blurCheck('baseSalary')}
+                />
               </StaffFld>
               {errMsg('baseSalary')}
             </div>
             <StaffFld label="Pay Mode" required>
-              <select value={f.payMode ?? 'Bank Transfer'} onChange={e => set('payMode', e.target.value)}>
-                {PAY_MODES.map(m => <option key={m}>{m}</option>)}
-              </select>
+              <StaffSelect
+                value={f.payMode ?? 'Bank Transfer'}
+                onChange={v => set('payMode', v)}
+                options={PAY_MODES}
+                aria-label="Pay Mode"
+              />
             </StaffFld>
-            <StaffFld label="Divisor">
-              <input type="number" min={1} value={f.divisor ?? 26} onChange={e => set('divisor', Number(e.target.value))} />
-            </StaffFld>
-            <StaffFld label="Overtime Rate (per hour ₹)">
-              <input type="number" min={0} value={f.otRate ?? 0} onChange={e => set('otRate', Number(e.target.value))} />
-            </StaffFld>
-            <StaffFld label="Default Allowance (₹)">
-              <input type="number" min={0} value={f.allowance ?? 0} onChange={e => set('allowance', Number(e.target.value))} />
-            </StaffFld>
+            <div className="staff-field-wrap" data-field="divisor">
+              <StaffFld label="Divisor">
+                <input className={cls('divisor')} type="number" min={1} value={f.divisor ?? 26} onChange={e => set('divisor', Number(e.target.value))} onBlur={() => blurCheck('divisor')} />
+              </StaffFld>
+              {errMsg('divisor')}
+            </div>
+            <div className="staff-field-wrap" data-field="otRate">
+              <StaffFld label={`Overtime Rate (per hour ${currencySymbol})`}>
+                <input className={cls('otRate')} type="number" min={0} value={f.otRate ?? 0} onChange={e => set('otRate', Number(e.target.value))} onBlur={() => blurCheck('otRate')} />
+              </StaffFld>
+              {errMsg('otRate')}
+            </div>
+            <div className="staff-field-wrap" data-field="allowance">
+              <StaffFld label={`Default Allowance (${currencySymbol})`}>
+                <input className={cls('allowance')} type="number" min={0} value={f.allowance ?? 0} onChange={e => set('allowance', Number(e.target.value))} onBlur={() => blurCheck('allowance')} />
+              </StaffFld>
+              {errMsg('allowance')}
+            </div>
           </div>
 
           <div className="staff-subsec">PF &amp; ESI Details</div>
           <div className="staff-modal-grid">
             <StaffFld label="PF Applicable">
-              <select value={f.pfApplicable ?? 'No'} onChange={e => set('pfApplicable', e.target.value as 'Yes' | 'No')}>
-                <option value="No">No</option><option value="Yes">Yes</option>
-              </select>
+              <StaffSelect
+                value={f.pfApplicable ?? 'No'}
+                onChange={v => set('pfApplicable', v as 'Yes' | 'No')}
+                options={['No', 'Yes']}
+                aria-label="PF Applicable"
+              />
             </StaffFld>
-            <StaffFld label="UAN Number">
-              <input placeholder="Employee UAN number" value={f.pfUan ?? ''} onChange={e => set('pfUan', e.target.value)} />
-            </StaffFld>
+            <div className="staff-field-wrap" data-field="pfUan">
+              <StaffFld label="UAN Number" required={f.pfApplicable === 'Yes'}>
+                <input className={cls('pfUan')} maxLength={12} inputMode="numeric" placeholder="12-digit UAN number" value={f.pfUan ?? ''} onChange={e => set('pfUan', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('pfUan')} />
+              </StaffFld>
+              {errMsg('pfUan')}
+            </div>
             <StaffFld label="PF Member / Account ID">
               <input placeholder="PF member ID" value={f.pfMemberId ?? ''} onChange={e => set('pfMemberId', e.target.value)} />
             </StaffFld>
             <StaffFld label="ESI Applicable">
-              <select value={f.esiApplicable ?? 'No'} onChange={e => set('esiApplicable', e.target.value as 'Yes' | 'No')}>
-                <option value="No">No</option><option value="Yes">Yes</option>
-              </select>
+              <StaffSelect
+                value={f.esiApplicable ?? 'No'}
+                onChange={v => set('esiApplicable', v as 'Yes' | 'No')}
+                options={['No', 'Yes']}
+                aria-label="ESI Applicable"
+              />
             </StaffFld>
-            <StaffFld label="ESI Number">
-              <input placeholder="Employee ESI number" value={f.esiNumber ?? ''} onChange={e => set('esiNumber', e.target.value)} />
-            </StaffFld>
+            <div className="staff-field-wrap" data-field="esiNumber">
+              <StaffFld label="ESI Number" required={f.esiApplicable === 'Yes'}>
+                <input className={cls('esiNumber')} maxLength={17} inputMode="numeric" placeholder="10–17 digit ESI number" value={f.esiNumber ?? ''} onChange={e => set('esiNumber', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('esiNumber')} />
+              </StaffFld>
+              {errMsg('esiNumber')}
+            </div>
           </div>
 
           <div className="staff-subsec">Bank &amp; UPI Payment Details</div>
           <div className="staff-modal-grid">
-            <StaffFld label="Bank Name">
-              <input placeholder="Bank name" value={f.bankName} onChange={e => set('bankName', e.target.value)} />
-            </StaffFld>
+            <div className="staff-field-wrap" data-field="bankName">
+              <StaffFld label="Bank Name">
+                <input className={cls('bankName')} placeholder="Bank name" value={f.bankName} onChange={e => set('bankName', e.target.value)} onBlur={() => blurCheck('bankName')} />
+              </StaffFld>
+              {errMsg('bankName')}
+            </div>
             <StaffFld label="Account Holder Name">
               <input placeholder="Name as per bank account" value={f.accountHolder ?? ''} onChange={e => set('accountHolder', e.target.value)} />
             </StaffFld>
@@ -559,10 +735,13 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
               <input placeholder="Bank branch" value={f.bankBranch ?? ''} onChange={e => set('bankBranch', e.target.value)} />
             </StaffFld>
             <StaffFld label="UPI App">
-              <select className={selCls(f.upiApp)} value={f.upiApp ?? ''} onChange={e => set('upiApp', e.target.value)}>
-                <option value="">Select UPI app</option>
-                {UPI_APPS.map(app => <option key={app}>{app}</option>)}
-              </select>
+              <StaffSelect
+                value={f.upiApp ?? ''}
+                onChange={v => set('upiApp', v)}
+                placeholder="Select UPI app"
+                options={UPI_APPS}
+                aria-label="UPI App"
+              />
             </StaffFld>
             <div className="staff-field-wrap" data-field="upiId">
               <StaffFld label="UPI ID">
@@ -572,13 +751,13 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
             </div>
             <div className="staff-field-wrap" data-field="upiMobile">
               <StaffFld label="UPI Registered Mobile Number">
-                <input className={cls('upiMobile')} maxLength={10} inputMode="numeric" placeholder="10-digit mobile number" value={f.upiMobile ?? ''} onChange={e => set('upiMobile', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('upiMobile')} />
+                <input className={cls('upiMobile')} maxLength={16} inputMode="numeric" placeholder="10-digit mobile number" value={f.upiMobile ?? ''} onChange={e => set('upiMobile', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('upiMobile')} />
               </StaffFld>
               {errMsg('upiMobile')}
             </div>
           </div>
 
-          <h4 className="staff-sec-head">05 · CRM Access</h4>
+          <h4 className="staff-sec-head">{t('staff_sec_crm', '05 · CRM Access')}</h4>
           <label className="staff-check" style={{ marginBottom: f.crmAccess ? 12 : 0 }}>
             <input type="checkbox" checked={f.crmAccess} onChange={e => set('crmAccess', e.target.checked)} />
             <b>Allow this employee to log in to the CRM</b>
@@ -609,9 +788,9 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, onSa
         </div>
 
         <div className="att-modal-foot">
-          <button type="button" className="cancel" onClick={onCancel}>Cancel</button>
+          <button type="button" className="cancel" onClick={onCancel}>{t('staff_cancel', 'Cancel')}</button>
           <button type="button" className="primary" onClick={handleSave}>
-            {initial ? 'Update Employee' : 'Save Employee'}
+            {initial ? t('staff_update_employee', 'Update Employee') : t('staff_save_employee', 'Save Employee')}
           </button>
         </div>
       </div>

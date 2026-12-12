@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useLanguage } from '../../context/LanguageContext';
 import type { AttendanceDb, ExportFormat, IconName, TblProps } from './attendance.types';
 import { exportTabularData, printSheet } from './attendanceEngine';
 
@@ -211,6 +213,7 @@ export function Stat({ label, value, tone = '', icon, sub }: { label: string; va
 }
 
 export function ProgressRing({ percent, label }: { percent: number; label: string }): ReactNode {
+  const { t } = useLanguage();
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
   const r = 20;
   const circ = 2 * Math.PI * r;
@@ -236,7 +239,7 @@ export function ProgressRing({ percent, label }: { percent: number; label: strin
       </div>
       <div className="att-stat-body">
         <span>{label}</span>
-        <b className="att-ring-sub">Rate</b>
+        <b className="att-ring-sub">{t('staff_rate', 'Rate')}</b>
       </div>
     </div>
   );
@@ -253,6 +256,125 @@ export function Fld({ label, children }: { label: string; children: ReactNode })
 
 const PAGE_SIZES = [5, 10, 20, 50];
 
+function PagSelect({
+  value,
+  options,
+  onChange,
+}: {
+  value: number;
+  options: number[];
+  onChange: (n: number) => void;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const listId = useId();
+
+  const toggle = (): void => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const el = btnRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const pad = 8;
+    const width = Math.min(Math.max(rect.width, 76), vw - pad * 2);
+    const left = Math.min(Math.max(pad, rect.left), vw - width - pad);
+    const estH = options.length * 32 + 10;
+    const openUp = vh - rect.bottom - pad < estH && rect.top - pad > vh - rect.bottom - pad;
+    const top = openUp ? Math.max(pad, rect.top - estH - 4) : rect.bottom + 4;
+    setPos({ top, left, width });
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent | TouchEvent): void => {
+      const target = e.target as Node | null;
+      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onScroll = (e: Event): void => {
+      if (menuRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    const onResize = (): void => setOpen(false);
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+        btnRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown, { passive: true });
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className={`att-pag-select att-pag-btn${open ? ' is-open' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label="Rows per page"
+        onClick={toggle}
+      >
+        <span>{value}</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+      {open && pos && createPortal(
+        <div className="att att-pag-portal">
+          <div
+            ref={menuRef}
+            id={listId}
+            role="listbox"
+            aria-label="Rows per page"
+            className="att-pag-menu"
+            style={{ top: pos.top, left: pos.left, width: pos.width }}
+          >
+            {options.map(sz => (
+              <button
+                key={sz}
+                type="button"
+                role="option"
+                aria-selected={sz === value}
+                className={`att-pag-opt${sz === value ? ' is-selected' : ''}`}
+                onClick={() => {
+                  onChange(sz);
+                  setOpen(false);
+                  btnRef.current?.focus();
+                }}
+              >
+                {sz}
+              </button>
+            ))}
+          </div>
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
+
 export function Tbl({
   head,
   rows,
@@ -265,8 +387,12 @@ export function Tbl({
   colClassName,
   tableStyle,
 }: TblProps): ReactNode {
+  const { t } = useLanguage();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
+  useEffect(() => {
+    setPage(1);
+  }, [rows.length]);
   if (!rows.length) return <p className="att-empty">{empty}</p>;
   const activeIndices = visibleIndices && visibleIndices.length > 0 ? visibleIndices : head.map((_, idx) => idx);
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
@@ -306,21 +432,18 @@ export function Tbl({
       </div>
       <div className="att-pag" role="navigation" aria-label="Table pagination">
         <div className="att-pag-size">
-          <span>Rows per page:</span>
-          <select
-            className="att-pag-select"
-            aria-label="Rows per page"
+          <span>{t('staff_rows_per_page', 'Rows per page:')}</span>
+          <PagSelect
             value={pageSize}
-            onChange={e => {
-              setPageSize(Number(e.target.value));
+            options={PAGE_SIZES}
+            onChange={sz => {
+              setPageSize(sz);
               setPage(1);
             }}
-          >
-            {PAGE_SIZES.map(sz => <option key={sz} value={sz}>{sz}</option>)}
-          </select>
+          />
         </div>
         <span className="att-pag-range">
-          {startIdx + 1}–{endIdx} of {rows.length}
+          {startIdx + 1}–{endIdx} {t('staff_of', 'of')} {rows.length}
         </span>
         <div className="att-pag-ctrl">
           <button type="button" className="att-pag-icon-btn" disabled={safePage <= 1} onClick={() => setPage(1)} aria-label="First page" title="First page">
@@ -402,6 +525,7 @@ export function ExportBar({
   rows: (string | number)[][];
   onAfterExport?: (fmt: ExportFormat) => void;
 }): ReactNode {
+  const { t } = useLanguage();
   const run = (format: ExportFormat): void => {
     exportTabularData(format, filenameBase, title, head, rows);
     onAfterExport?.(format);
@@ -418,7 +542,7 @@ export function ExportBar({
         <Icon name="download" size={13} /> PDF
       </button>
       <button type="button" className="mini" onClick={() => printSheet()}>
-        <Icon name="printer" size={13} /> Print
+        <Icon name="printer" size={13} /> {t('staff_print', 'Print')}
       </button>
     </div>
   );

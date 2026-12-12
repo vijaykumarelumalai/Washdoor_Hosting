@@ -1419,7 +1419,10 @@ export default function App() {
         ) : activeTab === 'payroll' ? (
           <PayrollPage />
         ) : activeTab === 'staff' ? (
-          <StaffManagementPage />
+          <StaffManagementPage
+            currencySymbol={currentCurrency?.symbol || '₹'}
+            currencyCode={currentCurrency?.code || 'IN'}
+          />
         ) : (activeTab === 'audit' || activeTab === 'audit_log' || activeTab === 'auditlog') ? (
           <AuditLogModule
             orders={orders}

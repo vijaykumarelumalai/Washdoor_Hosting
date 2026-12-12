@@ -4,6 +4,8 @@ import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import { branchName, dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
+import StaffSelect from './StaffSelect';
+import { useStaffPrefs } from './staffPrefs';
 import type { CrmLevel } from './orgStore';
 import type { StaffMember } from './staff.types';
 
@@ -13,19 +15,20 @@ interface Group { id: string; key: string; name: string; sub: string; raw: strin
 
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
 
-const TABS: { key: Kind; label: string; one: string; extraLabel: string }[] = [
-  { key: 'departments', label: 'Departments', one: 'department', extraLabel: 'Department head' },
-  { key: 'roles', label: 'Roles', one: 'role', extraLabel: 'Default CRM access' },
-  { key: 'branches', label: 'Branches', one: 'branch', extraLabel: 'Branch manager' },
+const TABS: { key: Kind; labelKey: string; label: string; addKey: string; addLabel: string; one: string; extraLabel: string }[] = [
+  { key: 'departments', labelKey: 'staff_org_depts', label: 'Departments', addKey: 'staff_org_add_dept', addLabel: '+ Add department', one: 'department', extraLabel: 'Department head' },
+  { key: 'roles', labelKey: 'staff_org_roles', label: 'Roles', addKey: 'staff_org_add_role', addLabel: '+ Add role', one: 'role', extraLabel: 'Default CRM access' },
+  { key: 'branches', labelKey: 'staff_org_branches', label: 'Branches', addKey: 'staff_org_add_branch', addLabel: '+ Add branch', one: 'branch', extraLabel: 'Branch manager' },
 ];
 
 const uid = (p: string): string => p + Date.now().toString(36);
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-const inr = (n: number): string => 'Rs ' + Math.round(n).toLocaleString('en-IN');
 
 export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { db, act } = useAttendanceDb();
   const { staff, updateStaff } = useStaff();
+  const { formatMoney, t } = useStaffPrefs();
+  const inr = (n: number): string => formatMoney(n);
   const org = useOrg();
   const today = todayStr();
 
@@ -56,16 +59,16 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
 
   let groups: Group[] =
     kind === 'departments'
-      ? org.departments.map(d => ({ id: d.id, key: d.name, name: d.name, sub: d.headId ? 'Head: ' + staffName(d.headId) : 'No head assigned', raw: d.headId, active: d.active }))
+      ? org.departments.map(d => ({ id: d.id, key: d.name, name: d.name, sub: d.headId ? `${staffName(d.headId)}` : t('staff_no_head', 'No head assigned'), raw: d.headId, active: d.active }))
       : kind === 'roles'
-      ? org.roles.map(r => ({ id: r.id, key: r.name, name: r.name, sub: 'CRM access: ' + r.crmAccess, raw: r.crmAccess, active: r.active }))
+      ? org.roles.map(r => ({ id: r.id, key: r.name, name: r.name, sub: 'CRM: ' + r.crmAccess, raw: r.crmAccess, active: r.active }))
       : db.branches.map(b => ({
           id: b.id, key: b.id, name: b.name,
-          sub: org.branchManagers[b.id] ? 'Manager: ' + staffName(org.branchManagers[b.id]) : 'No manager assigned',
+          sub: org.branchManagers[b.id] ? `${staffName(org.branchManagers[b.id])}` : t('staff_no_manager', 'No manager assigned'),
           raw: org.branchManagers[b.id] ?? '', active: true,
         }));
   if (kind !== 'branches' && staff.some(s => !(kind === 'departments' ? s.dept : s.role))) {
-    groups = [...groups, { id: '__none', key: '', name: 'Unassigned', sub: 'Employees without a ' + tab.one, raw: '', active: true, fixed: true }];
+    groups = [...groups, { id: '__none', key: '', name: t('staff_unassigned', 'Unassigned'), sub: 'Employees without a ' + tab.one, raw: '', active: true, fixed: true }];
   }
 
   const selected = groups.find(g => g.id === selId) ?? groups[0];
@@ -161,26 +164,26 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
     <>
       <div className="att-filter-bar">
         <div className="att-inline">
-          {TABS.map(t => (
-            <button key={t.key} type="button" className={`mini${t.key === kind ? ' on' : ''}`} onClick={() => pick(t.key)}>
-              {t.label} ({t.key === 'departments' ? org.departments.length : t.key === 'roles' ? org.roles.length : db.branches.length})
+          {TABS.map(tb => (
+            <button key={tb.key} type="button" className={`mini${tb.key === kind ? ' on' : ''}`} onClick={() => pick(tb.key)}>
+              {t(tb.labelKey, tb.label)} ({tb.key === 'departments' ? org.departments.length : tb.key === 'roles' ? org.roles.length : db.branches.length})
             </button>
           ))}
         </div>
-        <button type="button" className="primary" onClick={startAdd}>+ Add {tab.one}</button>
+        <button type="button" className="primary" onClick={startAdd}>{t(tab.addKey, tab.addLabel)}</button>
       </div>
 
       {selected && (
         <div className="att-stats">
-          <Stat label="Employees" value={members.length} icon={<Icon name="daily" size={18} />} />
-          <Stat label="Present today" value={presentNow} tone="ok" icon={<Icon name="check" size={18} />} />
-          <Stat label="Absent / leave" value={`${absentNow} / ${leaveNow}`} tone={absentNow ? 'bad' : 'info'} icon={<Icon name="close" size={18} />} />
-          <Stat label="Est. payroll / month" value={inr(payroll)} icon={<Icon name="payroll" size={18} />} />
+          <Stat label={t('staff_employees_lbl', 'Employees')} value={members.length} icon={<Icon name="daily" size={18} />} />
+          <Stat label={t('staff_present_today', 'Present today')} value={presentNow} tone="ok" icon={<Icon name="check" size={18} />} />
+          <Stat label={t('staff_absent_leave', 'Absent / leave')} value={`${absentNow} / ${leaveNow}`} tone={absentNow ? 'bad' : 'info'} icon={<Icon name="close" size={18} />} />
+          <Stat label={t('staff_est_payroll', 'Est. payroll / month')} value={inr(payroll)} icon={<Icon name="payroll" size={18} />} />
         </div>
       )}
 
       <div className="staff-split">
-        <Card title={tab.label} icon={<Icon name="branches" size={16} />}>
+        <Card title={t(tab.labelKey, tab.label)} icon={<Icon name="branches" size={16} />}>
           <div className="staff-side-list">
             {groups.map(g => {
               const list = staff.filter(s => belongs(s, g.key));
@@ -196,13 +199,13 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
                     <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {g.name}{g.active ? '' : ' (off)'}
                     </b>
-                    <small>{presentIn(list)} of {list.length} present</small>
+                    <small>{t('staff_present_of_total', { present: presentIn(list), total: list.length })}</small>
                   </span>
                   <span className="staff-side-count">{list.length}</span>
                 </button>
               );
             })}
-            {groups.length === 0 && <p className="att-empty">Nothing yet. Click + Add.</p>}
+            {groups.length === 0 && <p className="att-empty">Nothing yet.</p>}
           </div>
         </Card>
 
@@ -216,71 +219,79 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
                 {!selected.fixed && (
                   <>
                     <button type="button" className="mini" onClick={() => startEdit(selected)}>
-                      <Icon name="edit" size={13} /> Edit
+                      <Icon name="edit" size={13} /> {t('staff_edit', 'Edit')}
                     </button>
-                    <button type="button" className="mini no" onClick={() => remove(selected)}>Delete</button>
+                    <button type="button" className="mini no" onClick={() => remove(selected)}>{t('staff_delete', 'Delete')}</button>
                   </>
                 )}
               </div>
             }
           >
-            {kind !== 'departments' && chips('Departments', s => s.dept)}
-            {kind !== 'roles' && chips('Roles', s => s.role)}
-            {kind !== 'branches' && chips('Branches', s => (s.branchId ? branchName(db, s.branchId) : ''))}
+            <div className="staff-split-body">
+              {kind !== 'departments' && chips(t('staff_org_depts', 'Departments'), s => s.dept)}
+              {kind !== 'roles' && chips(t('staff_org_roles', 'Roles'), s => s.role)}
+              {kind !== 'branches' && chips(t('staff_org_branches', 'Branches'), s => (s.branchId ? branchName(db, s.branchId) : ''))}
 
-            <div className="staff-filter-top" style={{ marginBottom: 12 }}>
-              <b>Members ({shown.length})</b>
-              <div className="staff-filter-actions" style={{ flex: '0 1 280px' }}>
-                <div className="staff-search-wrap">
-                  <Icon name="search" size={15} />
-                  <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or ID..." aria-label="Search employee" />
-                </div>
-                {q && (
-                  <button type="button" className="mini cancel" onClick={() => setQ('')}>
-                    <Icon name="close" size={12} /> Clear
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <Tbl
-              head={['Employee', kind === 'departments' ? 'Role' : kind === 'roles' ? 'Department' : 'Dept / Role', 'Today', `Move ${tab.one}`, 'Details']}
-              defaultPageSize={8}
-              empty="No employees here."
-              rows={shown.map(s => [
-                <div className="staff-emp" key={s.id}>
-                  <span className="staff-avatar">{initials(s.name)}</span>
-                  <div className="staff-emp-meta">
-                    <b>{s.name}</b>
-                    <small>{s.code}</small>
+              <div className="staff-filter-top" style={{ marginBottom: 12 }}>
+                <b>{t('staff_members', 'Members')} ({shown.length})</b>
+                <div className="staff-org-search-actions">
+                  <div className="staff-search-wrap">
+                    <Icon name="search" size={15} />
+                    <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('staff_ph_search_id', 'Search name or ID...')} aria-label="Search employee" />
                   </div>
-                </div>,
-                kind === 'departments' ? s.role || '-' : kind === 'roles' ? s.dept || '-' : `${s.dept || '-'} / ${s.role || '-'}`,
-                statusOf(s) === '-' ? '-' : <Badge t={statusOf(s)} />,
-                <select
-                  value={kind === 'departments' ? s.dept : kind === 'roles' ? s.role : s.branchId}
-                  onChange={e => move(s, e.target.value)}
-                  aria-label={`Move ${s.name}`}
-                >
-                  {moveOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>,
-                <button type="button" className={`mini${openId === s.id ? ' on' : ''}`} onClick={() => setOpenId(openId === s.id ? '' : s.id)}>
-                  <Icon name="eye" size={13} /> {openId === s.id ? 'Hide' : 'Info'}
-                </button>,
-              ])}
-            />
-
-            {opened && (
-              <div className="att-preview-line" style={{ marginTop: 12 }}>
-                <b>{opened.name}</b>
-                {' • '}Phone: {opened.phone || '-'}
-                {' • '}Email: {opened.email || '-'}
-                {' • '}Joined: {opened.joinDate || '-'}
-                {' • '}{opened.employmentType}
-                {' • '}Salary: {inr(opened.baseSalary)} / {opened.salaryType.toLowerCase()}
-                {' • '}CRM: {opened.crmAccess ? 'Yes' : 'No'}
+                  {q && (
+                    <button type="button" className="mini cancel" onClick={() => setQ('')}>
+                      <Icon name="close" size={12} /> {t('staff_clear', 'Clear')}
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
+
+              <Tbl
+                head={[
+                  t('staff_col_employee', 'Employee'),
+                  kind === 'departments' ? t('staff_col_role', 'Role') : kind === 'roles' ? t('staff_col_department', 'Department') : t('staff_col_dept_role', 'Dept / Role'),
+                  t('staff_col_today', 'Today'),
+                  kind === 'departments' ? t('staff_move_dept', 'Move department') : kind === 'roles' ? t('staff_move_role', 'Move role') : t('staff_move_branch', 'Move branch'),
+                  t('staff_col_details', 'Details'),
+                ]}
+                defaultPageSize={8}
+                empty={t('staff_no_emp_here', 'No employees here.')}
+                rows={shown.map(s => [
+                  <div className="staff-emp" key={s.id}>
+                    <span className="staff-avatar">{initials(s.name)}</span>
+                    <div className="staff-emp-meta">
+                      <b>{s.name}</b>
+                      <small>{s.code}</small>
+                    </div>
+                  </div>,
+                  kind === 'departments' ? s.role || '-' : kind === 'roles' ? s.dept || '-' : `${s.dept || '-'} / ${s.role || '-'}`,
+                  statusOf(s) === '-' ? '-' : <Badge t={statusOf(s)} />,
+                  <StaffSelect
+                    size="sm"
+                    value={kind === 'departments' ? s.dept : kind === 'roles' ? s.role : s.branchId}
+                    onChange={v => move(s, v)}
+                    options={moveOptions}
+                    aria-label={`Move ${s.name}`}
+                  />,
+                  <button type="button" className={`mini${openId === s.id ? ' on' : ''}`} onClick={() => setOpenId(openId === s.id ? '' : s.id)}>
+                    <Icon name="eye" size={13} /> {openId === s.id ? t('staff_hide', 'Hide') : t('staff_info', 'Info')}
+                  </button>,
+                ])}
+              />
+
+              {opened && (
+                <div className="att-preview-line" style={{ marginTop: 12 }}>
+                  <b>{opened.name}</b>
+                  {' • '}Phone: {opened.phone || '-'}
+                  {' • '}Email: {opened.email || '-'}
+                  {' • '}Joined: {opened.joinDate || '-'}
+                  {' • '}{opened.employmentType}
+                  {' • '}Salary: {inr(opened.baseSalary)} / {opened.salaryType.toLowerCase()}
+                  {' • '}CRM: {opened.crmAccess ? 'Yes' : 'No'}
+                </div>
+              )}
+            </div>
           </Card>
         ) : (
           <Card title={tab.label}><p className="att-empty">Add your first {tab.one} using + Add.</p></Card>
@@ -309,14 +320,20 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
                 </Fld>
                 <Fld label={tab.extraLabel}>
                   {kind === 'roles' ? (
-                    <select value={draft.extra} onChange={e => setDraft({ ...draft, extra: e.target.value })}>
-                      <option>None</option><option>Limited</option><option>Full</option>
-                    </select>
+                    <StaffSelect
+                      value={draft.extra}
+                      onChange={v => setDraft({ ...draft, extra: v })}
+                      options={['None', 'Limited', 'Full']}
+                      aria-label={tab.extraLabel}
+                    />
                   ) : (
-                    <select value={draft.extra} onChange={e => setDraft({ ...draft, extra: e.target.value })}>
-                      <option value="">None</option>
-                      {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
+                    <StaffSelect
+                      value={draft.extra}
+                      onChange={v => setDraft({ ...draft, extra: v })}
+                      placeholder="None"
+                      options={staff.map(s => ({ value: s.id, label: s.name }))}
+                      aria-label={tab.extraLabel}
+                    />
                   )}
                 </Fld>
                 {kind !== 'branches' && (
@@ -329,8 +346,8 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
               {err && <div className="staff-err" role="alert">{err}</div>}
             </div>
             <div className="att-modal-foot">
-              <button type="button" className="cancel" onClick={() => { setDraft(null); setErr(''); }}>Cancel</button>
-              <button type="button" className="primary" onClick={save}>Save</button>
+              <button type="button" className="cancel" onClick={() => { setDraft(null); setErr(''); }}>{t('staff_cancel', 'Cancel')}</button>
+              <button type="button" className="primary" onClick={save}>{t('staff_save', 'Save')}</button>
             </div>
           </div>
         </div>
