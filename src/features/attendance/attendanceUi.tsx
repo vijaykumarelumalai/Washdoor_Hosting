@@ -105,6 +105,8 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   ),
   chevLeft: <path d="m15 18-6-6 6-6" />,
   chevRight: <path d="m9 18 6-6-6-6" />,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
+  chevronRight: <path d="m9 18 6-6-6-6" />,
   printer: (
     <>
       <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />

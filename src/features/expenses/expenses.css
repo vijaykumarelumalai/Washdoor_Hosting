@@ -31,8 +31,18 @@
 .exp-meta > div { border:1px solid var(--line); border-radius:10px; padding:10px 12px; background: var(--soft); }
 .exp-meta span { display:block; font-size:11px; color: var(--mut); margin-bottom:4px; }
 .exp-preview iframe, .exp-preview img { width:100%; min-height:60vh; border:0; border-radius:10px; background:#fff; object-fit:contain; }
-@media (max-width: 1100px) { .exp-root .att-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
-@media (max-width: 720px) { .exp-root .att-stats, .exp-grid, .exp-meta { grid-template-columns: 1fr; } .exp-modal { max-height: calc(100dvh - 16px); } .exp-modal-bg { padding:8px; } .exp-inline-form { flex-direction:column; align-items:stretch; } }
+.exp-root .exp-stats.att-stats { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 12px; }
+.exp-row-toggle { display:inline-flex; align-items:center; gap:8px; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; text-align:left; }
+.exp-row-caret { width:14px; color:var(--mut); font-size:12px; flex:0 0 14px; }
+.exp-detail-row > td { background: var(--soft); padding: 10px 12px; }
+.exp-detail-wrap { display:flex; flex-direction:column; gap:8px; }
+.exp-detail-title { font-size:12px; font-weight:700; color:var(--mut); }
+.exp-detail-table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.exp-detail-table th,.exp-detail-table td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; font-size:12px; white-space:nowrap; }
+.exp-detail-table th:last-child,.exp-detail-table td:last-child { text-align:right; }
+.exp-detail-table tr:last-child td { border-bottom:0; }
+@media (max-width: 1100px) { .exp-root .att-stats, .exp-root .exp-stats.att-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width: 720px) { .exp-root .att-stats, .exp-root .exp-stats.att-stats, .exp-grid, .exp-meta { grid-template-columns: 1fr; } .exp-modal { max-height: calc(100dvh - 16px); } .exp-modal-bg { padding:8px; } .exp-inline-form { flex-direction:column; align-items:stretch; } }
 /* Expense-only refinements; no shared Attendance styles changed. */
 .exp-root .att-main { min-width:0; }
 .exp-root .exp-modal-body { min-height:0; overscroll-behavior:contain; }

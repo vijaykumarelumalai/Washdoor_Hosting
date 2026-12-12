@@ -277,6 +277,8 @@ export type IconName =
   | 'listAlert'
   | 'chevLeft'
   | 'chevRight'
+  | 'chevronDown'
+  | 'chevronRight'
   | 'printer'
   | 'download'
   | 'send'

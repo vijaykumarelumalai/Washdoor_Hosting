@@ -1,6 +1,6 @@
-import { useMemo, useState, useRef, useEffect } from 'react';
+import { Fragment, useMemo, useState, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { useAuth, isDevLoginPreviewActive, createDevPreviewSampleOrders } from '@/features/authentication';
+import { useAuth, createDevPreviewSampleOrders } from '@/features/authentication';
 import '../attendance/attendance.css';
 import './expenses.css';
 import { Badge, Card, Icon, Stat, Tbl } from '../attendance/attendanceUi';
@@ -69,10 +69,13 @@ function Field({ label, children, wide }: { label: string; children: ReactNode; 
   return <label className={`exp-fld${wide ? ' wide' : ''}`}><span>{label}</span>{children}</label>;
 }
 
+const EXPENSE_PREVIEW_ENABLED =
+  String(import.meta.env.VITE_ENABLE_EXPENSE_PREVIEW ?? '').toLowerCase() === 'true' || import.meta.env.DEV;
+
 export default function ExpensesPage(): ReactNode {
   const { user } = useAuth();
-  // This upload contains only a local-storage prototype; never expose it as a live financial ledger.
-  if (!isDevLoginPreviewActive()) return <div className="exp-root"><p>Expense live service is not connected. Use the isolated development preview for sample-data testing.</p></div>;
+  // This upload contains only a local-storage prototype; keep live financial operations disabled until real APIs are integrated.
+  if (!EXPENSE_PREVIEW_ENABLED) return <div className="exp-root"><p>Expense live service is not connected.</p></div>;
   const actor = getActorFromAuth((user ?? null) as unknown as Parameters<typeof getActorFromAuth>[0]);
   if (!actor.canView) return <div className="exp-root"><p>You do not have permission to view expenses.</p></div>;
   return <ExpensePreview key={JSON.stringify(actor)} actor={actor} />;
@@ -107,6 +110,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
   const [preview, setPreview] = useState<{ attachment: ExpenseAttachment; url: string } | null>(null);
   const [reason, setReason] = useState('');
   const [unlockTarget, setUnlockTarget] = useState<DailyClosing | null>(null);
+  const [expandedStores, setExpandedStores] = useState<Record<string, boolean>>({});
 
   const visibleStores = [...stores.filter(s => canAccessStore(actor, s.id)), ...(actor.isOwner ? [{id:BUSINESS_ID,name:'Business / Owner'}] : [])];
   const storeAllowed = (id:string) => visibleStores.some(s=>s.id===id);
@@ -117,6 +121,8 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
 
   const useApplied = tab==='register' || tab==='reports';
   const filters = useApplied ? applied : {date:dateFilter,to:dateTo,store:storeFilter,q:'',cat:'',sub:'',pay:'',status:'',scope:''};
+  useEffect(() => { setDashStorePage(1); }, [storeFilter, dateFilter, dateTo, db.expenses.length]);
+
   const visibleExpenses = db.expenses.filter(e =>
     mayRead(e) && (!filters.store || (filters.store===BUSINESS_ID ? e.scope==='Business' : e.scope==='Store' && e.storeId===filters.store)) && (!filters.scope || e.scope===filters.scope) &&
     (!filters.q || `${e.categoryName} ${e.subcategoryName} ${e.comments} ${e.storeName} ${e.paidVia}`.toLowerCase().includes(filters.q.toLowerCase())) &&
@@ -384,8 +390,8 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
     if(!actor.canFinalize)return; const why=window.prompt('Reason for reopening period:')?.trim();if(!why)return;
     if(setDb(d=>{ const period=(d.periods||[]).find(p=>p.id===id && p.finalized);if(!period || !storeAllowed(period.storeId))throw new Error('Period not available.');return log({...d,periods:(d.periods||[]).map(p=>p.id===id?{...p,finalized:false,reason:why}:p)},actor.name,'Finalization',`Reopened ${period.from} to ${period.to}`,{storeId:period.storeId,date:period.from,reason:why});}))setToast('Period reopened. Existing daily locks remain.');
   };
-  const dashStoreCols = useTableColumns('expenses_dash_stores', ['Store','Expenses','Cash Out','Bank/UPI Out','Salary Advance'], { required: ['Store','Expenses'] });
-  const dashCatCols = useTableColumns('expenses_dash_categories', ['Category','Amount'], { required: ['Category','Amount'] });
+  const [dashStorePage, setDashStorePage] = useState(1);
+  const dashStoreCols = useTableColumns('expenses_dash_stores', ['Store / Business','Total Expenses','Cash Out','Bank / UPI Out','Salary Advance'], { required: ['Store / Business','Total Expenses'] });
   const dashRecentCols = useTableColumns('expenses_dash_recent', ['Date','Store','Category','Subcategory','Amount','Paid Via','Status'], { required: ['Date','Category','Amount','Status'] });
   const registerCols = useTableColumns('expenses_register', ['Date','Store','Scope','Category','Subcategory','Comments','Paid Via','Amount','Proof / Bill Attachment','Status','Actions'], { required: ['Date','Category','Amount','Status','Actions'] });
   const catCols = useTableColumns('expenses_categories', ['Category','Status','Actions'], { required: ['Category','Status','Actions'] });
@@ -437,7 +443,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
               {isSalaryAdvance ? (
                 <select value={f.employeeId} onChange={e=>setF({...f,employeeId:e.target.value, subcategoryId:''})}>
                   <option value="">Select employee</option>
-                  {employeeOptions.filter(e=>e.active).map(e => <option key={e.id} value={e.id}>{e.name}{e.code?` (${e.code})`:''} — {e.storeName}</option>)}
+                  {employeeOptions.filter(e=>e.active).map(e => <option key={e.id} value={e.id}>{e.name}{e.code?` (${e.code})`:''} - {e.storeName}</option>)}
                 </select>
               ) : (
                 <select value={f.subcategoryId} onChange={e=>setF({...f,subcategoryId:e.target.value})}>
@@ -473,7 +479,28 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
     </div>
   );
 
-  const renderDashboard = () => (
+  const renderDashboard = () => {
+    const storeRows = visibleStores.filter(s=>storeScoped(s.id)).map(s=>{
+      const ex = dayExpenses.filter(e=>s.id===BUSINESS_ID?e.scope==='Business':e.scope==='Store' && e.storeId===s.id);
+      const t = calcTotals(ex);
+      const cats = [...ex.reduce((m,e)=>{ const key=`${e.categoryId}||${e.subcategoryId||'-'}`; const cur=m.get(key)||{category:e.categoryName||'-',sub:e.subcategoryName||'-',amount:0}; cur.amount+=Number(e.amount)||0; m.set(key,cur); return m; }, new Map<string,{category:string;sub:string;amount:number}>()).values()]
+        .sort((a,b)=>b.amount-a.amount || a.category.localeCompare(b.category) || a.sub.localeCompare(b.sub));
+      return { id:s.id, name:s.name, total:t.total, cashOut:t.cashOut, bankOut:t.bankOut, salaryAdvance:t.salaryAdvance, cats };
+    });
+    const sumPageSize = 10;
+    const sumTotalPages = Math.max(1, Math.ceil(storeRows.length / sumPageSize));
+    const sumPage = Math.min(dashStorePage, sumTotalPages);
+    const sumStart = (sumPage - 1) * sumPageSize;
+    const sumPaged = storeRows.slice(sumStart, sumStart + sumPageSize);
+    const sumCols = [
+      { key:'Store / Business', req:true, render:(r:typeof storeRows[number]) => <button type="button" className="exp-row-toggle" onClick={()=>setExpandedStores(p=>({...p,[r.id]:!p[r.id]}))} aria-expanded={!!expandedStores[r.id]} aria-label={`${expandedStores[r.id]?'Collapse':'Expand'} ${r.name}`}><Icon name={expandedStores[r.id] ? 'chevronDown' : 'chevronRight'} size={14} /><span>{r.name}</span></button> },
+      { key:'Total Expenses', req:true, render:(r:typeof storeRows[number]) => money(r.total) },
+      { key:'Cash Out', req:false, render:(r:typeof storeRows[number]) => money(r.cashOut) },
+      { key:'Bank / UPI Out', req:false, render:(r:typeof storeRows[number]) => money(r.bankOut) },
+      { key:'Salary Advance', req:false, render:(r:typeof storeRows[number]) => money(r.salaryAdvance) },
+    ] as const;
+    const visibleSumCols = dashStoreCols.visibleIndices.map(i=>sumCols[i]).filter(Boolean);
+    return (
     <>
       <div className="att-filter-bar">
         <div className="att-inline">
@@ -482,30 +509,61 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
           <input type="date" value={dateTo} min={dateFilter} max={todayStr()} onChange={e=>setDateTo(e.target.value)} />
         </div>
       </div>
-      <div className="att-stats">
+      <div className="att-stats exp-stats">
         <Stat label="Daily Collection" value={money(totalCollection)} icon={<Icon name="dashboard" size={18} />} tone="info" sub="From sample order snapshots" />
         <Stat label="Operating Expenses" value={money(totals.operating)} icon={<Icon name="register" size={18} />} tone="bad" sub={`${totals.count} expense entries`} />
-        <Stat label="Salary Advance Paid" value={money(totals.salaryAdvance)} icon={<Icon name="reports" size={18} />} tone="warn" sub="Tracked separately" />
+        <Stat label="Salary Advance" value={money(totals.salaryAdvance)} icon={<Icon name="reports" size={18} />} tone="warn" sub="Tracked separately" />
         <Stat label="Net Store Cash Movement" value={money(netCash)} icon={<Icon name="check" size={18} />} tone={netCash >= 0 ? 'ok' : 'bad'} sub={`Cash out ${money(cashExpenseOut)} | Bank out ${money(nonCashExpenseOut)}`} />
-        <Stat label="Total Expenses / Outflows" value={money(totals.total)} icon={<Icon name="register" size={18}/>} sub={`${totals.count} entries`} />
-        <Stat label="All Cash Paid" value={money(totals.cashOut)} icon={<Icon name="reports" size={18}/>} />
-        <Stat label="Bank/UPI Paid" value={money(totals.bankOut)} icon={<Icon name="dashboard" size={18}/>} />
-        <Stat label="Estimated Collection Less Operating Expenses" value={money(totalCollection-totals.operating)} icon={<Icon name="reports" size={18}/>} sub="Not accounting profit" />
       </div>
       <Card title="Store / Business Summary" icon={<Icon name="branches" size={18} />} right={<div className="att-inline">{dashStoreCols.control}</div>}>
-        <Tbl head={dashStoreCols.visibleHead} rows={dashStoreCols.filterRows(visibleStores.filter(s=>storeScoped(s.id)).map(s=>{
-          const ex = dayExpenses.filter(e=>s.id===BUSINESS_ID?e.scope==='Business':e.scope==='Store' && e.storeId===s.id); const t=calcTotals(ex);
-          return [s.name, money(t.total), money(t.cashOut), money(t.bankOut), money(t.salaryAdvance)] as ReactNode[];
-        }))} empty="No stores found." />
-      </Card>
-      <Card title="Category Breakdown" icon={<Icon name="reports" size={18} />} right={<div className="att-inline">{dashCatCols.control}</div>}>
-        <Tbl head={dashCatCols.visibleHead} rows={dashCatCols.filterRows([...totals.byCategory.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,money(v)] as ReactNode[]))} empty="No expenses in selected period." />
+        {storeRows.length===0 ? <p className="att-empty">No stores found.</p> : (
+          <div className="att-tbl-wrap">
+            <div className="att-scroll">
+              <table>
+                <thead><tr>{visibleSumCols.map(c=><th key={c.key}>{c.key}</th>)}</tr></thead>
+                <tbody>
+                  {sumPaged.map(r=>(
+                    <Fragment key={r.id}>
+                      <tr>{visibleSumCols.map(c=><td key={c.key}>{c.render(r)}</td>)}</tr>
+                      {expandedStores[r.id] && (
+                        <tr className="exp-detail-row">
+                          <td colSpan={visibleSumCols.length}>
+                            <div className="exp-detail-wrap">
+                              <div className="exp-detail-title">Category / Subcategory Breakdown</div>
+                              {r.cats.length===0 ? <p className="exp-muted">No expenses in selected period.</p> : (
+                                <table className="exp-detail-table">
+                                  <thead><tr><th>Category</th><th>Subcategory</th><th>Expense Amount</th></tr></thead>
+                                  <tbody>{r.cats.map((c,i)=>(<tr key={`${c.category}-${c.sub}-${i}`}><td>{c.category}</td><td>{c.sub}</td><td>{money(c.amount)}</td></tr>))}</tbody>
+                                </table>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="att-pag" role="navigation" aria-label="Table pagination">
+              <div className="att-pag-size"><span>Rows per page:</span><select className="att-pag-select" aria-label="Rows per page" value={sumPageSize} disabled><option value={sumPageSize}>{sumPageSize}</option></select></div>
+              <span className="att-pag-range">{sumStart + 1}?{Math.min(sumStart + sumPageSize, storeRows.length)} of {storeRows.length}</span>
+              <div className="att-pag-ctrl">
+                <button type="button" className="att-pag-icon-btn" disabled={sumPage <= 1} onClick={()=>setDashStorePage(1)} aria-label="First page" title="First page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg></button>
+                <button type="button" className="att-pag-icon-btn" disabled={sumPage <= 1} onClick={()=>setDashStorePage(sumPage-1)} aria-label="Previous page" title="Previous page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg></button>
+                <button type="button" className="att-pag-icon-btn" disabled={sumPage >= sumTotalPages} onClick={()=>setDashStorePage(sumPage+1)} aria-label="Next page" title="Next page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg></button>
+                <button type="button" className="att-pag-icon-btn" disabled={sumPage >= sumTotalPages} onClick={()=>setDashStorePage(sumTotalPages)} aria-label="Last page" title="Last page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.59 7.41 10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" /></svg></button>
+              </div>
+            </div>
+          </div>
+        )}
       </Card>
       <Card title="Recent Expenses" icon={<Icon name="activity" size={18} />} right={<div className="att-inline">{dashRecentCols.control}<button type="button" className="mini" onClick={()=>setTab('register')}>Open Register</button></div>}>
         <Tbl head={dashRecentCols.visibleHead} rows={dashRecentCols.filterRows(visibleExpenses.slice(0,8).map(e=>[fmtDate(e.date),e.storeName,e.categoryName,e.subcategoryName||'-',money(e.amount),e.paidVia,<Badge t={recordLocked(db,e)?'Locked':e.status} />] as ReactNode[]))} empty="No expenses yet." />
       </Card>
     </>
   );
+  };
   const renderRegister = () => (
     <>
       <div className="att-filter-bar">
@@ -686,9 +744,10 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
       <main className="att-main">
         <header className="att-head">
           <div><h2>{currentTitle}</h2><p>{currentDesc}</p></div>
-          <div className="att-inline"><span>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
+          <div className="att-inline"><span className="exp-demo-badge" title="Isolated sample-data preview. Live financial APIs are not connected.">Demo Mode (Sample Data)</span><span>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
         </header>
-        <p className="exp-preview-notice no-print">Development preview only — use a separate browser profile with sample store and employee data. Live financial APIs, secure receipt storage and Payroll settlement are not connected.</p>
+        {/* Development preview indicator retained (hidden from demo UI). Pending integration: live financial APIs, secure receipt storage, Payroll settlement.
+        <p className="exp-preview-notice no-print">Development preview only - use a separate browser profile with sample store and employee data. Live financial APIs, secure receipt storage and Payroll settlement are not connected.</p> */}
         {tab==='dashboard' && tabAllowed(tab) && renderDashboard()}
         {tab==='register' && tabAllowed(tab) && renderRegister()}
         {tab==='categories' && tabAllowed(tab) && renderCategories()}
@@ -700,7 +759,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
       {unlockTarget && (
         <div className="exp-modal-bg" role="dialog" aria-modal="true">
           <div className="exp-modal small">
-            <div className="exp-modal-head"><div><h3>Unlock Day (Owner)</h3><p className="exp-muted">{unlockTarget.storeName} — {fmtDate(unlockTarget.date)}</p></div></div>
+            <div className="exp-modal-head"><div><h3>Unlock Day (Owner)</h3><p className="exp-muted">{unlockTarget.storeName} - {fmtDate(unlockTarget.date)}</p></div></div>
             <div className="exp-modal-body">
               <Field label="Correction reason (required)" wide><textarea rows={3} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Why is this day being unlocked?" /></Field>
               <p className="exp-muted">Unlock will be audited. You can lock the day again after corrections.</p>
