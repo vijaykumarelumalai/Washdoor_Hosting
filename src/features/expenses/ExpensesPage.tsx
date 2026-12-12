@@ -111,6 +111,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
   const [reason, setReason] = useState('');
   const [unlockTarget, setUnlockTarget] = useState<DailyClosing | null>(null);
   const [expandedStores, setExpandedStores] = useState<Record<string, boolean>>({});
+  const [closingBreakdownOpen, setClosingBreakdownOpen] = useState(false);
 
   const visibleStores = [...stores.filter(s => canAccessStore(actor, s.id)), ...(actor.isOwner ? [{id:BUSINESS_ID,name:'Business / Owner'}] : [])];
   const storeAllowed = (id:string) => visibleStores.some(s=>s.id===id);
@@ -547,7 +548,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
             </div>
             <div className="att-pag" role="navigation" aria-label="Table pagination">
               <div className="att-pag-size"><span>Rows per page:</span><select className="att-pag-select" aria-label="Rows per page" value={sumPageSize} disabled><option value={sumPageSize}>{sumPageSize}</option></select></div>
-              <span className="att-pag-range">{sumStart + 1}?{Math.min(sumStart + sumPageSize, storeRows.length)} of {storeRows.length}</span>
+              <span className="att-pag-range">{sumStart + 1}–{Math.min(sumStart + sumPageSize, storeRows.length)} of {storeRows.length}</span>
               <div className="att-pag-ctrl">
                 <button type="button" className="att-pag-icon-btn" disabled={sumPage <= 1} onClick={()=>setDashStorePage(1)} aria-label="First page" title="First page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg></button>
                 <button type="button" className="att-pag-icon-btn" disabled={sumPage <= 1} onClick={()=>setDashStorePage(sumPage-1)} aria-label="Previous page" title="Previous page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg></button>
@@ -639,9 +640,26 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
     const collection = collections.filter(c => c.date===dateFilter && c.storeName.toLowerCase() === targetStoreName.toLowerCase()).reduce((s,c)=>s+c.amount,0);
     const cashOut = t.storeCashOut;
     const cashIn=collections.filter(c=>c.date===dateFilter && c.storeName.toLowerCase()===targetStoreName.toLowerCase() && isCash(c.mode)).reduce((s,c)=>s+c.amount,0);
+    const netCashMovement = cashIn - cashOut;
+    const netBusinessAmount = collection - t.operating;
     const accessible=storeAllowed(targetStoreId)&&canReviewDate(actor,dateFilter);
     if(!accessible && !actor.isOwner) return <p>Choose a permitted store and date.</p>;
     const lockDisabledReason = !targetStoreId ? 'Select a store.' : finalized ? 'Period is finalized.' : !accessible ? 'Selected store/date is not accessible.' : locked ? (!actor.canUnlock ? 'Owner or EXPENSE_UNLOCK permission required.' : '') : (!actor.canLock ? 'You do not have permission to lock this day.' : '');
+    const closingSummaryRows: ReactNode[][] = [
+      [<span className="exp-fin-label"><span className="exp-dot exp-dot-info" aria-hidden="true" />Total Daily Collection</span>, <span className="exp-fin-amount exp-fin-info">{money(collection)}</span>],
+      [<span className="exp-fin-label"><span className="exp-dot exp-dot-info" aria-hidden="true" />Cash Collection</span>, <span className="exp-fin-amount exp-fin-info">{money(cashIn)}</span>],
+      [<span className="exp-fin-label"><span className="exp-dot exp-dot-bad" aria-hidden="true" />Operating Expenses<button type="button" className="exp-fin-expand" onClick={()=>setClosingBreakdownOpen(v=>!v)} aria-expanded={closingBreakdownOpen} aria-controls="exp-closing-breakdown" aria-label={closingBreakdownOpen ? 'Hide payment breakdown' : 'Show payment breakdown'} title={closingBreakdownOpen ? 'Hide breakdown' : 'View breakdown'}><Icon name={closingBreakdownOpen ? 'chevronDown' : 'chevronRight'} size={14} /></button></span>, <span className="exp-fin-amount exp-fin-bad">{money(t.operating)}</span>],
+      ...(closingBreakdownOpen ? [
+        [<span className="exp-fin-label exp-fin-detail"><span className="exp-dot exp-dot-bad" aria-hidden="true" />Cash Expenses</span>, <span className="exp-fin-amount exp-fin-bad">{money(cashOut - t.cashCapitalOut)}</span>],
+        [<span className="exp-fin-label exp-fin-detail"><span className="exp-dot exp-dot-muted" aria-hidden="true" />Bank / UPI Expenses</span>, <span className="exp-fin-amount exp-fin-muted">{money(t.bankOut)}</span>],
+        [<span className="exp-fin-label exp-fin-detail"><span className="exp-dot exp-dot-muted" aria-hidden="true" />Other Payment Expenses</span>, <span className="exp-fin-amount exp-fin-muted">{money(t.otherOut)}</span>],
+        [<span className="exp-fin-label exp-fin-detail exp-fin-detail-sep"><span className="exp-dot exp-dot-warn" aria-hidden="true" />Capital Outflows <span className="exp-fin-note">(not operating expense)</span></span>, <span className="exp-fin-amount exp-fin-warn">{money(t.cashCapitalOut)}</span>],
+      ] as ReactNode[][] : []),
+      [<span className="exp-fin-label"><span className="exp-dot exp-dot-warn" aria-hidden="true" />Salary Advance Paid</span>, <span className="exp-fin-amount exp-fin-warn">{money(t.salaryAdvance)}</span>],
+      [<span className="exp-fin-label"><span className="exp-dot exp-dot-bad" aria-hidden="true" />Total Store Cash Outflow</span>, <span className="exp-fin-amount exp-fin-bad">{money(cashOut)}</span>],
+      [<span className="exp-fin-label"><span className={`exp-dot ${netCashMovement>=0?'exp-dot-ok':'exp-dot-bad'}`} aria-hidden="true" />Net Store Cash Movement</span>, <span className={`exp-fin-amount ${netCashMovement>=0?'exp-fin-ok':'exp-fin-bad'}`}>{money(netCashMovement)}</span>],
+      [<span className="exp-fin-label"><span className={`exp-dot ${netBusinessAmount>=0?'exp-dot-ok':'exp-dot-bad'}`} aria-hidden="true" />Net Business Amount</span>, <span className={`exp-fin-amount ${netBusinessAmount>=0?'exp-fin-ok':'exp-fin-bad'}`}>{money(netBusinessAmount)}</span>],
+    ];
     return (
       <>
         <div className="att-filter-bar">
@@ -662,16 +680,10 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
           <Stat label="Net Store Cash Movement" value={money(cashIn - cashOut)} icon={<Icon name="check" size={18} />} tone={(cashIn-cashOut)>=0?'ok':'bad'} />
         </div>
         <Card title="Daily Account Closing" icon={<Icon name="lock" size={18} />} right={<div className="att-inline">{closingCols.control}</div>}>
-          <Tbl head={closingCols.visibleHead} rows={closingCols.filterRows([
-            ['Total Daily Collection', money(collection)],
-            ['Total Operating Expenses', money(t.operating)],
-            ['Salary Advance Paid', money(t.salaryAdvance)],
-            ['Other Cash Outflows (capital)', money(t.cashCapitalOut)],
-            ['Total Daily Cash Outflow', money(cashOut)],
-            ['Net Daily Cash Balance', money(cashIn - cashOut)],
-            ['Bank/UPI Expense Outflow (not cash)', money(t.bankOut)], ['Other Payment Outflow', money(t.otherOut)], ['Cash Collection',money(cashIn)],
-          ] as ReactNode[][])} />
-          <p className="exp-muted">Formula: Net Store Cash Movement = Cash Collection - Store-funded Cash Outflow (excludes opening cash). Salary advances/owner capital are tracked separately for profit reporting.</p>
+          <div className="exp-closing-summary" id="exp-closing-breakdown">
+            <Tbl head={closingCols.visibleHead} rows={closingCols.filterRows(closingSummaryRows)} rowClassName={(_r,i)=>{ const last=closingCols.filterRows(closingSummaryRows).length-1; if(i===last-1) return `exp-fin-net ${netCashMovement>=0?'is-pos':'is-neg'}`; if(i===last) return `exp-fin-net ${netBusinessAmount>=0?'is-pos':'is-neg'}`; return closingBreakdownOpen && i>2 && i<7 ? 'exp-fin-child' : ''; }} />
+          </div>
+          <p className="exp-muted">Formula: Net Store Cash Movement = Cash Collection - Store-funded Cash Outflow. Bank/UPI and owner-funded amounts are shown in breakdown and are not deducted as physical store cash. Net cash movement is not business profit.</p>
         </Card>
         <Card title="Lock / Audit" icon={<Icon name="activity" size={18} />} right={<div className="att-inline">{lockAuditCols.control}</div>}>
           <div className="exp-meta">
@@ -717,7 +729,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
         <Stat label="Estimated Collection" value={money(totalCollection)} icon={<Icon name="dashboard" size={18}/>} sub="Sample order snapshots"/>
         <Stat label="Operating Expenses" value={money(totals.operating)} icon={<Icon name="register" size={18}/>} />
         <Stat label="Salary Advance" value={money(totals.salaryAdvance)} icon={<Icon name="reports" size={18}/>} />
-        <Stat label="Estimated Net Position" value={money(totalCollection-totals.operating)} icon={<Icon name="check" size={18}/>} sub="Not accounting profit"/>
+        <Stat label="Net Business Amount" value={money(totalCollection-totals.operating)} icon={<Icon name="check" size={18}/>} sub="Not accounting profit"/>
       </div>
       <Card title="Expense Report" icon={<Icon name="reports" size={18} />} right={<div className="att-inline">{reportCols.control}</div>}>
         <Tbl head={reportCols.visibleHead} rows={reportCols.filterRows(visibleExpenses.map(e => [fmtDate(e.date), e.scope==='Business'?'Business / Owner':e.storeName, e.scope, e.categoryName, e.subcategoryName || '-', money(e.amount), e.paidVia, <Badge t={recordLocked(db,e)?'Locked':e.status} />] as ReactNode[]))} empty="No report rows." />

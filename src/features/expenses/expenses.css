@@ -65,6 +65,30 @@
 .exp-root .exp-modal-head,.exp-root .exp-modal-foot { flex-shrink:0; }
 .exp-root .exp-preview-notice { color:var(--mut); font-size:12px; margin:0 0 10px; }
 .exp-root .exp-audit-json { max-width:340px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; }
+.exp-root .exp-fin-label { display:inline-flex; align-items:center; gap:8px; min-height:20px; }
+.exp-root .exp-fin-detail { padding-left:22px; color:var(--exp-muted); font-size:12px; }
+.exp-root .exp-fin-detail-sep { padding-top:2px; }
+.exp-root .exp-fin-note { margin-left:4px; font-size:11px; color:var(--exp-muted); font-weight:500; }
+.exp-root .exp-fin-expand { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; margin-left:4px; padding:0; border:0; background:transparent; color:var(--exp-muted); cursor:pointer; border-radius:4px; vertical-align:middle; }
+.exp-root .exp-fin-expand:hover { color:var(--exp-accent, #3b82f6); background:rgba(59,130,246,.08); }
+.exp-root .exp-fin-child td { background:rgba(148,163,184,.04); }
+.exp-root .exp-dot { width:8px; height:8px; border-radius:999px; flex:0 0 auto; background:var(--exp-muted); }
+.exp-root .exp-dot-info { background:#3b82f6; }
+.exp-root .exp-dot-bad { background:#ef4444; }
+.exp-root .exp-dot-warn { background:#f59e0b; }
+.exp-root .exp-dot-ok { background:#22c55e; }
+.exp-root .exp-dot-muted { background:#94a3b8; }
+.exp-root .exp-fin-amount { font-weight:700; font-variant-numeric:tabular-nums; }
+.exp-root .exp-fin-info { color:#2563eb; }
+.exp-root .exp-fin-bad { color:#dc2626; }
+.exp-root .exp-fin-warn { color:#d97706; }
+.exp-root .exp-fin-ok { color:#16a34a; }
+.exp-root .exp-fin-muted { color:var(--exp-muted); }
+.exp-root .exp-fin-net td { font-weight:700; }
+.exp-root .exp-fin-net.is-pos td { background:rgba(34,197,94,.08); }
+.exp-root .exp-fin-net.is-neg td { background:rgba(239,68,68,.08); }
+.exp-root .exp-fin-net.is-pos .exp-fin-amount { color:#16a34a; }
+.exp-root .exp-fin-net.is-neg .exp-fin-amount { color:#dc2626; }
 @media print {
   .exp-root .att-side,.exp-root .att-filter-bar,.exp-root button,.exp-root .no-print,.exp-root .exp-modal-bg {display:none!important;}
   .exp-root,.exp-root .att-main,.exp-root .att-card,.exp-root .att-table-wrap {display:block!important; width:100%!important; overflow:visible!important;}
