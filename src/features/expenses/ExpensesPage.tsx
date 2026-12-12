@@ -641,6 +641,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
     const cashIn=collections.filter(c=>c.date===dateFilter && c.storeName.toLowerCase()===targetStoreName.toLowerCase() && isCash(c.mode)).reduce((s,c)=>s+c.amount,0);
     const accessible=storeAllowed(targetStoreId)&&canReviewDate(actor,dateFilter);
     if(!accessible && !actor.isOwner) return <p>Choose a permitted store and date.</p>;
+    const lockDisabledReason = !targetStoreId ? 'Select a store.' : finalized ? 'Period is finalized.' : !accessible ? 'Selected store/date is not accessible.' : locked ? (!actor.canUnlock ? 'Owner or EXPENSE_UNLOCK permission required.' : '') : (!actor.canLock ? 'You do not have permission to lock this day.' : '');
     return (
       <>
         <div className="att-filter-bar">
@@ -650,7 +651,8 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
             <Badge t={finalized?'Finalized':locked ? 'Locked' : 'Open'} />
           </div>
           <div className="att-inline">
-            <button type="button" className={locked ? 'mini' : 'primary'} onClick={()=>toggleLock(targetStoreId, targetStoreName, dateFilter)} disabled={!accessible || finalized || (locked?!actor.canUnlock:!actor.canLock)}>{finalized?'Finalized':locked?'Unlock (Owner)':'Lock Day'}</button>
+            <button type="button" className={locked ? 'mini' : 'primary'} onClick={()=>toggleLock(targetStoreId, targetStoreName, dateFilter)} disabled={!targetStoreId || !accessible || finalized || (locked?!actor.canUnlock:!actor.canLock)} title={lockDisabledReason || undefined}>{finalized?'Finalized':locked?'Unlock (Owner)':'Lock Day'}</button>
+            {lockDisabledReason && <span className="exp-muted">{lockDisabledReason}</span>}
           </div>
         </div>
         <div className="att-stats">

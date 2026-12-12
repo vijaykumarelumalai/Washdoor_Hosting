@@ -343,6 +343,20 @@ test(
       }).canUnlock
     );
 
+    assert.ok(
+      S.getActorFromAuth({
+        roles: ['STORE_OWNER'],
+      }).canUnlock
+    );
+
+    assert.ok(
+      !S.getActorFromAuth({
+        roles: ['STAFF'],
+        assignedStoreIds: ['main_branch'],
+        permissions: ['EXPENSE_CREATE'],
+      }).canUnlock
+    );
+
     assert.ok(actor.canLock);
     assert.ok(!actor.canExport);
 

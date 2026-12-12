@@ -8,10 +8,12 @@ export interface StoreOption { id: string; name: string; }
 
 // Preview role adapter only. Server must supply authoritative assignments in production.
 export function getActorFromAuth(user: { username?: string; email?: string; roles?: string[]; permissions?: string[]; assignedStoreIds?: string[]; storeId?: string } | null): ExpenseActor {
-  const roles = (Array.isArray(user?.roles) ? user.roles : []).map(r => String(r).toUpperCase().replace(/^ROLE_/, ''));
-  const permissions = (Array.isArray(user?.permissions) ? user.permissions : []).map(r => String(r).toUpperCase());
-  const isOwner = roles.some(r => ['STORE_OWNER', 'ADMIN', 'OWNER', 'SUPER_ADMIN'].includes(r));
-  const canUnlock = roles.some(r => ['STORE_OWNER', 'OWNER', 'SUPER_ADMIN'].includes(r)) || (isOwner && permissions.includes('EXPENSE_UNLOCK'));
+  const roles = (Array.isArray(user?.roles) ? user.roles : []).map(r => String(r).toUpperCase().replace(/^ROLE_/, '').replace(/[\s-]+/g, '_'));
+  const permissions = (Array.isArray(user?.permissions) ? user.permissions : []).map(r => String(r).toUpperCase().replace(/[\s-]+/g, '_'));
+  const ownerRoles = new Set(['STORE_OWNER','ADMIN','OWNER','SUPER_ADMIN','BUSINESS_OWNER']);
+  const unlockRoles = new Set(['STORE_OWNER','ADMIN','OWNER','SUPER_ADMIN','BUSINESS_OWNER']);
+  const isOwner = roles.some(r => ownerRoles.has(r));
+  const canUnlock = roles.some(r => unlockRoles.has(r)) || permissions.includes('EXPENSE_UNLOCK');
   const assignedStoreIds = [...new Set([...(Array.isArray(user?.assignedStoreIds) ? user.assignedStoreIds : []), ...(user?.storeId ? [user.storeId] : [])].filter(x => typeof x === 'string' && x))];
   const canCreate = !!user && (isOwner || (assignedStoreIds.length > 0 && permissions.includes('EXPENSE_CREATE')));
   const canView = !!user && (isOwner || (assignedStoreIds.length > 0 && (canCreate || permissions.includes('EXPENSE_VIEW'))));
