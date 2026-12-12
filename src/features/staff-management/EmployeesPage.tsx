@@ -4,6 +4,7 @@ import { Card, ExportBar, Fld, Icon, Stat, Tbl } from '../attendance/attendanceU
 import { branchName, useAttendanceDb } from '../attendance/attendanceEngine';
 import { nextStaffCode, useStaff } from './staffStore';
 import EmployeeForm from './EmployeeForm';
+import EmployeeViewProfile from './EmployeeViewProfile';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffFormData } from './EmployeeForm';
@@ -98,30 +99,10 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
   ]);
 
   const viewed = viewId ? staff.find(x => x.id === viewId) : undefined;
-  const profileRows: [string, string][] = viewed
-    ? [
-        ['Employee ID', viewed.code],
-        ['Phone', viewed.phone || '-'],
-        ['Email', viewed.email || '-'],
-        ['Date of birth', viewed.dob || '-'],
-        ['Gender', viewed.gender || '-'],
-        ['Address', viewed.address || '-'],
-        ['Referred person', viewed.refName ? `${viewed.refName}${viewed.refPhone ? ` (${viewed.refPhone})` : ''}` : '-'],
-        ['Emergency contact', viewed.emergencyName ? `${viewed.emergencyName} (${viewed.emergencyPhone})` : '-'],
-        ['Department', viewed.dept || '-'],
-        ['Designation', viewed.role || '-'],
-        ['Branch', branchName(db, viewed.branchId)],
-        ['Shift', db.shifts.find(sh => sh.id === viewed.shiftId)?.name || '-'],
-        ['Joined', viewed.joinDate || '-'],
-        ['Employment type', viewed.employmentType],
-        ['Salary', `${formatMoney(viewed.baseSalary)} / ${viewed.salaryType.toLowerCase()} (${viewed.payMode || 'Bank Transfer'})`],
-        ['PF / ESI', `PF: ${viewed.pfApplicable ?? 'No'}${viewed.pfUan ? ` (${viewed.pfUan})` : ''} • ESI: ${viewed.esiApplicable ?? 'No'}${viewed.esiNumber ? ` (${viewed.esiNumber})` : ''}`],
-        ['Bank', viewed.bankName ? `${viewed.bankName} - ${viewed.accountNo} (${viewed.ifsc || '-'})` : '-'],
-        ['UPI', viewed.upiId ? `${viewed.upiId}${viewed.upiApp ? ` (${viewed.upiApp})` : ''}` : '-'],
-        ['CRM access', viewed.crmAccess ? `Yes (${viewed.username}) - ${viewed.permissions.join(', ') || 'no modules'}` : 'No'],
-        ['Documents', viewed.documents.filter(d => d.fileName).map(d => d.type).join(', ') || 'None uploaded'],
-      ]
-    : [];
+  const viewedShiftObj = viewed ? db.shifts.find(sh => sh.id === viewed.shiftId) : undefined;
+  const viewedShift = viewedShiftObj
+    ? `${viewedShiftObj.name} (${viewedShiftObj.start}-${viewedShiftObj.end})`
+    : t('staff_not_assigned', 'Not assigned');
 
   return (
     <>
@@ -262,21 +243,18 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
             <div className="att-modal-head">
               <div className="att-inline">
                 <h3>{viewed.name} ({viewed.code})</h3>
-                <span className={`att-badge ${STATUS_CLASS[viewed.status]}`}>{viewed.status}</span>
+                <span className={`att-badge ${STATUS_CLASS[viewed.status]}`}>{t(STATUS_KEYS[viewed.status], viewed.status)}</span>
               </div>
-              <button type="button" className="att-modal-close" onClick={() => setViewId('')} aria-label="Close">
+              <button type="button" className="att-modal-close" onClick={() => setViewId('')} aria-label={t('staff_close', 'Close')}>
                 <Icon name="close" size={16} />
               </button>
             </div>
-            <div className="att-modal-body">
-              <div className="staff-detail-grid">
-                {profileRows.map(([k, v]) => (
-                  <div key={k} className="staff-detail-item">
-                    <span>{k}</span>
-                    <b>{v}</b>
-                  </div>
-                ))}
-              </div>
+            <div className="att-modal-body staff-vp-modal-body">
+              <EmployeeViewProfile
+                employee={viewed}
+                branch={branchName(db, viewed.branchId)}
+                shiftLabel={viewedShift}
+              />
             </div>
             <div className="att-modal-foot">
               <button type="button" className="cancel" onClick={() => setViewId('')}>{t('staff_close', 'Close')}</button>
