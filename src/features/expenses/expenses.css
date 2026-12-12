@@ -24,10 +24,24 @@
 .exp-fld.wide { grid-column: 1 / -1; }
 .exp-err { color: var(--bad); font-size: 13px; margin-top: 10px; }
 .exp-warn { background: var(--warn-bg); color: var(--warn); border:1px solid rgba(217,119,6,.2); border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:13px; }
-.exp-attach { margin-top:10px; font-size:13px; display:flex; gap:8px; align-items:center; }
+.exp-attach { margin-top:10px; font-size:13px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.exp-attach-name { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.exp-root .att-table .exp-attach-name { max-width:160px; }
 .exp-meta { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:12px; }
 .exp-meta > div { border:1px solid var(--line); border-radius:10px; padding:10px 12px; background: var(--soft); }
 .exp-meta span { display:block; font-size:11px; color: var(--mut); margin-bottom:4px; }
 .exp-preview iframe, .exp-preview img { width:100%; min-height:60vh; border:0; border-radius:10px; background:#fff; object-fit:contain; }
 @media (max-width: 1100px) { .exp-root .att-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 @media (max-width: 720px) { .exp-root .att-stats, .exp-grid, .exp-meta { grid-template-columns: 1fr; } .exp-modal { max-height: calc(100dvh - 16px); } .exp-modal-bg { padding:8px; } .exp-inline-form { flex-direction:column; align-items:stretch; } }
+/* Expense-only refinements; no shared Attendance styles changed. */
+.exp-root .att-main { min-width:0; }
+.exp-root .exp-modal-body { min-height:0; overscroll-behavior:contain; }
+.exp-root .exp-modal-head,.exp-root .exp-modal-foot { flex-shrink:0; }
+.exp-root .exp-preview-notice { color:var(--mut); font-size:12px; margin:0 0 10px; }
+.exp-root .exp-audit-json { max-width:340px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; }
+@media print {
+  .exp-root .att-side,.exp-root .att-filter-bar,.exp-root button,.exp-root .no-print,.exp-root .exp-modal-bg {display:none!important;}
+  .exp-root,.exp-root .att-main,.exp-root .att-card,.exp-root .att-table-wrap {display:block!important; width:100%!important; overflow:visible!important;}
+  .exp-root .att-table {min-width:0!important;}
+  .exp-root .att-table th,.exp-root .att-table td {white-space:normal; overflow-wrap:anywhere;}
+}

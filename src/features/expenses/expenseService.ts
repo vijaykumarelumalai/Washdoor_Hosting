@@ -1,27 +1,21 @@
 import { getStoredSettings } from '../../config/businessRules';
 import { loadAttendanceDbFromStorage } from '../attendance/attendanceEngine';
-import type { AttendanceDb } from '../attendance/attendance.types';
 import type { PayrollDb, PayrollEmployee } from '../payroll/payroll.types';
 import type { ExpenseActor } from './expense.types';
+import { validDate } from './expenseEngine';
 
 export interface StoreOption { id: string; name: string; }
 
-export function getActorFromAuth(user: { username?: string; email?: string; roles?: string[] } | null): ExpenseActor {
-  const roles = (user?.roles ?? []).map(r => String(r).toUpperCase());
-  const isOwner = roles.includes('STORE_OWNER') || roles.includes('ADMIN') || roles.includes('OWNER') || roles.includes('SUPER_ADMIN');
-  const name = user?.username || user?.email || 'User';
-  // No per-store assignment model exists yet; owner sees all, non-owner defaults to configured store.
-  const settings = getStoredSettings();
-  const defaultStore = String(settings.storeBranch || 'Main Store');
-  return {
-    name,
-    isOwner,
-    canCreate: isOwner, // normal employees must not have expense creation access; store-user role can be added when backend exists
-    canEditLocked: isOwner,
-    storeId: isOwner ? '' : defaultStore.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
-    storeName: isOwner ? 'All Stores' : defaultStore,
-    assignedStoreIds: isOwner ? [] : [defaultStore.toLowerCase().replace(/[^a-z0-9]+/g, '_')],
-  };
+// Preview role adapter only. Server must supply authoritative assignments in production.
+export function getActorFromAuth(user: { username?: string; email?: string; roles?: string[]; permissions?: string[]; assignedStoreIds?: string[]; storeId?: string } | null): ExpenseActor {
+  const roles = (Array.isArray(user?.roles) ? user.roles : []).map(r => String(r).toUpperCase().replace(/^ROLE_/, ''));
+  const permissions = (Array.isArray(user?.permissions) ? user.permissions : []).map(r => String(r).toUpperCase());
+  const isOwner = roles.some(r => ['STORE_OWNER', 'ADMIN', 'OWNER', 'SUPER_ADMIN'].includes(r));
+  const canUnlock = roles.some(r => ['STORE_OWNER', 'OWNER', 'SUPER_ADMIN'].includes(r)) || (isOwner && permissions.includes('EXPENSE_UNLOCK'));
+  const assignedStoreIds = [...new Set([...(Array.isArray(user?.assignedStoreIds) ? user.assignedStoreIds : []), ...(user?.storeId ? [user.storeId] : [])].filter(x => typeof x === 'string' && x))];
+  const canCreate = !!user && (isOwner || (assignedStoreIds.length > 0 && permissions.includes('EXPENSE_CREATE')));
+  const canView = !!user && (isOwner || (assignedStoreIds.length > 0 && (canCreate || permissions.includes('EXPENSE_VIEW'))));
+  return { name: user?.username || user?.email || 'User', isOwner, canView, canCreate, canUnlock, canFinalize: canUnlock || (isOwner && permissions.includes('EXPENSE_FINALIZE')), canLock: canView && (isOwner || permissions.includes('EXPENSE_LOCK')), canExport: canView && (isOwner || permissions.includes('EXPENSE_EXPORT')), canEditLocked: false, storeId: isOwner ? '' : assignedStoreIds[0] || '', storeName: isOwner ? 'All Stores' : 'Assigned Store', assignedStoreIds };
 }
 
 function idOf(name: string): string { return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'store'; }
@@ -37,7 +31,7 @@ export function getStores(): StoreOption[] {
     const raw = localStorage.getItem('washdoor_payroll_v1');
     if (raw) {
       const p = JSON.parse(raw) as { branches?: string[] };
-      (p.branches ?? []).forEach(b => { const n = String(b || '').trim(); if (n && ![...out.values()].some(v => v.toLowerCase()===n.toLowerCase())) out.set(idOf(n), n); });
+      (p.branches ?? []).forEach(b => { const n = String(b || '').trim(); if (n && ![...out.values()].some(v => v.toLowerCase() === n.toLowerCase())) out.set(idOf(n), n); });
     }
   } catch { /* ignore */ }
   if (out.size === 0) out.set('main_store', 'Main Store');
@@ -66,54 +60,50 @@ export function getEmployeesForAdvances(storeId?: string): EmployeeOption[] {
     const raw = localStorage.getItem('washdoor_payroll_v1');
     if (raw) {
       const p = JSON.parse(raw) as PayrollDb;
-      (p.employees ?? []).forEach((e: PayrollEmployee) => push(e.id, e.code || '', e.name || '', e.branch || '', e.status !== 'Inactive'));
+      (p.employees ?? []).forEach((e: PayrollEmployee) => push(e.id, e.code || '', e.name || '', e.branch || '', String(e.status).toLowerCase() === 'active'));
     }
   } catch { /* ignore */ }
-  // Attendance employees fallback
-  const att = loadAttendanceDbFromStorage();
-  (att?.employees ?? []).forEach(e => {
-    const branch = (att?.branches ?? []).find(b => b.id === e.branchId)?.name || 'Main Store';
-    push(e.id, e.code || '', e.name || '', branch, true);
-  });
+  // Only Payroll can establish active employee and settlement identity.
 
   const filtered = storeId ? result.filter(e => e.storeId === storeId || e.storeName.toLowerCase() === storeId.toLowerCase()) : result;
-  return filtered.sort((a,b)=>a.name.localeCompare(b.name));
+  return filtered.filter(e => e.active).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface OrderCollection { date: string; storeName: string; amount: number; mode: string; orderId: string; }
 
-export function getOrderCollections(): OrderCollection[] {
+export function getOrderCollections(sampleOrders: unknown): OrderCollection[] {
   try {
-    const raw = localStorage.getItem('washdoor_orders_cache');
-    if (!raw) return [];
-    const arr = JSON.parse(raw);
+    const arr = sampleOrders;
     if (!Array.isArray(arr)) return [];
-    return arr.map((o: any) => {
-      const dateRaw = o.payment_received_at || o.paid_at || o.created_at || o.intake_date || o.order_date || '';
+    const candidates = arr.map((o: any) => {
+      const dateRaw = o.payment_received_at || o.paid_at || '';
       const d = String(dateRaw).slice(0, 10);
       const advance = Number(o.advance_paid ?? o.amount_paid ?? o.paid_amount ?? 0) || 0;
       const total = Number(o.total_amount ?? o.grand_total ?? 0) || 0;
       const status = String(o.payment_status || o.payment?.status || '').toLowerCase();
       let amount = advance;
       if (amount <= 0 && (status === 'paid' || status === 'fully paid') && total > 0) amount = total;
-      const mode = String(o.payment_method || o.payment?.mode || o.payment_mode || 'Cash');
-      const storeName = String(o.store_branch || o.branch || o.store_name || getStoredSettings().storeBranch || 'Main Store');
+      const mode = String(o.payment_method || o.payment?.mode || o.payment_mode || 'Unknown');
+      const storeName = String(o.store_branch || o.branch || o.store_name || '');
       const orderId = String(o.order_number || o.order_id || o.id || '');
       return { date: d, storeName, amount: Math.max(0, amount), mode, orderId };
-    }).filter((x: OrderCollection) => x.date && x.amount > 0);
+    }).filter((x: OrderCollection) => validDate(x.date) && x.orderId && x.storeName && x.amount > 0 && Number.isFinite(x.amount));
+    const byOrder = new Map<string, OrderCollection>();
+    for (const row of candidates) { const key = row.storeName.toLowerCase() + ':' + row.orderId; if (!byOrder.has(key) || byOrder.get(key)!.date < row.date) byOrder.set(key, row); }
+    return [...byOrder.values()];
   } catch { return []; }
 }
 
 export function getPaymentMethods(): string[] {
   const s = getStoredSettings() as any;
   const enabled = s?.enabledPayments ?? {};
-  const map: [string, string][] = [['cash','Cash'],['upi','UPI'],['card','Card'],['wallet','Wallet'],['netbanking','NetBanking'],['banktransfer','Bank Transfer'],['credit','Credit']];
-  const out = map.filter(([k]) => enabled[k] !== false).map(([,v]) => v);
+  const map: [string, string][] = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['wallet', 'Wallet'], ['netbanking', 'NetBanking'], ['banktransfer', 'Bank Transfer'], ['credit', 'Credit']];
+  const out = map.filter(([k]) => enabled[k] !== false).map(([, v]) => v);
   if (!out.includes('Bank Transfer')) out.push('Bank Transfer');
   if (!out.includes('Other')) out.push('Other');
   return out;
 }
 
-export { fetchPayrollDbFromSupabase };
+
 
 

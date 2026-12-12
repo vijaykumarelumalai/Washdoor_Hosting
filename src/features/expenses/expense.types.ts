@@ -23,10 +23,11 @@ export interface ExpenseSubcategory {
 }
 
 export interface ExpenseAttachment {
+  id: string; // IndexedDB Blob key (development preview)
   name: string;
   type: string;
   size: number;
-  dataUrl: string; // local preview only; production should use secure storage URL
+  dataUrl?: string; // legacy preview-only record; migrated to IndexedDB on load
 }
 
 export interface ExpenseRecord {
@@ -50,6 +51,12 @@ export interface ExpenseRecord {
   updatedBy?: string;
   updatedAt?: string;
   employeeId?: string; // salary advance link
+  paymentAccount?: string;
+  deletedAt?: string;
+  deletedBy?: string;
+  deletionReason?: string;
+  payrollLink?: { periodId: string; employeeId: string; amount: number };
+  payrollPending?: boolean;
 }
 
 export interface DailyClosing {
@@ -82,6 +89,11 @@ export interface ExpenseDb {
   expenses: ExpenseRecord[];
   closings: DailyClosing[];
   logs: ExpenseActivity[];
+  periods?: ExpensePeriod[];
+}
+
+export interface ExpensePeriod {
+  id: string; storeId: string; from: string; to: string; finalized: boolean; actor: string; at: string; reason?: string;
 }
 
 export interface ExpenseActivity {
@@ -92,6 +104,9 @@ export interface ExpenseActivity {
   text: string;
   storeId?: string;
   date?: string;
+  before?: string;
+  after?: string;
+  reason?: string;
 }
 
 export interface ExpenseViewProps {
@@ -102,7 +117,12 @@ export interface ExpenseViewProps {
 
 export interface ExpenseActor {
   name: string;
-  isOwner: boolean;
+  isOwner: boolean; // privileged expense administration (legacy name)
+  canView: boolean;
+  canUnlock: boolean;
+  canFinalize: boolean;
+  canLock: boolean;
+  canExport: boolean;
   canCreate: boolean;
   canEditLocked: boolean;
   storeId: string; // '' means all/business owner context
