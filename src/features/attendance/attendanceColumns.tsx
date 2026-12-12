@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { computeVisibleIndices } from './attendanceEngine';
 
 const STORAGE_PREFIX = 'washdoor_att_cols_';
@@ -15,6 +16,8 @@ export interface UseTableColumnsOptions {
   excluded?: readonly string[];
   /** Optional initial subset of visible columns when no user preference has been saved yet. */
   defaultVisible?: readonly string[];
+  /** Keep popover inside viewport and recalculate on scroll/resize. */
+  adaptivePopover?: boolean;
 }
 
 export interface UseTableColumnsResult {
@@ -83,6 +86,7 @@ interface ColumnPickerProps {
   onToggleColumn: (label: string) => void;
   onToggleAll: () => void;
   onReset: () => void;
+  adaptivePopover?: boolean;
 }
 
 function ColumnPicker({
@@ -92,11 +96,15 @@ function ColumnPicker({
   onToggleColumn,
   onToggleAll,
   onReset,
+  adaptivePopover = false,
 }: ColumnPickerProps): ReactNode {
   const [open, setOpen] = useState(false);
   const [alignLeft, setAlignLeft] = useState(false);
   const [openUp, setOpenUp] = useState(false);
+  const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
+  const [fixedPos, setFixedPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const visibleSet = new Set(visibleList);
   const totalCount = namedLabels.length;
   const visibleCount = visibleList.length;
@@ -105,9 +113,10 @@ function ColumnPicker({
   useEffect(() => {
     if (!open) return undefined;
     const handleOutside = (ev: MouseEvent): void => {
-      if (wrapRef.current && !wrapRef.current.contains(ev.target as Node)) {
-        setOpen(false);
-      }
+      const target = ev.target as Node;
+      if (wrapRef.current?.contains(target)) return;
+      if (popRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const handleEsc = (ev: KeyboardEvent): void => {
       if (ev.key === 'Escape') setOpen(false);
@@ -119,6 +128,43 @@ function ColumnPicker({
       document.removeEventListener('keydown', handleEsc);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !adaptivePopover) return undefined;
+    const updatePosition = (): void => {
+      const el = wrapRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const margin = 8;
+      const popoverW = Math.min(304, window.innerWidth - margin * 2);
+      const estHeight = Math.min(420, 160 + namedLabels.length * 38);
+      const spaceBelow = window.innerHeight - rect.bottom - margin;
+      const spaceAbove = rect.top - margin;
+      const shouldOpenUp = spaceBelow < Math.min(estHeight, 280) && spaceAbove > spaceBelow;
+      const availableHeight = Math.max(180, (shouldOpenUp ? spaceAbove : spaceBelow) - 8);
+      const left = Math.min(Math.max(margin, rect.right - popoverW), window.innerWidth - popoverW - margin);
+      const finalMax = Math.floor(Math.min(estHeight, availableHeight, window.innerHeight - margin * 2));
+      setAlignLeft(left !== Math.max(margin, rect.right - popoverW));
+      setOpenUp(shouldOpenUp);
+      setMaxHeight(finalMax);
+      setFixedPos(shouldOpenUp
+        ? { bottom: Math.max(margin, window.innerHeight - rect.top + 8), left, width: popoverW }
+        : { top: Math.max(margin, rect.bottom + 8), left, width: popoverW });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePosition) : null;
+    const main = wrapRef.current?.closest('.att-main');
+    const side = wrapRef.current?.closest('.att')?.querySelector('.att-side');
+    if (ro && main) ro.observe(main);
+    if (ro && side) ro.observe(side);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      ro?.disconnect();
+    };
+  }, [open, adaptivePopover, namedLabels.length]);
 
   const handleToggleOpen = (): void => {
     if (!open && wrapRef.current) {
@@ -132,6 +178,22 @@ function ColumnPicker({
       const fitsOpeningLeftward = rect.right - popoverW >= boundLeft;
       setAlignLeft(!fitsOpeningLeftward && rect.left + popoverW <= window.innerWidth - 12);
       setOpenUp(spaceBelow < estHeight && spaceAbove > spaceBelow);
+      if (adaptivePopover) {
+        const margin = 8;
+        const shouldOpenUp = spaceBelow < Math.min(estHeight, 280) && spaceAbove > spaceBelow;
+        const availableHeight = Math.max(180, (shouldOpenUp ? spaceAbove : spaceBelow) - 8);
+        const width = Math.min(304, window.innerWidth - margin * 2);
+        const left = Math.min(Math.max(margin, rect.right - width), window.innerWidth - width - margin);
+        setMaxHeight(Math.floor(Math.min(estHeight, availableHeight, window.innerHeight - 16)));
+        setFixedPos(shouldOpenUp
+          ? { bottom: Math.max(margin, window.innerHeight - rect.top + 8), left, width }
+          : { top: Math.max(margin, rect.bottom + 8), left, width });
+      } else {
+        setMaxHeight(undefined);
+        setFixedPos(null);
+      }
+    } else if (open) {
+      setFixedPos(null);
     }
     setOpen(prev => !prev);
   };
@@ -158,11 +220,14 @@ function ColumnPicker({
         </svg>
       </button>
 
-      {open && (
+      {open && (() => {
+        const popover = (
         <div
-          className={`att-col-popover${alignLeft ? ' align-left' : ''}${openUp ? ' open-up' : ''}`}
+          ref={popRef}
+          className={`att-col-popover${alignLeft ? ' align-left' : ''}${openUp ? ' open-up' : ''}${adaptivePopover ? ' is-adaptive is-fixed-pos' : ''}`}
           role="dialog"
           aria-label="Manage table columns"
+          style={adaptivePopover && fixedPos ? { position: 'fixed', top: fixedPos.top, bottom: fixedPos.bottom, left: fixedPos.left, right: 'auto', width: fixedPos.width, maxHeight: maxHeight ?? undefined } : (adaptivePopover && maxHeight ? { maxHeight } : undefined)}
           onClick={e => e.stopPropagation()}
         >
           <div className="att-col-pop-head">
@@ -239,7 +304,9 @@ function ColumnPicker({
             </button>
           </div>
         </div>
-      )}
+        );
+        return adaptivePopover && typeof document !== 'undefined' ? createPortal(popover, document.body) : popover;
+      })()}
     </div>
   );
 }
@@ -311,6 +378,7 @@ export function useTableColumns(
       onToggleColumn={handleToggleColumn}
       onToggleAll={handleToggleAll}
       onReset={handleReset}
+      adaptivePopover={options?.adaptivePopover}
     />
   ) : null;
 

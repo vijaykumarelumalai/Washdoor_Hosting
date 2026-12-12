@@ -392,16 +392,16 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
     if(setDb(d=>{ const period=(d.periods||[]).find(p=>p.id===id && p.finalized);if(!period || !storeAllowed(period.storeId))throw new Error('Period not available.');return log({...d,periods:(d.periods||[]).map(p=>p.id===id?{...p,finalized:false,reason:why}:p)},actor.name,'Finalization',`Reopened ${period.from} to ${period.to}`,{storeId:period.storeId,date:period.from,reason:why});}))setToast('Period reopened. Existing daily locks remain.');
   };
   const [dashStorePage, setDashStorePage] = useState(1);
-  const dashStoreCols = useTableColumns('expenses_dash_stores', ['Store / Business','Total Expenses','Cash Out','Bank / UPI Out','Salary Advance'], { required: ['Store / Business','Total Expenses'] });
-  const dashRecentCols = useTableColumns('expenses_dash_recent', ['Date','Store','Category','Subcategory','Amount','Paid Via','Status'], { required: ['Date','Category','Amount','Status'] });
-  const registerCols = useTableColumns('expenses_register', ['Date','Store','Scope','Category','Subcategory','Comments','Paid Via','Amount','Proof / Bill Attachment','Status','Actions'], { required: ['Date','Category','Amount','Status','Actions'] });
-  const catCols = useTableColumns('expenses_categories', ['Category','Status','Actions'], { required: ['Category','Status','Actions'] });
-  const subCols = useTableColumns('expenses_subcategories', ['Category','Subcategory','Status','Actions'], { required: ['Category','Subcategory','Status','Actions'] });
-  const closingCols = useTableColumns('expenses_closing', ['Metric','Amount'], { required: ['Metric','Amount'] });
-  const lockAuditCols = useTableColumns('expenses_lock_audit', ['Time','Actor','Action','Details'], { required: ['Time','Action','Details'] });
-  const reportCols = useTableColumns('expenses_report', ['Date','Store','Scope','Category','Subcategory','Amount','Paid Via','Status'], { required: ['Date','Store','Amount'] });
-  const periodCols = useTableColumns('expenses_periods', ['From','To','Status','Actor','Reason','Actions'], {required:['From','To','Status','Actions']});
-  const activityCols = useTableColumns('expenses_activity', ['Time','Actor','Category','Details','Before','After','Reason'], { required: ['Time','Category','Details'] });
+  const dashStoreCols = useTableColumns('expenses_dash_stores', ['Store / Business','Total Expenses','Cash Out','Bank / UPI Out','Salary Advance'], { required: ['Store / Business','Total Expenses'], adaptivePopover: true });
+  const dashRecentCols = useTableColumns('expenses_dash_recent', ['Date','Store','Category','Subcategory','Amount','Paid Via','Status'], { required: ['Date','Category','Amount','Status'], adaptivePopover: true });
+  const registerCols = useTableColumns('expenses_register', ['Date','Store','Scope','Category','Subcategory','Comments','Paid Via','Amount','Proof / Bill Attachment','Status','Actions'], { required: ['Date','Category','Amount','Status','Actions'], adaptivePopover: true });
+  const catCols = useTableColumns('expenses_categories', ['Category','Status','Actions'], { required: ['Category','Status','Actions'], adaptivePopover: true });
+  const subCols = useTableColumns('expenses_subcategories', ['Category','Subcategory','Status','Actions'], { required: ['Category','Subcategory','Status','Actions'], adaptivePopover: true });
+  const closingCols = useTableColumns('expenses_closing', ['Metric','Amount'], { required: ['Metric','Amount'], adaptivePopover: true });
+  const lockAuditCols = useTableColumns('expenses_lock_audit', ['Time','Actor','Action','Details'], { required: ['Time','Action','Details'], adaptivePopover: true });
+  const reportCols = useTableColumns('expenses_report', ['Date','Store','Scope','Category','Subcategory','Amount','Paid Via','Status'], { required: ['Date','Store','Amount'], adaptivePopover: true });
+  const periodCols = useTableColumns('expenses_periods', ['From','To','Status','Actor','Reason','Actions'], {required:['From','To','Status','Actions'], adaptivePopover: true });
+  const activityCols = useTableColumns('expenses_activity', ['Time','Actor','Category','Details','Before','After','Reason'], { required: ['Time','Category','Details'], adaptivePopover: true });
 
   const exportRows = (name: string) => {
     if(!actor.canExport)return;

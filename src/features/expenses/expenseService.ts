@@ -11,7 +11,7 @@ export function getActorFromAuth(user: { username?: string; email?: string; role
   const roles = (Array.isArray(user?.roles) ? user.roles : []).map(r => String(r).toUpperCase().replace(/^ROLE_/, '').replace(/[\s-]+/g, '_'));
   const permissions = (Array.isArray(user?.permissions) ? user.permissions : []).map(r => String(r).toUpperCase().replace(/[\s-]+/g, '_'));
   const ownerRoles = new Set(['STORE_OWNER', 'ADMIN', 'OWNER', 'SUPER_ADMIN', 'BUSINESS_OWNER']);
-  const unlockRoles = new Set(['STORE_OWNER', 'ADMIN', 'OWNER', 'SUPER_ADMIN', 'BUSINESS_OWNER']);
+  const unlockRoles = new Set(['STORE_OWNER', 'OWNER', 'SUPER_ADMIN', 'BUSINESS_OWNER']);
   const isOwner = roles.some(r => ownerRoles.has(r));
   const canUnlock = roles.some(r => unlockRoles.has(r)) || permissions.includes('EXPENSE_UNLOCK');
   const assignedStoreIds = [...new Set([...(Array.isArray(user?.assignedStoreIds) ? user.assignedStoreIds : []), ...(user?.storeId ? [user.storeId] : [])].filter(x => typeof x === 'string' && x))];
