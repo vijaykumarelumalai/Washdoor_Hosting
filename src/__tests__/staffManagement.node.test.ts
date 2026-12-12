@@ -137,6 +137,24 @@ test('Add, View, and Edit Employee dialogs share the exact same dialog box size'
   assert.match(css, /\.att-modal\.staff-emp-modal\.staff-emp-dialog\s*\{[\s\S]*?height:\s*min\(820px,\s*calc\(100dvh - 44px\)\)/);
 });
 
+test('View Employee dialog renders colorful hero, KPI summary tiles, and color-coded sections', () => {
+  const empSrc = fs.readFileSync(path.join(staffDir, 'EmployeesPage.tsx'), 'utf8');
+  const vpSrc = fs.readFileSync(path.join(staffDir, 'EmployeeViewProfile.tsx'), 'utf8');
+  const css = fs.readFileSync(path.join(staffDir, 'staff.css'), 'utf8');
+
+  assert.match(empSrc, /<EmployeeViewProfile/);
+  assert.doesNotMatch(empSrc, /staff-detail-grid/);
+  assert.match(vpSrc, /staff-vp-hero/);
+  assert.match(vpSrc, /staff-vp-kpis/);
+  assert.match(vpSrc, /accent-blue/);
+  assert.match(vpSrc, /accent-teal/);
+  assert.match(vpSrc, /accent-emerald/);
+  assert.match(vpSrc, /accent-violet/);
+  assert.match(css, /\.staff-vp-hero\s*\{/);
+  assert.match(css, /\.staff-vp-kpis\s*\{/);
+  assert.match(css, /\.staff-vp-sections\s*\{/);
+});
+
 test('All Staff Management dropdowns use viewport-safe StaffSelect instead of native select', () => {
   const selectSrc = fs.readFileSync(path.join(staffDir, 'StaffSelect.tsx'), 'utf8');
   assert.match(selectSrc, /vw - pad \* 2/);
