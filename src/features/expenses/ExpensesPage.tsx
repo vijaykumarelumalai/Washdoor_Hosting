@@ -585,11 +585,14 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
         </div>
       </div>
       <Card title="Daily Expense Register" icon={<Icon name="register" size={18} />} right={<div className="att-inline"><span className="muted small">{visibleExpenses.length} records</span>{registerCols.control}</div>}>
-        <Tbl head={registerCols.visibleHead} rows={registerCols.filterRows(visibleExpenses.map(e => [
-          fmtDate(e.date), e.scope==='Business'?'Business / Owner':e.storeName, e.scope, e.categoryName, e.subcategoryName || '-', e.comments || '-', e.paidVia+(e.paymentAccount?' / '+e.paymentAccount:''), <span>{money(e.amount)}{e.payrollPending&&<small className="exp-muted"> · Payroll pending</small>}</span>,
-          e.attachment ? <div className="att-inline"><span className="exp-attach-name" title={e.attachment.name}>{e.attachment.name}</span><button type="button" className="mini" title="View attachment" aria-label={`View ${e.attachment.name}`} onClick={()=>{ if (e.attachment) void openPreview(e.attachment); }}><Icon name="eye" size={14} /></button><button type="button" className="mini" title="Download attachment" aria-label={`Download ${e.attachment.name}`} onClick={()=>{ if (e.attachment) void downloadProof(e.attachment); }}><Icon name="download" size={14} /></button></div> : <span className="muted">No proof</span>,
+        <Tbl className="exp-register-tbl" colClassName={(_, label) => {
+          const m: Record<string, string> = { Date:'exp-col-date', Store:'exp-col-store', Scope:'exp-col-scope', Category:'exp-col-category', Subcategory:'exp-col-subcategory', Comments:'exp-col-comments', 'Paid Via':'exp-col-paid', Amount:'exp-col-amount', 'Proof / Bill Attachment':'exp-col-proof', Status:'exp-col-status', Actions:'exp-col-actions' };
+          return m[label] || '';
+        }} head={registerCols.visibleHead} rows={registerCols.filterRows(visibleExpenses.map(e => [
+          fmtDate(e.date), e.scope==='Business'?'Business / Owner':e.storeName, e.scope, e.categoryName, e.subcategoryName || '-', <span className="exp-comments" title={e.comments || ''}>{e.comments || '-'}</span>, e.paidVia+(e.paymentAccount?' / '+e.paymentAccount:''), <span className="exp-amount">{money(e.amount)}{e.payrollPending&&<small className="exp-muted"> · Payroll pending</small>}</span>,
+          e.attachment ? <div className="att-inline exp-proof-cell"><span className="exp-attach-name" title={e.attachment.name}>{e.attachment.name}</span><button type="button" className="mini" title="View attachment" aria-label={`View ${e.attachment.name}`} onClick={()=>{ if (e.attachment) void openPreview(e.attachment); }}><Icon name="eye" size={14} /></button><button type="button" className="mini" title="Download attachment" aria-label={`Download ${e.attachment.name}`} onClick={()=>{ if (e.attachment) void downloadProof(e.attachment); }}><Icon name="download" size={14} /></button></div> : <span className="muted">No proof</span>,
           <Badge t={recordLocked(db,e) ? 'Locked' : e.status} />,
-          <div className="att-inline">
+          <div className="att-inline exp-actions">
             <button type="button" className="mini" disabled={!actor.isOwner || recordLocked(db,e)} onClick={()=>openEdit(e)}>Edit</button>
             <button type="button" className="mini" disabled={!actor.isOwner || recordLocked(db,e)} onClick={()=>deleteExpense(e)}>Delete</button>
           </div>
@@ -744,7 +747,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
       <main className="att-main">
         <header className="att-head">
           <div><h2>{currentTitle}</h2><p>{currentDesc}</p></div>
-          <div className="att-inline"><span className="exp-demo-badge" title="Isolated sample-data preview. Live financial APIs are not connected.">Demo Mode (Sample Data)</span><span>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
+          <div className="att-inline"><span className="exp-demo-badge" title="Isolated sample-data preview. Live financial APIs are not connected."></span><span>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
         </header>
         {/* Development preview indicator retained (hidden from demo UI). Pending integration: live financial APIs, secure receipt storage, Payroll settlement.
         <p className="exp-preview-notice no-print">Development preview only - use a separate browser profile with sample store and employee data. Live financial APIs, secure receipt storage and Payroll settlement are not connected.</p> */}

@@ -1,10 +1,26 @@
 .exp-root .att-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
 .exp-root .att-card { width: 100%; }
-.exp-root .att-table-wrap { overflow-x: auto; overflow-y: hidden; }
-.exp-root .att-table { width: 100%; min-width: max-content; }
-.exp-root .att-table th,
-.exp-root .att-table td { white-space: nowrap; vertical-align: middle; }
-.exp-root .att-table td .att-inline { flex-wrap: nowrap; }
+.exp-register-tbl { width: 100%; min-width: 0; }
+.exp-register-tbl .att-scroll { width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+.exp-register-tbl .att-scroll table { width: 100%; min-width: max-content; table-layout: auto; }
+.exp-register-tbl .att-scroll th,
+.exp-register-tbl .att-scroll td { white-space: nowrap; vertical-align: middle; padding: 10px 12px; line-height: 1.35; }
+.exp-register-tbl .att-scroll td .att-inline { flex-wrap: nowrap; align-items: center; }
+.exp-register-tbl .exp-col-date { min-width: 112px; }
+.exp-register-tbl .exp-col-store { min-width: 170px; }
+.exp-register-tbl .exp-col-scope { min-width: 96px; }
+.exp-register-tbl .exp-col-category { min-width: 150px; }
+.exp-register-tbl .exp-col-subcategory { min-width: 150px; }
+.exp-register-tbl .exp-col-paid { min-width: 130px; }
+.exp-register-tbl .exp-col-amount { min-width: 120px; text-align: right; }
+.exp-register-tbl .exp-col-status { min-width: 110px; }
+.exp-register-tbl .exp-col-proof { min-width: 180px; }
+.exp-register-tbl .exp-col-actions { min-width: 150px; }
+.exp-register-tbl .exp-col-comments { min-width: 180px; max-width: 260px; }
+.exp-register-tbl .exp-comments { display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.exp-register-tbl .exp-amount { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.exp-register-tbl .exp-actions,
+.exp-register-tbl .exp-proof-cell { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 8px; white-space: nowrap; }
 .exp-root .att-card > header .att-inline { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .exp-muted { color: var(--mut); font-size: 12px; margin-top: 8px; }
 .exp-inline-form { display:flex; gap:8px; margin-bottom:10px; align-items:center; }
@@ -54,4 +70,6 @@
   .exp-root,.exp-root .att-main,.exp-root .att-card,.exp-root .att-table-wrap {display:block!important; width:100%!important; overflow:visible!important;}
   .exp-root .att-table {min-width:0!important;}
   .exp-root .att-table th,.exp-root .att-table td {white-space:normal; overflow-wrap:anywhere;}
+  .exp-register-tbl .att-scroll th,.exp-register-tbl .att-scroll td {white-space:normal; overflow-wrap:anywhere;}
+  .exp-register-tbl .exp-comments,.exp-register-tbl .exp-amount,.exp-register-tbl .exp-actions,.exp-register-tbl .exp-proof-cell {white-space:normal;}
 }
