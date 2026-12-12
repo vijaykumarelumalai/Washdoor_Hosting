@@ -18,7 +18,18 @@ export function isBank(mode: string): boolean { return /^(upi|card|netbanking|ne
 export const pad = (n: number): string => String(n).padStart(2, '0');
 export const iso = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const todayStr = (): string => iso(new Date());
-export const money = (n: number): string => `\u20B9${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+export const money = (n: number): string => `\u20B9${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2
+})}`;
+
+export function getPayrollStatusTag(status: string): { text: string; class: string } {
+  const statusMap: Record<string, { text: string; class: string }> = {
+    Settled: { text: 'Payment settled', class: 'exp-fin-ok' },
+    Synced: { text: 'Payroll synced', class: 'exp-fin-info' },
+    Pending: { text: 'Payroll pending', class: 'exp-fin-warn' },
+    Failed: { text: 'Sync failed', class: 'exp-fin-bad' },
+  };
+  return statusMap[status] || { text: 'Payroll pending', class: 'exp-fin-warn' };
+}
 export const num = (n: unknown, def = 0): number => { const v = Number(n); return Number.isFinite(v) ? v : def; };
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -77,8 +88,11 @@ export function normalizeDb(raw: Partial<ExpenseDb> | null | undefined): Expense
     ...(e.employeeId ? { employeeId: asStr(e.employeeId) } : {}),
     ...(e.paymentAccount ? { paymentAccount: asStr(e.paymentAccount) } : {}),
     ...(e.deletedAt ? { deletedAt: asStr(e.deletedAt), deletedBy: asStr(e.deletedBy), deletionReason: asStr(e.deletionReason) } : {}),
-    ...(e.payrollLink ? { payrollLink: e.payrollLink } : {}),
+    ...(e.payrollLink && typeof e.payrollLink === 'object' ? { payrollLink: { periodId: asStr((e.payrollLink as any).periodId), employeeId: asStr((e.payrollLink as any).employeeId), amount: Math.max(0, num((e.payrollLink as any).amount, 0)) } } : {}),
     ...(e.payrollPending ? { payrollPending: true } : {}),
+    ...(e.payrollSyncStatus === 'Pending' || e.payrollSyncStatus === 'Synced' || e.payrollSyncStatus === 'Settled' || e.payrollSyncStatus === 'Failed' ? { payrollSyncStatus: e.payrollSyncStatus } : {}),
+    ...(e.payrollSyncError ? { payrollSyncError: asStr(e.payrollSyncError) } : {}),
+    ...(e.payrollSyncedAt ? { payrollSyncedAt: asStr(e.payrollSyncedAt) } : {}),
     ...(e.attachment && typeof e.attachment === 'object' ? (() => {
       const a = e.attachment as Partial<ExpenseAttachment>;
       const dataUrl = asStr(a.dataUrl);
