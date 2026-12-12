@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly REACT_APP_SUPABASE_URL?: string;
   readonly REACT_APP_SUPABASE_ANON_KEY?: string;
   readonly VITE_API_BASE_URL?: string;
+  readonly VITE_ENABLE_DEV_LOCAL_LOGIN?: string;
+  readonly VITE_ENABLE_EXPENSE_PREVIEW?: string;
 }
 
 interface ImportMeta {
