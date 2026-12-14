@@ -10,8 +10,9 @@ import type {
   DailyClosing, ExpenseActivity, ExpenseAttachment, ExpenseCategory, ExpenseDb, ExpenseRecord, ExpenseSubcategory, ExpenseTab,
 } from './expense.types';
 import {
-  addAudit, calcTotals, closingFor, fmtDate, isLocked, loadDb, log, money, saveDb, todayStr, uid, upsertClosing, BUSINESS_ID, earliestReviewDate, canReviewDate, validDate, isAdvance, isCash, finalizedFor, recordLocked, mayReadExpense, seedDb,
+  addAudit, calcTotals, closingFor, fmtDate, isLocked, loadDb, log, money, saveDb, todayStr, uid, upsertClosing, BUSINESS_ID, earliestReviewDate, canReviewDate, validDate, isAdvance, isCash, finalizedFor, recordLocked, mayReadExpense, seedDb, getPayrollStatusTag,
 } from './expenseEngine';
+import { syncSalaryAdvancesToPayroll } from './salaryAdvanceSync';
 import { getActorFromAuth, getEmployeesForAdvances, getOrderCollections, getPaymentMethods, getStores } from './expenseService';
 import { attachmentUrl, deleteAttachment, downloadAttachment, mergeMigratedAttachments, migrateLegacyAttachments, releaseAttachmentUrl, saveAttachmentFile } from './expenseAttachments';
 
@@ -265,7 +266,9 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
       comments: f.comments.trim(),
       paidVia: f.paidVia,
       paymentAccount:f.scope==='Business'?f.paymentAccount.trim():undefined,
-      payrollPending: isSalaryAdvance || undefined,
+      payrollPending: isSalaryAdvance ? true : undefined,
+      payrollSyncStatus: isSalaryAdvance ? 'Pending' : undefined,
+      payrollSyncError: isSalaryAdvance ? undefined : undefined,
       amount: Math.round(amount * 100) / 100,
       attachment: f.attachment,
       status: 'Submitted',
@@ -294,10 +297,14 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
     });
     saving.current=false;
     if(!ok) return;
+    const syncResult = syncSalaryAdvancesToPayroll(db);
     stagedAttachment.current = null;
     discardStagedAttachment();
     if (previousAttachmentId && record.attachment?.id !== previousAttachmentId) void deleteAttachment(previousAttachmentId).catch(() => { /* best-effort cleanup */ });
-    setShowForm(false);setEditing(null);setFormErr('');setToast(isSalaryAdvance?'Expense saved. Payroll settlement integration pending.':editing?'Expense updated.':'Expense saved.');
+    setShowForm(false);setEditing(null);setFormErr('');
+    setToast(isSalaryAdvance?
+      syncResult.error ? 'Expense saved. Sync failed: ' + syncResult.error : 'Expense saved. Payroll synchronized.'
+      : editing?'Expense updated.':'Expense saved.');
   };
 
   const deleteExpense = (r: ExpenseRecord) => {
@@ -309,7 +316,12 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
       if(!old || old.deletedAt || recordLocked(d,old)) throw new Error('Expense is locked or no longer available.');
       const next={...old,deletedAt:new Date().toISOString(),deletedBy:actor.name,deletionReason:why};
       return log({...d,expenses:d.expenses.map(x=>x.id===r.id?next:x)},actor.name,'Expense',`Deleted expense ${r.categoryName} (${money(r.amount)})`,{storeId:r.storeId,date:r.date,before:JSON.stringify({...old,attachment:old.attachment?.name}),after:JSON.stringify({...next,attachment:next.attachment?.name}),reason:why});
-    })) setToast('Expense deleted (audit retained).');
+    })) {
+      const syncResult = syncSalaryAdvancesToPayroll(db);
+      setToast('Expense deleted (audit retained).' + (syncResult.error ? ' Sync failed: ' + syncResult.error : ' sync complete.'));
+    } else {
+      setToast('Expense could not be deleted.');
+    }
   };
 
   const toggleLock = (storeId: string, storeName: string, date: string) => {
@@ -590,7 +602,9 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
           const m: Record<string, string> = { Date:'exp-col-date', Store:'exp-col-store', Scope:'exp-col-scope', Category:'exp-col-category', Subcategory:'exp-col-subcategory', Comments:'exp-col-comments', 'Paid Via':'exp-col-paid', Amount:'exp-col-amount', 'Proof / Bill Attachment':'exp-col-proof', Status:'exp-col-status', Actions:'exp-col-actions' };
           return m[label] || '';
         }} head={registerCols.visibleHead} rows={registerCols.filterRows(visibleExpenses.map(e => [
-          fmtDate(e.date), e.scope==='Business'?'Business / Owner':e.storeName, e.scope, e.categoryName, e.subcategoryName || '-', <span className="exp-comments" title={e.comments || ''}>{e.comments || '-'}</span>, e.paidVia+(e.paymentAccount?' / '+e.paymentAccount:''), <span className="exp-amount">{money(e.amount)}{e.payrollPending&&<small className="exp-muted"> · Payroll pending</small>}</span>,
+          fmtDate(e.date), e.scope==='Business'?'Business / Owner':e.storeName, e.scope, e.categoryName, e.subcategoryName || '-', <span className="exp-comments" title={e.comments || ''}>{e.comments || '-'}</span>, e.paidVia+(e.paymentAccount?' / '+e.paymentAccount:''),           <span className="exp-amount">{money(e.amount)}{isSalaryAdvance && e.payrollSyncStatus && (
+            <span className={getPayrollStatusTag(e.payrollSyncStatus).class}>{getPayrollStatusTag(e.payrollSyncStatus).text}</span>
+          )}</span>,
           e.attachment ? <div className="att-inline exp-proof-cell"><span className="exp-attach-name" title={e.attachment.name}>{e.attachment.name}</span><button type="button" className="mini" title="View attachment" aria-label={`View ${e.attachment.name}`} onClick={()=>{ if (e.attachment) void openPreview(e.attachment); }}><Icon name="eye" size={14} /></button><button type="button" className="mini" title="Download attachment" aria-label={`Download ${e.attachment.name}`} onClick={()=>{ if (e.attachment) void downloadProof(e.attachment); }}><Icon name="download" size={14} /></button></div> : <span className="muted">No proof</span>,
           <Badge t={recordLocked(db,e) ? 'Locked' : e.status} />,
           <div className="att-inline exp-actions">

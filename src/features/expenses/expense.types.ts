@@ -30,6 +30,8 @@ export interface ExpenseAttachment {
   dataUrl?: string; // legacy preview-only record; migrated to IndexedDB on load
 }
 
+export type SalaryAdvanceSyncStatus = 'Pending' | 'Synced' | 'Settled' | 'Failed';
+
 export interface ExpenseRecord {
   id: string;
   date: string;
@@ -57,6 +59,9 @@ export interface ExpenseRecord {
   deletionReason?: string;
   payrollLink?: { periodId: string; employeeId: string; amount: number };
   payrollPending?: boolean;
+  payrollSyncStatus?: SalaryAdvanceSyncStatus;
+  payrollSyncError?: string;
+  payrollSyncedAt?: string;
 }
 
 export interface DailyClosing {
