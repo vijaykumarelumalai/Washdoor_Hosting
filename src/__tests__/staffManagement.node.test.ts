@@ -155,6 +155,20 @@ test('View Employee dialog renders colorful hero, KPI summary tiles, and color-c
   assert.match(css, /\.staff-vp-sections\s*\{/);
 });
 
+test('Staff Management data grid tables and ReportsPage include crisp grid framing, badges, and row filtering', () => {
+  const repSrc = fs.readFileSync(path.join(staffDir, 'ReportsPage.tsx'), 'utf8');
+  const css = fs.readFileSync(path.join(staffDir, 'staff.css'), 'utf8');
+
+  assert.match(repSrc, /staff-rep-toolbar/);
+  assert.match(repSrc, /staff-rep-search/);
+  assert.match(repSrc, /staff-grid-badge/);
+  assert.match(repSrc, /staff-grid-code/);
+  assert.match(repSrc, /staff-grid-progress/);
+  assert.match(css, /\.att\.staff-root \.att-tbl-wrap \.att-scroll/);
+  assert.match(css, /\.att\.staff-root \.att-tbl-wrap thead th/);
+  assert.match(css, /\.att\.staff-root \.att-tbl-wrap tbody tr:nth-child\(even\) td/);
+});
+
 test('All Staff Management dropdowns use viewport-safe StaffSelect instead of native select', () => {
   const selectSrc = fs.readFileSync(path.join(staffDir, 'StaffSelect.tsx'), 'utf8');
   assert.match(selectSrc, /vw - pad \* 2/);
