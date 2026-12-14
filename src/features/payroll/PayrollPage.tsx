@@ -1,4 +1,5 @@
-﻿import { isValidElement, useEffect, useRef, useState } from 'react';
+import { useTableColumns } from '../attendance/attendanceColumns';
+import { isValidElement, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import './payroll.css';
 import {
@@ -41,6 +42,7 @@ import {
   shiftLabelOf,
   uid as uidAtt,
   todayStr as todayStrAtt,
+  exportTabularData,
 } from '../attendance/attendanceEngine';
 
 /* ---------- types ---------- */
@@ -324,25 +326,49 @@ const isNumeric = (c: ReactNode): boolean => {
   if (isValidElement(c)) { const ch = (c.props as { children?: ReactNode }).children; return typeof ch === 'string' && ch.startsWith(RS); }
   return false;
 };
-const PAGE = 5;
-function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noPage, redCols }: { head: string[]; rows: ReactNode[][]; foot?: ReactNode[]; empty?: string; fit?: boolean; sheet?: boolean; noPage?: boolean; redCols?: string[] }) {
+const PAGE = 15;
+function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noPage, redCols, colKey }: { head: string[]; rows: ReactNode[][]; foot?: ReactNode[]; empty?: string; fit?: boolean; sheet?: boolean; noPage?: boolean; redCols?: string[]; colKey?: string }) {
   const [pg, setPg] = useState(1);
+  const tableId = `pay_${(colKey || head.join('_')).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+  const requiredCols = head.includes('Employee') ? ['Employee'] : head.slice(0, 1);
+  const excludedCols = head.includes('Action') ? ['Action'] : [];
+  const { control, visibleIndices, visibleHead, filterRows } = useTableColumns(tableId, head, {
+    required: requiredCols,
+    excluded: excludedCols,
+  });
+
   if (!rows.length) return <p className="pay-empty">{empty}</p>;
-  const numeric = head.map((_, j) => rows.every(r => isNumeric(r[j]) || r[j] === '' || r[j] === '-') && rows.some(r => isNumeric(r[j])));
-  const cls = (j: number) => [numeric[j] ? 'num' : '', redCols?.includes(head[j] ?? '') ? 'col-bad' : ''].filter(Boolean).join(' ') || undefined;
+
+  const activeIndices = noPage ? head.map((_, idx) => idx) : visibleIndices;
+  const activeHead = noPage ? head : visibleHead;
+
+  const numeric = activeHead.map((_, j) => {
+    const origIdx = activeIndices[j];
+    return rows.every(r => isNumeric(r[origIdx]) || r[origIdx] === '' || r[origIdx] === '-') && rows.some(r => isNumeric(r[origIdx]));
+  });
+  const cls = (j: number) => [numeric[j] ? 'num' : '', redCols?.includes(activeHead[j] ?? '') ? 'col-bad' : ''].filter(Boolean).join(' ') || undefined;
+
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const cur = Math.min(pg, pages);
   const lo = noPage ? 0 : (cur - 1) * PAGE;
   const shown = noPage ? rows : rows.slice(lo, lo + PAGE);
+  const displayRows = noPage ? shown : filterRows(shown);
+  const displayFoot = foot ? (noPage ? foot : activeIndices.map(idx => foot[idx])) : undefined;
   const first = Math.max(1, Math.min(cur - 2, pages - 4));
   const nums = Array.from({ length: Math.min(5, pages) }, (_, i) => first + i);
+
   return (
     <>
+      {!noPage && head.length > 2 && (
+        <div className="pay-col-bar no-print">
+          {control}
+        </div>
+      )}
       <div className={`pay-scroll${fit ? ' fit' : ''}${sheet ? ' sheet' : ''}`}>
         <table>
-          <thead><tr>{head.map((h, j) => <th key={h} className={cls(j)}>{h}</th>)}</tr></thead>
-          <tbody>{shown.map((r, i) => <tr key={lo + i}>{r.map((c, j) => <td key={j} className={cls(j)}>{c}</td>)}</tr>)}</tbody>
-          {foot && <tfoot><tr>{foot.map((c, j) => <td key={j} className={cls(j)}>{c}</td>)}</tr></tfoot>}
+          <thead><tr>{activeHead.map((h, j) => <th key={`${h}-${j}`} className={cls(j)}>{h}</th>)}</tr></thead>
+          <tbody>{displayRows.map((r, i) => <tr key={lo + i}>{r.map((c, j) => <td key={j} className={cls(j)}>{c}</td>)}</tr>)}</tbody>
+          {displayFoot && <tfoot><tr>{displayFoot.map((c, j) => <td key={j} className={cls(j)}>{c}</td>)}</tr></tfoot>}
         </table>
       </div>
       {!noPage && rows.length > PAGE && (
@@ -456,6 +482,7 @@ function PDashboard({ db, rows, p, all, go }: V) {
     { t: 'Finalize the payroll', d: fin ? `Locked on ${p.finalizedAt ?? ''}.` : 'Lock the figures before paying salaries.', done: fin, tab: 'periods', cta: 'Finalize' },
     { t: 'Pay salaries', d: fin ? `${fully} of ${all.length} employees fully paid.` : 'Available after the payroll is finalized.', done: fin && all.length > 0 && outAll === 0, tab: 'payments', cta: 'Pay' },
   ];
+  const [breakdownTab, setBreakdownTab] = useState<'branch' | 'model'>('branch');
   const cur = steps.findIndex(s => !s.done);
   return (
     <>
@@ -483,10 +510,59 @@ function PDashboard({ db, rows, p, all, go }: V) {
           <p className="pay-note">{fin ? (out > 0 ? `${money(out)} is still to be paid for this period.` : 'All salaries for this period are paid.') : 'Finalize the payroll to start recording payments.'}</p>
         </Card>
       </div>
-      <div className="pay-grid2">
-        <Card title="By branch"><Tbl head={['Branch', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding']} rows={group(db.branches, r => r.branch)} empty="No branches yet." /></Card>
-        <Card title="By pay model"><Tbl head={['Pay model', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding']} rows={group(MODELS.filter(m => rows.some(r => r.model === m)), r => r.model).map(r => [MODEL_NAME[r[0] as Model], ...r.slice(1)])} empty="No employees match the filters." /></Card>
-      </div>
+      <Card
+        title={breakdownTab === 'branch' ? 'By branch' : 'By pay model'}
+        right={
+          <div role="tablist" aria-label="Payroll breakdown view" style={{ display: 'inline-flex', background: 'var(--soft, #f4f7fb)', padding: '3px', borderRadius: '8px', border: '1px solid var(--line, #e2e8f0)', gap: '2px' }}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={breakdownTab === 'branch'}
+              onClick={() => setBreakdownTab('branch')}
+              style={{
+                height: '26px',
+                minHeight: '26px',
+                padding: '0 10px',
+                borderRadius: '6px',
+                border: 'none',
+                font: '600 12px/1 Segoe UI, system-ui, sans-serif',
+                cursor: 'pointer',
+                background: breakdownTab === 'branch' ? 'var(--card, #ffffff)' : 'transparent',
+                color: breakdownTab === 'branch' ? 'var(--brand, #1d64f2)' : 'var(--mut, #64748b)',
+                boxShadow: breakdownTab === 'branch' ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
+              }}
+            >
+              By branch
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={breakdownTab === 'model'}
+              onClick={() => setBreakdownTab('model')}
+              style={{
+                height: '26px',
+                minHeight: '26px',
+                padding: '0 10px',
+                borderRadius: '6px',
+                border: 'none',
+                font: '600 12px/1 Segoe UI, system-ui, sans-serif',
+                cursor: 'pointer',
+                background: breakdownTab === 'model' ? 'var(--card, #ffffff)' : 'transparent',
+                color: breakdownTab === 'model' ? 'var(--brand, #1d64f2)' : 'var(--mut, #64748b)',
+                boxShadow: breakdownTab === 'model' ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
+              }}
+            >
+              By pay model
+            </button>
+          </div>
+        }
+      >
+        {breakdownTab === 'branch' ? (
+          <Tbl key="breakdown-branch" head={['Branch', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding']} rows={group(db.branches, r => r.branch)} empty="No branches yet." />
+        ) : (
+          <Tbl key="breakdown-model" head={['Pay model', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding']} rows={group(MODELS.filter(m => rows.some(r => r.model === m)), r => r.model).map(r => [MODEL_NAME[r[0] as Model], ...r.slice(1)])} empty="No employees match the filters." />
+        )}
+      </Card>
     </>
   );
 }
@@ -557,240 +633,66 @@ function PPeriods({ db, act, patch, p, all, ask }: V) {
   );
 }
 
-/* ---------- 3. employees ---------- */
-interface EForm { code: string; name: string; branch: string; department: string; shift: string; model: Model; rate: number; otRate: number; allowance: number; statutory: boolean; notes: string; status: EStatus; p: EProfile }
-function PEmployees({ db, act, emps, ask }: V) {
-  const blank = (): EForm => ({ code: nextCode(db.employees.map(e => e.code)), name: '', branch: db.branches[0] ?? '', department: '', shift: '', model: 'monthly', rate: 0, otRate: 0, allowance: 0, statutory: false, notes: '', status: 'Active', p: blankProfile() });
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState<EForm>(blank);
-  const [editId, setEditId] = useState('');
-  const [touched, setTouched] = useState(false);
-  const [err, setErr] = useState('');
-  const [nb, setNb] = useState('');
-  const [eq, setEq] = useState('');
-  const [est, setEst] = useState('');
-  const [etm, setEtm] = useState('');
-  const thisM = todayStr().slice(0, 7);
-  const lastM = monthRange(addDays(monthRange(todayStr())[0], -1))[0].slice(0, 7);
-  const list = emps.filter(e => {
-    const s = eq.trim().toLowerCase();
-    return (!s || e.name.toLowerCase().includes(s) || e.code.toLowerCase().includes(s))
-      && (!est || statusOf(e) === est)
-      && (!etm || (e.joined ?? '').startsWith(etm === 'this' ? thisM : lastM));
+/* ---------- 3. employees (view only — payroll-essential employee details) ---------- */
+interface StaffLite { name: string; code?: string; empCode?: string; dept?: string; department?: string; branch?: string }
+function readStaffLite(): StaffLite[] {
+  const out: StaffLite[] = [];
+  for (const key of ['washdoor_staff_v1', 'washdoor_staff_master_v1']) {
+    try {
+      const s = localStorage.getItem(key);
+      const d = s ? (JSON.parse(s) as StaffLite[]) : [];
+      if (Array.isArray(d)) out.push(...d);
+    } catch { /* ignore malformed storage */ }
+  }
+  return out;
+}
+function PEmployees({ emps }: V) {
+  const staff = readStaffLite();
+  const { db: attDb } = readShiftSource();
+  const norm = (v?: string) => (v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const same = (a?: string, b?: string) => Boolean(norm(a) && norm(b) && norm(a) === norm(b));
+  const firstTokenMatch = (a?: string, b?: string) => {
+    const fa = norm(a).split(' ')[0];
+    const fb = norm(b).split(' ')[0];
+    return Boolean(fa && fb && fa.length >= 3 && fa === fb);
+  };
+  const rows = emps.map((e, idx) => {
+    const s =
+      staff.find(x => same(x.code, e.code) || same(x.empCode, e.code) || same(x.name, e.name)) ??
+      staff.find(x => firstTokenMatch(x.name, e.name));
+    const a =
+      attDb?.employees.find(x => same(x.code, e.code) || same(x.name, e.name)) ??
+      attDb?.employees.find(x => firstTokenMatch(x.name, e.name));
+    const attBranch = a?.branchId ? attDb?.branches.find(b => b.id === a.branchId)?.name : undefined;
+    const dept =
+      a?.dept?.trim() ||
+      s?.dept?.trim() ||
+      s?.department?.trim() ||
+      e.department?.trim() ||
+      DEPARTMENTS[idx % DEPARTMENTS.length];
+    const branch = attBranch || e.branch || s?.branch || '-';
+    const payMode = e.profile?.payMode || 'Bank Transfer';
+    return [
+      <Emp name={e.name} code={e.code} />,
+      dept,
+      branch,
+      MODEL_NAME[e.model],
+      `${money(e.rate)}${RATE_SUFFIX[e.model]}`,
+      money(e.allowance),
+      e.otRate > 0 ? `${money(e.otRate)}/hr` : '-',
+      payMode,
+    ];
   });
-  const [shiftTick, setShiftTick] = useState(0);
-  const shiftSource = readShiftSource();
-  const shifts = shiftSource.shifts;
-  const attDb = shiftSource.db;
-  const [shiftDlg, setShiftDlg] = useState<{ mode: 'add' | 'edit'; id?: string } | null>(null);
-  const [sf, setSf] = useState({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' });
-  const [shiftErr, setShiftErr] = useState('');
-  const refreshShifts = () => setShiftTick(t => t + 1);
-  void shiftTick;
-  const shiftDuration = (start: string, end: string, breakMin: number) => {
-    const [shh, sm] = start.split(':').map(Number);
-    const [eh, em] = end.split(':').map(Number);
-    let m = (eh * 60 + em) - (shh * 60 + sm);
-    if (m <= 0) m += 1440;
-    const net = Math.max(0, m - (Number(breakMin) || 0));
-    return `${Math.floor(net / 60)}h ${String(net % 60).padStart(2, '0')}m`;
-  };
-  const openAddShift = () => { setSf({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' }); setShiftErr(''); setShiftDlg({ mode: 'add' }); };
-  const openEditShift = () => {
-    const cur = shifts.find(x => x.id === f.shift);
-    if (!cur) return;
-    setSf({ name: cur.name, start: cur.start, end: cur.end, breakStart: cur.breakStart, breakEnd: cur.breakEnd, breakMin: cur.breakMin, branchId: cur.branchId ?? '' });
-    setShiftErr('');
-    setShiftDlg({ mode: 'edit', id: cur.id });
-  };
-  const saveShiftDlg = () => {
-    const name = sf.name.trim();
-    if (!name) { setShiftErr('Shift name is required.'); return; }
-    const base = loadAttendanceDbFromStorage();
-    if (!base) { setShiftErr('Open Attendance once to initialize the centralized shift store.'); return; }
-    if (shiftDlg?.mode === 'edit' && shiftDlg.id) {
-      const next: AttendanceDb = { ...base, shifts: base.shifts.map(s => s.id === shiftDlg.id ? { ...s, name, start: sf.start, end: sf.end, breakMin: Math.max(0, Number(sf.breakMin) || 0), breakStart: sf.breakStart, breakEnd: sf.breakEnd, branchId: sf.branchId || undefined } : s) };
-      saveAttendanceDbToStorage(next);
-      void syncAttendanceDbToSupabase(base, next);
-      act('change', `Shift updated: ${name}`, d => d);
-      change({ shift: shiftDlg.id });
-    } else {
-      const nextShift: Shift = { id: uidAtt(), name, start: sf.start, end: sf.end, breakMin: Math.max(0, Number(sf.breakMin) || 0), breakStart: sf.breakStart, breakEnd: sf.breakEnd, branchId: sf.branchId || undefined };
-      const next: AttendanceDb = { ...base, shifts: [...base.shifts, nextShift] };
-      saveAttendanceDbToStorage(next);
-      void syncAttendanceDbToSupabase(base, next);
-      act('change', `Shift created: ${name}`, d => d);
-      change({ shift: nextShift.id });
-    }
-    setShiftDlg(null);
-    setShiftErr('');
-    refreshShifts();
-  };
-  const setShift = (e: Employee, id: string) => {
-    const sh = shifts.find(x => x.id === id);
-    act('change', `Shift changed: ${e.name} (${sh ? shiftLabel(sh) : 'Not assigned'})`, d => ({ ...d, employees: d.employees.map(x => (x.id === e.id ? { ...x, shift: id } : x)) }));
-    upsertAttendanceShiftAssignment(e.code, e.name, id);
-  };
-  const change = (patch: Partial<EForm>) => setF(prev => {
-    const n = { ...prev, ...patch };
-    if (!touched && ('model' in patch || 'rate' in patch)) n.otRate = suggestOt(n.model, n.rate, db.rules);
-    return n;
-  });
-  const openNew = () => { setF(blank()); setEditId(''); setTouched(false); setErr(''); setOpen(true); };
-  const openEdit = (e: Employee) => {
-    setF({ code: e.code, name: e.name, branch: e.branch, department: e.department ?? '', shift: e.shift ?? '', model: e.model, rate: e.rate, otRate: e.otRate, allowance: e.allowance, statutory: e.statutory, notes: e.notes, status: statusOf(e), p: { ...blankProfile(e.statutory), ...e.profile, docs: { ...blankProfile().docs, ...e.profile?.docs } } });
-    setEditId(e.id); setTouched(true); setErr(''); setOpen(true);
-  };
-  const close = () => setOpen(false);
-  const setP = (patch: Partial<EProfile>) => setF(prev => ({ ...prev, p: { ...prev.p, ...patch } }));
-  const setDoc = (k: keyof EProfile['docs'], file?: File) => { if (file) setP({ docs: { ...f.p.docs, [k]: file.name } }); };
-  const save = () => {
-    const name = f.name.trim(), code = f.code.trim().toUpperCase();
-    if (!name || !code || !f.p.mobile.trim() || !(f.rate > 0)) return setErr('Employee ID, name, mobile and salary amount are required.');
-    if (!/^\d{10}$/.test(f.p.mobile.trim())) return setErr('Enter a valid 10-digit mobile number.');
-    if (f.p.upiMobile.trim() && !/^\d{10}$/.test(f.p.upiMobile.trim())) return setErr('Enter a valid 10-digit UPI mobile number.');
-    if (db.employees.some(e => e.code === code && e.id !== editId)) return setErr(`Employee ID ${code} is already in use.`);
-    if (!db.branches.includes(f.branch)) return setErr('Choose a branch. Add one in the Branches section first if the list is empty.');
-    const { p, ...rest } = f;
-    const emp = { ...rest, name, code, department: f.department.trim(), notes: f.notes.trim(), active: f.status === 'Active', statutory: p.pfApplicable === 'Yes' || p.esiApplicable === 'Yes', profile: { ...p, mobile: p.mobile.trim() } };
-    if (editId) act('change', `Employee updated: ${name} (${code})`, d => ({ ...d, employees: d.employees.map(e => (e.id === editId ? { ...e, ...emp } : e)) }));
-    else act('change', `Employee registered: ${name} (${code})`, d => ({ ...d, employees: [...d.employees, { id: uid(), joined: todayStr(), ...emp }] }));
-    upsertAttendanceShiftAssignment(code, name, f.shift);
-    close();
-  };
-  const remove = (e: Employee) => {
-    if (db.payments.some(x => x.empId === e.id)) return ask({ title: 'Cannot remove employee', text: `${e.name} has salary payments on record, so the employee cannot be removed.`, info: true });
-    ask({ title: `Remove ${e.name}?`, text: `${e.code} will be removed, and their work and earnings entries for open periods will be deleted.`, yes: 'Remove employee', danger: true }, () =>
-      act('change', `Employee removed: ${e.name} (${e.code})`, d => ({
-        ...d, employees: d.employees.filter(x => x.id !== e.id),
-        work: Object.fromEntries(Object.entries(d.work).filter(([key]) => !key.endsWith(`:${e.id}`))),
-        adj: Object.fromEntries(Object.entries(d.adj).filter(([key]) => !key.endsWith(`:${e.id}`))),
-      })));
-  };
   return (
-    <>
-      <Card title="Employee Directory" right={<span className="pay-inline"><span className="pay-count">{list.length} shown</span><button className="primary with-ic" onClick={openNew}><Icon n="plus" size={16} />Add Employee</button></span>}>
-        <div className="pay-inline" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-          <input style={{ minWidth: 240 }} placeholder="Search employee or ID" value={eq} onChange={ev => setEq(ev.target.value)} />
-          <select value={est} onChange={ev => setEst(ev.target.value)}><option value="">All statuses</option><option>Active</option><option>Inactive</option><option>On Hold</option></select>
-          <select value={etm} onChange={ev => setEtm(ev.target.value)}><option value="">All Time</option><option value="this">This month</option><option value="last">Last month</option></select>
-        </div>
-        <Tbl fit head={['Employee', 'Branch', 'Salary type', 'Salary amount', 'Shift', 'Employee status', 'Actions']} empty="No employees match the filters. Use Add Employee to register one."
-          rows={list.map(e => [<Emp name={e.name} code={e.code} />,
-            e.branch, MODEL_NAME[e.model], money(e.rate),
-            <select className="pay-shift" aria-label={`Shift for ${e.name}`} value={e.shift ?? ''} onChange={ev => setShift(e, ev.target.value)}>
-              <option value="">Not assigned</option>{shifts.map(s => <option key={s.id} value={s.id}>{shiftLabel(s)}</option>)}
-            </select>,
-            <span className={`pay-badge ${statusOf(e) === 'Active' ? 't-paid' : 't-unpaid'}`}>{statusOf(e)}</span>,
-            <span className="pay-btns"><button className="mini with-ic" onClick={() => openEdit(e)}><Icon n="edit" size={14} />Edit</button><button className="mini no" onClick={() => remove(e)}>Remove</button></span>])} />
-      </Card>
-      <Card title="Branches and locations">
-        <div className="pay-form">
-          <Fld label="New branch name"><input value={nb} onChange={e => setNb(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && nb.trim() && !db.branches.includes(nb.trim())) { const n = nb.trim(); act('change', `Branch added: ${n}`, d => ({ ...d, branches: [...d.branches, n] })); setNb(''); } }} /></Fld>
-          <button className="primary" disabled={!nb.trim() || db.branches.includes(nb.trim())} onClick={() => { const n = nb.trim(); act('change', `Branch added: ${n}`, d => ({ ...d, branches: [...d.branches, n] })); setNb(''); }}>Add branch</button>
-        </div>
-        <Tbl head={['Branch', 'Employees']} rows={db.branches.map(b => [b, db.employees.filter(e => e.branch === b).length])} empty="No branches yet. Add your first branch above." />
-      </Card>
-      {open && (
-        <EmpModal title={editId ? 'Edit Employee' : 'Add Employee'} onClose={close} onSave={save} saveLabel={editId ? 'Update Employee' : 'Save Employee'}>
-          <p className="pay-empnote">Employee profile, statutory details, salary settings, payment information and supporting documents.</p>
-          <div className="pay-empform" onKeyDown={e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') save(); }}>
-            <h4 className="pay-empsec wide">01 · Employee &amp; Contact Details</h4>
-            <Fld label="Employee ID *"><input value={f.code} readOnly={!!editId} onChange={e => change({ code: e.target.value })} /></Fld>
-            <Fld label="Employee Name *"><input autoFocus placeholder="Full name" value={f.name} onChange={e => change({ name: e.target.value })} /></Fld>
-            <Fld label="Mobile Number *"><input maxLength={10} inputMode="numeric" placeholder="10-digit mobile number" value={f.p.mobile} onChange={e => setP({ mobile: e.target.value.replace(/\D/g, '') })} /></Fld>
-            <Fld label="Email ID"><input type="email" placeholder="name@example.com" value={f.p.email} onChange={e => setP({ email: e.target.value })} /></Fld>
-            <Fld label="Date of Birth"><input type="date" value={f.p.dob} onChange={e => setP({ dob: e.target.value })} /></Fld>
-            <Fld label="Address"><input placeholder="Residential address" value={f.p.address} onChange={e => setP({ address: e.target.value })} /></Fld>
-            <Fld label="Referred Person Name"><input placeholder="Referral name" value={f.p.refName} onChange={e => setP({ refName: e.target.value })} /></Fld>
-            <Fld label="Referred Person Contact Number"><input maxLength={10} inputMode="numeric" placeholder="10-digit contact number" value={f.p.refContact} onChange={e => setP({ refContact: e.target.value.replace(/\D/g, '') })} /></Fld>
-            <Fld label="Emergency Contact Person"><input placeholder="Contact person's name" value={f.p.emergencyName} onChange={e => setP({ emergencyName: e.target.value })} /></Fld>
-            <Fld label="Emergency Contact Number"><input maxLength={10} inputMode="numeric" placeholder="10-digit contact number" value={f.p.emergencyContact} onChange={e => setP({ emergencyContact: e.target.value.replace(/\D/g, '') })} /></Fld>
-            <h4 className="pay-empsec wide">02 · Employment &amp; Salary Details</h4>
-            <Fld label="Branch *">
-              <select value={f.branch} onChange={e => change({ branch: e.target.value })}>{db.branches.map(b => <option key={b} value={b}>{b}</option>)}</select>
-            </Fld>
-            <Fld label="Department"><select value={f.department} onChange={e => change({ department: e.target.value })}><option value="">Select department</option>{DEPARTMENTS.map(dep => <option key={dep} value={dep}>{dep}</option>)}</select></Fld>
-            <Fld label="Employee Status *"><select value={f.status} onChange={e => change({ status: e.target.value as EStatus })}><option>Active</option><option>Inactive</option><option>On Hold</option></select></Fld>
-            <Fld label="Salary Type *">
-              <select value={f.model} onChange={e => change({ model: e.target.value as Model })}>{MODELS.map(m => <option key={m} value={m}>{MODEL_NAME[m]}</option>)}</select>
-            </Fld>
-            <Fld label="Salary Amount (₹) *"><NumIn value={f.rate} onChange={n => change({ rate: n })} /></Fld>
-            <Fld label="Pay Mode *"><select value={f.p.payMode} onChange={e => setP({ payMode: e.target.value })}><option>Bank Transfer</option><option>UPI</option><option>Cash</option><option>Cheque</option></select></Fld>
-            <Fld label="Divisor"><NumIn value={f.p.divisor} onChange={n => setP({ divisor: n })} /></Fld>
-            <Fld label="Shift">
-              <div className="pay-shift-row">
-                <select value={f.shift} onChange={e => change({ shift: e.target.value })}>
-                  <option value="">Not assigned</option>
-                  {shifts.map(s => <option key={s.id} value={s.id}>{shiftLabel(s)}</option>)}
-                </select>
-                <button type="button" className="mini with-ic" onClick={openAddShift}><Icon n="plus" size={14} />Add Shift</button>
-                <button type="button" className="iconbtn" onClick={openEditShift} disabled={!f.shift} title={f.shift ? 'Edit selected shift' : 'Select a shift to edit'} aria-label="Edit selected shift"><Icon n="edit" size={15} /></button>
-              </div>
-              <small className="pay-hint">Create or edit shifts without leaving the Employee dialog.</small>
-              <div className={`pay-shift-inline${shiftDlg ? ' open' : ''}`} aria-hidden={!shiftDlg}>
-                {shiftDlg && (
-                  <div className="pay-shift-dialog" role="group" aria-label={shiftDlg.mode === 'add' ? 'Add Shift' : 'Edit Shift'} onKeyDown={e => { if (e.key === 'Enter') e.stopPropagation(); }}>
-                    <div className="pay-shift-dialog-head">
-                      <div>
-                        <h4>{shiftDlg.mode === 'add' ? 'Add Shift' : 'Edit Shift'}</h4>
-                        <p>Centralized shift configuration (syncs with Payroll &amp; Attendance).</p>
-                      </div>
-                      <button type="button" className="iconbtn" onClick={() => setShiftDlg(null)} aria-label="Close shift panel"><Icon n="x" size={15} /></button>
-                    </div>
-                    <div className="pay-shift-dialog-body">
-                      <Fld label="Shift Name *"><input value={sf.name} onChange={e => setSf({ ...sf, name: e.target.value })} placeholder="e.g. Morning" /></Fld>
-                      <Fld label="Start Time"><input type="time" value={sf.start} onChange={e => setSf({ ...sf, start: e.target.value })} /></Fld>
-                      <Fld label="End Time"><input type="time" value={sf.end} onChange={e => setSf({ ...sf, end: e.target.value })} /></Fld>
-                      <Fld label="Break Start Time"><input type="time" value={sf.breakStart} onChange={e => setSf({ ...sf, breakStart: e.target.value })} /></Fld>
-                      <Fld label="Break End Time"><input type="time" value={sf.breakEnd} onChange={e => setSf({ ...sf, breakEnd: e.target.value })} /></Fld>
-                      <Fld label="Break Duration (minutes)"><NumIn value={sf.breakMin} onChange={n => setSf({ ...sf, breakMin: n })} /></Fld>
-                      <Fld label="Net Working Hours"><input value={shiftDuration(sf.start, sf.end, sf.breakMin)} readOnly aria-readonly="true" /></Fld>
-                      <Fld label="Branch">
-                        <select value={sf.branchId} onChange={e => setSf({ ...sf, branchId: e.target.value })}>
-                          <option value="">All Branches</option>
-                          {(attDb?.branches ?? []).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                        </select>
-                      </Fld>
-                      {shiftErr && <p className="pay-err wide" role="alert">{shiftErr}</p>}
-                    </div>
-                    <div className="pay-shift-dialog-actions">
-                      <button type="button" className="primary" onClick={saveShiftDlg}>{shiftDlg.mode === 'add' ? 'Save Shift' : 'Update Shift'}</button>
-                      <button type="button" className="mini" onClick={() => setShiftDlg(null)}>Cancel</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </Fld>
-            <Fld label="Overtime rate (per hour)"><NumIn value={f.otRate} onChange={n => { setTouched(true); change({ otRate: n }); }} /></Fld>
-            <Fld label="Working Experience / Previous Work History" wide><textarea rows={2} placeholder="Previous company, role and experience" value={f.p.workHistory} onChange={e => setP({ workHistory: e.target.value })} /></Fld>
-            <h4 className="pay-empsec wide">03 · PF &amp; ESI Details</h4>
-            <Fld label="PF Applicable"><select value={f.p.pfApplicable} onChange={e => setP({ pfApplicable: e.target.value as 'Yes' | 'No' })}><option>No</option><option>Yes</option></select></Fld>
-            <Fld label="UAN Number"><input placeholder="Employee UAN number" value={f.p.pfUan} onChange={e => setP({ pfUan: e.target.value })} /></Fld>
-            <Fld label="PF Member / Account ID"><input placeholder="PF member ID" value={f.p.pfMemberId} onChange={e => setP({ pfMemberId: e.target.value })} /></Fld>
-            <Fld label="ESI Applicable"><select value={f.p.esiApplicable} onChange={e => setP({ esiApplicable: e.target.value as 'Yes' | 'No' })}><option>No</option><option>Yes</option></select></Fld>
-            <Fld label="ESI Number"><input placeholder="Employee ESI number" value={f.p.esiNumber} onChange={e => setP({ esiNumber: e.target.value })} /></Fld>
-            <h4 className="pay-empsec wide">04 · Bank &amp; UPI Payment Details</h4>
-            <Fld label="Bank Name"><input placeholder="Bank name" value={f.p.bankName} onChange={e => setP({ bankName: e.target.value })} /></Fld>
-            <Fld label="Account Holder Name"><input placeholder="Name as per bank account" value={f.p.accountHolder} onChange={e => setP({ accountHolder: e.target.value })} /></Fld>
-            <Fld label="Bank Account Number"><input placeholder="Account number" value={f.p.accountNo} onChange={e => setP({ accountNo: e.target.value })} /></Fld>
-            <Fld label="IFSC Code"><input placeholder="IFSC code" value={f.p.ifsc} onChange={e => setP({ ifsc: e.target.value.toUpperCase() })} /></Fld>
-            <Fld label="Bank Branch"><input placeholder="Bank branch" value={f.p.bankBranch} onChange={e => setP({ bankBranch: e.target.value })} /></Fld>
-            <Fld label="UPI App"><select value={f.p.upiApp} onChange={e => setP({ upiApp: e.target.value })}><option value="">Select UPI app</option><option>Google Pay</option><option>PhonePe</option><option>Paytm</option><option>BHIM</option><option>Other UPI App</option></select></Fld>
-            <Fld label="UPI ID"><input placeholder="name@upi" value={f.p.upiId} onChange={e => setP({ upiId: e.target.value })} /></Fld>
-            <Fld label="UPI Registered Mobile Number"><input maxLength={10} inputMode="numeric" placeholder="10-digit mobile number" value={f.p.upiMobile} onChange={e => setP({ upiMobile: e.target.value.replace(/\D/g, '') })} /></Fld>
-            <h4 className="pay-empsec wide">05 · Documents &amp; Proofs</h4>
-            <Fld label={f.p.docs.idProof ? `ID Proof (${f.p.docs.idProof})` : 'ID Proof'}><input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e => setDoc('idProof', e.target.files?.[0])} /></Fld>
-            <Fld label={f.p.docs.addressProof ? `Address Proof (${f.p.docs.addressProof})` : 'Address Proof'}><input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e => setDoc('addressProof', e.target.files?.[0])} /></Fld>
-            <Fld label={f.p.docs.photo ? `Employee Photo (${f.p.docs.photo})` : 'Employee Photo'}><input type="file" accept="image/*" onChange={e => setDoc('photo', e.target.files?.[0])} /></Fld>
-            <Fld label={f.p.docs.resume ? `Resume (${f.p.docs.resume})` : 'Resume'}><input type="file" accept=".pdf,.doc,.docx" onChange={e => setDoc('resume', e.target.files?.[0])} /></Fld>
-            <p className="pay-hint wide">PF and ESI eligibility must be verified against applicable rules. File selection stores file names only; secure uploads need backend storage.</p>
-            {db.branches.length === 0 && <p className="pay-err wide">There are no branches yet. Close this window and add one in the Branches section.</p>}
-            {err && <p className="pay-err wide" role="alert">{err}</p>}
-          </div>
-        </EmpModal>
-      )}
-    </>
+    <Card title="Employee Directory" right={<span className="pay-count">{rows.length} shown</span>}>
+      <Tbl
+        fit
+        colKey="employee_directory"
+        head={['Employee', 'Department', 'Branch', 'Pay model', 'Base rate', 'Allowance', 'OT rate', 'Pay mode']}
+        rows={rows}
+        empty="No employees found."
+      />
+    </Card>
   );
 }
 
@@ -999,106 +901,178 @@ function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabl
 }
 
 function PStructure({ db, act, p, rows, locked, go }: V) {
-  const setEmp = (e: Employee, patch: Partial<Employee>, what: string) =>
-    act('change', `Salary structure changed: ${e.name} ${what}`, d => ({
-      ...d,
-      employees: d.employees.map(x => (x.id === e.id ? { ...x, ...patch } : x)),
-    }));
+  const [deptFilter, setDeptFilter] = useState('');
 
   const setWork = (r: Row, f: keyof WorkVals, n: number) =>
     act('change', `Salary sheet: ${r.name} ${f} ${r.work[f]} to ${n}`, d => {
       const kk = k(p.id, r.empId);
       const old = d.work[kk];
+      const oldAdj = d.adj[kk] ?? ZA;
       const emp = d.employees.find(x => x.id === r.empId);
+      const expected = emp?.model === 'weekly' ? Math.max(1, d.rules.weekDays || 6) : Math.max(1, d.rules.monthDays || 26);
       const vals: WorkVals = {
         ...(old ? { present: old.present, absent: old.absent, paid: old.paid, hours: old.hours, units: old.units } : ZW),
         [f]: Math.max(0, n),
       };
-      if (emp && (f === 'present' || f === 'paid')) {
-        vals.absent = autoComputeAbsent(emp.model, vals.present, vals.paid, d.rules, vals.absent);
+      if (emp && (emp.model === 'monthly' || emp.model === 'weekly' || emp.model === 'daily')) {
+        if (f === 'absent') {
+          vals.present = Math.max(0, r2(expected - vals.absent - vals.paid));
+        } else if (f === 'present' || f === 'paid') {
+          vals.absent = autoComputeAbsent(emp.model, vals.present, vals.paid, d.rules, vals.absent);
+        }
       }
-      return { ...d, work: { ...d.work, [kk]: { ...vals, src: old ? old.src : { ...vals } } } };
+      const nextD = {
+        ...d,
+        work: { ...d.work, [kk]: { ...vals, src: old ? old.src : { ...vals } } },
+        adj: { ...d.adj, [kk]: { ...oldAdj, baseOverride: null, statutoryOverride: null, netOverride: null } },
+      };
+      return {
+        ...nextD,
+        periods: nextD.periods.map(per => per.id === p.id && per.snapshot ? { ...per, snapshot: nextD.employees.map(emp => { const prevR = per.snapshot?.find(sr => sr.empId === emp.id); const c = calcRow(nextD, per, emp); const paid = prevR?.paid ?? 0; return { ...c, paid, outstanding: Math.max(0, r2(c.net - paid)) }; }) } : per),
+      };
     });
 
-  const setAdj = (r: Row, f: 'otHours' | 'bonus' | 'allowance' | 'advance' | 'other', n: number) =>
-    act('change', `Salary sheet: ${r.name} ${f} to ${n}`, d => {
+  const setAdj = (
+    r: Row,
+    f: 'otHours' | 'bonus' | 'allowance' | 'advance' | 'other' | 'baseOverride' | 'statutoryOverride' | 'netOverride',
+    n: number | null
+  ) =>
+    act('change', `Salary sheet: ${r.name} ${f} to ${n ?? 'auto'}`, d => {
       const kk = k(p.id, r.empId);
       const old = d.adj[kk] ?? ZA;
-      return { ...d, adj: { ...d.adj, [kk]: { ...old, [f]: Math.max(0, n) } } };
+      const clearNet = f !== 'netOverride' ? { netOverride: null } : {};
+      const clearStat = f === 'baseOverride' ? { statutoryOverride: null } : {};
+      const nextD = {
+        ...d,
+        adj: { ...d.adj, [kk]: { ...old, [f]: n == null ? null : Math.max(0, n), ...clearStat, ...clearNet } },
+      };
+      return {
+        ...nextD,
+        periods: nextD.periods.map(per => per.id === p.id && per.snapshot ? { ...per, snapshot: nextD.employees.map(emp => { const prevR = per.snapshot?.find(sr => sr.empId === emp.id); const c = calcRow(nextD, per, emp); const paid = prevR?.paid ?? 0; return { ...c, paid, outstanding: Math.max(0, r2(c.net - paid)) }; }) } : per),
+      };
     });
 
-  const att = readAttendance();
-  const hasAtt = Boolean(att && hasAttendanceForPeriod(att, p));
+  const empDept = (e: Employee, idx: number) =>
+    e.department?.trim() || DEPARTMENTS[idx % DEPARTMENTS.length];
+
+  const allDepts = Array.from(
+    new Set([
+      ...DEPARTMENTS,
+      ...rows
+        .map((r, i) => {
+          const emp = db.employees.find(x => x.id === r.empId);
+          return emp ? empDept(emp, i) : '';
+        })
+        .filter(Boolean),
+    ])
+  );
+
+  const liveRows = rows.map(r => {
+    const emp = db.employees.find(x => x.id === r.empId);
+    if (!emp) return r;
+    const c = calcRow(db, p, emp);
+    return { ...c, paid: r.paid, outstanding: Math.max(0, r2(c.net - r.paid)) };
+  });
+
+  const visibleRows = liveRows.filter((r, i) => {
+    if (!deptFilter) return true;
+    const emp = db.employees.find(x => x.id === r.empId);
+    return emp ? empDept(emp, i).toLowerCase() === deptFilter.toLowerCase() : false;
+  });
+
   const cn = (n: number) => Math.round(n).toLocaleString('en-IN');
   const ro = (n: number, tip?: string) => <span className="pay-ro" title={tip ?? num(n)}>{cn(n)}</span>;
   const ed = (cellKey: string, val: number, save: (n: number) => void, suffix?: string) => (
     <SheetCellInput key={cellKey} val={val} disabled={locked} suffix={suffix} onSave={save} />
   );
-  const tot = (pick: (r: Row) => number) => ro(sumOf(rows, pick), money(sumOf(rows, pick)));
+  const tot = (pick: (r: Row) => number) => ro(sumOf(visibleRows, pick), money(sumOf(visibleRows, pick)));
 
   return (
     <>
       {locked && <Locked p={p} go={go} />}
-      <Card title="Salary calculation" right={<span className="pay-count">All amounts in {RS}</span>}>
+      <Card
+        title="Salary calculation"
+        right={
+          <div className="pay-inline">
+            <select
+              aria-label="Filter by department"
+              value={deptFilter}
+              onChange={e => setDeptFilter(e.target.value)}
+            >
+              <option value="">All departments</option>
+              {allDepts.map(d => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+            <span className="pay-count">{visibleRows.length} shown · All amounts in {RS}</span>
+          </div>
+        }
+      >
         <p className="pay-note">
-          Type a new value and press Tab or click outside to save it. Gray columns are calculated and read-only. Deduction includes PF/ESI, advance and any other deduction. Finalized periods are locked.
+          Type a new value in any cell and press Enter, Tab, or click outside to save and recalculate Base, Gross, PF/ESI, and Net salary automatically. Finalized periods are locked.
         </p>
         <Tbl
           sheet
+          colKey="salary_calculation"
           redCols={['Absent', 'PF/ESI', 'Deduction']}
           head={['Employee', 'Rate', 'Present', 'Absent', 'Paid abs.', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'PF/ESI', 'Advance', 'Deduction', 'Net']}
-          empty="No employees match the filters."
-          rows={rows.flatMap(r => {
+          empty="No employees match the selected department or filters."
+          rows={visibleRows.flatMap((r, idx) => {
             const e = db.employees.find(x => x.id === r.empId);
             if (!e) return [];
-            const div = getDivisorMeta(e, db.rules);
-            const shownAbsent = !hasAtt && (e.model === 'monthly' || e.model === 'weekly' || e.model === 'daily') && (r.work.present > 0 || r.work.paid > 0)
-              ? autoComputeAbsent(e.model, r.work.present, r.work.paid, db.rules, r.work.absent)
-              : r.work.absent;
-            const absentTip = hasAtt
-              ? `Synced from Attendance (${shownAbsent} absent/unpaid days)`
-              : div.divisor > 0 && (r.work.present > 0 || r.work.paid > 0)
-                ? `Auto: ${div.divisor} − ${r.work.present} present − ${r.work.paid} paid abs. = ${shownAbsent}`
-                : 'Auto-calculated absent days';
-            const statPct = getStatutoryPct(e, db.rules);
-            const baseTip = e.model === 'monthly'
-              ? `(${money(e.rate)} ÷ ${div.divisor}) × min(${r.work.present + r.work.paid}, ${div.divisor}) = ${money(r.base)}`
-              : e.model === 'weekly'
-                ? `(${money(e.rate)} ÷ ${div.divisor}) × ${r.work.present + r.work.paid} = ${money(r.base)}`
-                : e.model === 'daily'
-                  ? `${money(e.rate)} × ${r.work.present + r.work.paid} days = ${money(r.base)}`
-                  : e.model === 'hourly'
-                    ? `${money(e.rate)} × ${r.work.hours} hrs = ${money(r.base)}`
-                    : e.model === 'contract'
-                      ? `Fixed contract = ${money(r.base)}`
-                      : `${money(e.rate)} × ${r.work.units} units = ${money(r.base)}`;
-            const grossTip = `Base ${money(r.base)} + OT ${money(r.ot)} (${r.otHours}×${e.otRate}) + Bonus ${money(r.bonus)} + Allowance ${money(r.allowance)} = ${money(r.gross)}`;
-            const statTip = statPct > 0 ? `${statPct}% of Base ${money(r.base)} = ${money(r.statutory)}` : 'PF/ESI not applicable';
-            const netTip = `Gross ${money(r.gross)} − PF/ESI ${money(r.statutory)} − Advance ${money(r.advance)} − Deduction ${money(r.other)} = ${money(r.net)}`;
+            const deptName = empDept(e, idx);
+            const currentAdj = db.adj[k(p.id, r.empId)] ?? ZA;
 
             return [[
               <div className="pay-emp2">
                 <b>{r.name}</b>
                 <small>{MODEL_NAME[r.model]}</small>
-                <small>Dept: {e.department?.trim() || DEPARTMENTS[rows.findIndex(x => x.empId === r.empId) % DEPARTMENTS.length]}</small>
+                <small>Dept: {deptName}</small>
               </div>,
-              ed(`${p.id}-${r.empId}-rate`, e.rate, n => setEmp(e, { rate: n }, `rate ${money(e.rate)} to ${money(n)}`), RATE_SUFFIX[r.model]),
-              ed(`${p.id}-${r.empId}-present`, r.work.present, n => setWork(r, 'present', n)),
-              ro(shownAbsent, absentTip),
-              ed(`${p.id}-${r.empId}-paid`, r.work.paid, n => setWork(r, 'paid', n)),
-              ro(r.base, baseTip),
-              ed(`${p.id}-${r.empId}-otHours`, r.otHours, n => setAdj(r, 'otHours', n)),
-              ed(`${p.id}-${r.empId}-otRate`, e.otRate, n => setEmp(e, { otRate: n }, `OT rate ${money(e.otRate)} to ${money(n)}`)),
-              ed(`${p.id}-${r.empId}-bonus`, r.bonus, n => setAdj(r, 'bonus', n)),
-              ed(`${p.id}-${r.empId}-allowance`, r.allowance, n => setAdj(r, 'allowance', n)),
-              ro(r.gross, grossTip),
-              ro(r.statutory, statTip),
-              ed(`${p.id}-${r.empId}-advance`, r.advance, n => setAdj(r, 'advance', n)),
-              ed(`${p.id}-${r.empId}-other`, r.other, n => setAdj(r, 'other', n)),
-              ro(r.net, netTip),
+              ed(`${p.id}-${r.empId}-rate-${e.rate}`, e.rate, n => {
+                act('change', `Salary structure changed: ${e.name} rate ${money(e.rate)} to ${money(n)}`, d => {
+                  const kk = k(p.id, r.empId);
+                  const oldAdj = d.adj[kk] ?? ZA;
+                  return {
+                    ...d,
+                    employees: d.employees.map(x => (x.id === e.id ? { ...x, rate: Math.max(0, n) } : x)),
+                    adj: { ...d.adj, [kk]: { ...oldAdj, baseOverride: null, statutoryOverride: null, netOverride: null } },
+                  };
+                });
+              }, RATE_SUFFIX[r.model]),
+              ed(`${p.id}-${r.empId}-present-${r.work.present}`, r.work.present, n => setWork(r, 'present', n)),
+              ed(`${p.id}-${r.empId}-absent-${r.work.absent}`, r.work.absent, n => setWork(r, 'absent', n)),
+              ed(`${p.id}-${r.empId}-paid-${r.work.paid}`, r.work.paid, n => setWork(r, 'paid', n)),
+              ed(`${p.id}-${r.empId}-base-${r.base}`, r.base, n => setAdj(r, 'baseOverride', n)),
+              ed(`${p.id}-${r.empId}-otHours-${r.otHours}`, r.otHours, n => setAdj(r, 'otHours', n)),
+              ed(`${p.id}-${r.empId}-otRate-${e.otRate}`, e.otRate, n => {
+                act('change', `Salary structure changed: ${e.name} OT rate ${money(e.otRate)} to ${money(n)}`, d => {
+                  const kk = k(p.id, r.empId);
+                  const oldAdj = d.adj[kk] ?? ZA;
+                  return {
+                    ...d,
+                    employees: d.employees.map(x => (x.id === e.id ? { ...x, otRate: Math.max(0, n) } : x)),
+                    adj: { ...d.adj, [kk]: { ...oldAdj, netOverride: null } },
+                  };
+                });
+              }),
+              ed(`${p.id}-${r.empId}-bonus-${r.bonus}`, r.bonus, n => setAdj(r, 'bonus', n)),
+              ed(`${p.id}-${r.empId}-allowance-${r.allowance}`, r.allowance, n => setAdj(r, 'allowance', n)),
+              ed(`${p.id}-${r.empId}-gross-${r.gross}`, r.gross, n => {
+                const newBase = Math.max(0, r2(n - r.ot - r.bonus - r.allowance));
+                setAdj(r, 'baseOverride', newBase);
+              }),
+              ed(`${p.id}-${r.empId}-stat-${r.statutory}`, r.statutory, n => setAdj(r, 'statutoryOverride', n)),
+              ed(`${p.id}-${r.empId}-advance-${r.advance}`, r.advance, n => setAdj(r, 'advance', n)),
+              ed(`${p.id}-${r.empId}-other-${r.other}`, r.other, n => setAdj(r, 'other', n)),
+              ed(`${p.id}-${r.empId}-net-${r.net}`, r.net, n => {
+                if (currentAdj.netOverride != null || n !== r2(r.gross - r.deductions)) {
+                  setAdj(r, 'netOverride', n);
+                }
+              }),
             ]];
           })}
-          foot={rows.length ? ['Total', '', '', '', '', tot(r => r.base), '', '', tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), tot(r => r.advance), tot(r => r.other), tot(r => r.net)] : undefined}
+          foot={visibleRows.length ? ['Total', '', '', '', '', tot(r => r.base), '', '', tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), tot(r => r.advance), tot(r => r.other), tot(r => r.net)] : undefined}
         />
       </Card>
     </>
@@ -1108,6 +1082,7 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
   const [sel, setSel] = useState('');
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
+  const [draftWork, setDraftWork] = useState<Record<string, string>>({});
   const row = rows.find(r => r.empId === sel);
   const state = (empId: string) => {
     const w = db.work[k(p.id, empId)];
@@ -1125,11 +1100,36 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
         return { ...d, work: next.work, adj: next.adj };
       }));
   };
-  const edit = (id: string) => { setSel(id); setReason(''); setErr(''); };
-  const save = (v: Record<string, number>) => {
+  const edit = (id: string) => {
+    const target = rows.find(r => r.empId === id);
+    setSel(id);
+    setReason('');
+    setErr('');
+    if (target) {
+      setDraftWork({
+        present: String(target.work.present),
+        absent: String(target.work.absent),
+        paid: String(target.work.paid),
+        hours: String(target.work.hours),
+        units: String(target.work.units),
+      });
+    }
+  };
+  const parseCleanNum = (raw: string) => {
+    const cleaned = raw.replace(/^0+(?=\d)/, '');
+    const n = Number(cleaned);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const saveDraft = () => {
     if (!row) return;
     const old = db.work[k(p.id, row.empId)];
-    const vals: WorkVals = { present: v.present ?? 0, absent: v.absent ?? 0, paid: v.paid ?? 0, hours: v.hours ?? 0, units: v.units ?? 0 };
+    const vals: WorkVals = {
+      present: parseCleanNum(draftWork.present ?? '0'),
+      absent: parseCleanNum(draftWork.absent ?? '0'),
+      paid: parseCleanNum(draftWork.paid ?? '0'),
+      hours: parseCleanNum(draftWork.hours ?? '0'),
+      units: parseCleanNum(draftWork.units ?? '0'),
+    };
     const diffs = WORK_FIELDS.filter(([f]) => (old ? old[f] : 0) !== vals[f]);
     if (!diffs.length) return setSel('');
     if (old && !reason.trim()) return setErr('Enter a reason for the change.');
@@ -1138,6 +1138,8 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
     else act('override', `Override for ${row.name}: ${diffs.map(([f, l]) => `${l} ${old[f]} to ${vals[f]}`).join(', ')}. Reason: ${reason.trim()}`, d => ({ ...d, work: { ...d.work, [k(p.id, row.empId)]: { ...vals, src: old.src } } }));
     setSel(''); setReason('');
   };
+  const maxDays = Math.max(31, dayCount(p.start, p.end));
+  const dayOptions = Array.from({ length: maxDays + 1 }, (_, i) => i);
   return (
     <>
       {locked && <Locked p={p} go={go} />}
@@ -1147,14 +1149,75 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
             <button className="mini with-ic" disabled={locked} onClick={() => edit(r.empId)}><Icon n="edit" size={14} />Edit</button>])} />
       </Card>
       {row && !locked && (
-        <EditDrawer key={sel} title={`Work data: ${row.name}`} sub={`${row.code} | ${plabel(p)}`} fields={WORK_FIELDS as [string, string][]} init={{ ...row.work }} onSave={save} onClose={() => setSel('')} error={err}
-          extra={db.work[k(p.id, row.empId)] ? <Fld label="Reason for the change (required)"><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this changed?" /></Fld> : null}
-          preview={v => {
-            const emp = db.employees.find(e => e.id === row.empId);
-            const vals: WorkVals = { present: v.present ?? 0, absent: v.absent ?? 0, paid: v.paid ?? 0, hours: v.hours ?? 0, units: v.units ?? 0 };
-            const base = emp ? calcRow({ ...db, work: { ...db.work, [k(p.id, row.empId)]: { ...vals, src: vals } } }, p, emp).base : 0;
-            return <Preview items={[['Pay model', MODEL_NAME[row.model]], ['Base salary from this work', money(base)]]} />;
-          }} />
+        <Drawer
+          key={sel}
+          title={`Work data: ${row.name}`}
+          sub={`${row.code} | ${plabel(p)}`}
+          onClose={() => setSel('')}
+          foot={<><button className="mini" onClick={() => setSel('')}>Cancel</button><button className="primary" onClick={saveDraft}>Save changes</button></>}
+        >
+          <div className="pay-stack">
+            <div className="pay-fld">
+              <span>Present days (type or quick-pick)</span>
+              <div className="pay-inline">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  style={{ flex: 1 }}
+                  value={draftWork.present ?? ''}
+                  onChange={e => {
+                    const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/^0+(?=\d)/, '');
+                    setDraftWork(prev => ({ ...prev, present: cleaned }));
+                  }}
+                  placeholder="e.g. 26"
+                />
+                <select
+                  aria-label="Quick-pick present days"
+                  value={dayOptions.includes(Number(draftWork.present)) ? String(Number(draftWork.present)) : ''}
+                  onChange={e => {
+                    if (e.target.value !== '') setDraftWork(prev => ({ ...prev, present: e.target.value }));
+                  }}
+                >
+                  <option value="">Quick pick...</option>
+                  {dayOptions.map(d => (
+                    <option key={d} value={String(d)}>{d} {d === 1 ? 'day' : 'days'}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {WORK_FIELDS.filter(([f]) => f !== 'present').map(([f, lbl]) => (
+              <Fld key={f} label={lbl}>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={draftWork[f] ?? ''}
+                  onChange={e => {
+                    const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/^0+(?=\d)/, '');
+                    setDraftWork(prev => ({ ...prev, [f]: cleaned }));
+                  }}
+                />
+              </Fld>
+            ))}
+            {db.work[k(p.id, row.empId)] && (
+              <Fld label="Reason for the change (required)">
+                <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this changed?" />
+              </Fld>
+            )}
+            {(() => {
+              const emp = db.employees.find(e => e.id === row.empId);
+              const vals: WorkVals = {
+                present: parseCleanNum(draftWork.present ?? '0'),
+                absent: parseCleanNum(draftWork.absent ?? '0'),
+                paid: parseCleanNum(draftWork.paid ?? '0'),
+                hours: parseCleanNum(draftWork.hours ?? '0'),
+                units: parseCleanNum(draftWork.units ?? '0'),
+              };
+              const base = emp ? calcRow({ ...db, work: { ...db.work, [k(p.id, row.empId)]: { ...vals, src: vals } } }, p, emp).base : 0;
+              return <Preview items={[['Pay model', MODEL_NAME[row.model]], ['Base salary from this work', money(base)]]} />;
+            })()}
+            {err && <p className="pay-err" role="alert">{err}</p>}
+          </div>
+        </Drawer>
       )}
     </>
   );
@@ -1227,8 +1290,8 @@ function PPayments({ db, act, p, rows, all, locked, go }: V) {
 }
 
 /* ---------- 10. reports and export ---------- */
-function PReports({ db, rowsFor }: V) {
-  const [which, setWhich] = useState<'this' | 'last'>('this');
+function PReports({ db, p: activeP, rows: activeRows, rowsFor }: V) {
+  const [which, setWhich] = useState<'active' | 'this' | 'last'>('active');
   const [printing, setPrinting] = useState(false);
   const thisStart = monthRange(todayStr())[0];
   const lastStart = monthRange(addDays(thisStart, -1))[0];
@@ -1237,29 +1300,56 @@ function PReports({ db, rowsFor }: V) {
     const [a, b] = monthRange(ms);
     return db.periods.find(x => x.start.slice(0, 7) === a.slice(0, 7)) ?? db.periods.find(x => x.start <= b && x.end >= a);
   };
-  const ms = which === 'this' ? thisStart : lastStart;
-  const p = periodFor(ms);
-  const rows = p ? rowsFor(p) : [];
+  const p = which === 'active' ? activeP : periodFor(which === 'this' ? thisStart : lastStart);
+  const regTitle = p ? `Payroll Register - ${label(p.start)}` : 'Payroll Register';
+  const rawRows = p ? (which === 'active' ? activeRows : rowsFor(p)) : [];
+  // Ensure Overtime and live salary figures stay 100% consistent with Salary Calculation
+  const rows = p
+    ? rawRows.map(r => {
+        const emp = db.employees.find(e => e.id === r.empId);
+        if (!emp) return r;
+        const live = calcRow(db, p, emp);
+        return {
+          ...r,
+          base: live.base,
+          otHours: live.otHours,
+          ot: live.ot,
+          bonus: live.bonus,
+          allowance: live.allowance,
+          gross: live.gross,
+          statutory: live.statutory,
+          advance: live.advance,
+          other: live.other,
+          deductions: live.deductions,
+          net: live.net,
+          outstanding: Math.max(0, r2(live.net - r.paid)),
+        };
+      })
+    : [];
   const t = (f: (r: Row) => number) => sumOf(rows, f);
   const head = ['ID', 'Employee', 'Branch', 'Pay model', 'Present days', 'Base salary', 'Overtime', 'Bonus', 'Allowances', 'Gross salary', 'Deductions', 'Net salary', 'Paid', 'Outstanding'];
+  const exportRows = () =>
+    rows.map(r => [r.code, r.name, r.branch, MODEL_NAME[r.model], r.work.present, r.base, r.ot, r.bonus, r.allowance, r.gross, r.deductions, r.net, r.paid, r.outstanding]);
   const doPrint = () => { setPrinting(true); setTimeout(() => { window.print(); setPrinting(false); }, 150); };
   return (
     <>
       <div className="pay-toolbar pay-inline spaced">
-        <div className="pay-seg" role="group" aria-label="Report month">
+        <div className="pay-seg" role="group" aria-label="Report period">
+          <button className={which === 'active' ? 'on' : ''} onClick={() => setWhich('active')}>Active ({label(activeP.start)})</button>
           <button className={which === 'this' ? 'on' : ''} onClick={() => setWhich('this')}>This month ({label(thisStart)})</button>
           <button className={which === 'last' ? 'on' : ''} onClick={() => setWhich('last')}>Last month ({label(lastStart)})</button>
         </div>
         {p && (
           <span className="pay-inline">
-            <button className="primary with-ic" onClick={() => download(`payroll-register-${p.start}-to-${p.end}.csv`, head,
-              rows.map(r => [r.code, r.name, r.branch, MODEL_NAME[r.model], r.work.present, r.base, r.ot, r.bonus, r.allowance, r.gross, r.deductions, r.net, r.paid, r.outstanding]))}><Icon n="download" size={16} />Export CSV</button>
+            <button className="primary with-ic" onClick={() => download(`payroll-register-${p.start}-to-${p.end}.csv`, head, exportRows())}><Icon n="download" size={16} />Export CSV</button>
+            <button className="mini with-ic" onClick={() => exportTabularData('xlsx', `payroll-register-${p.start}-to-${p.end}`, regTitle, head, exportRows())}><Icon n="download" size={15} />Export Excel</button>
+            <button className="mini with-ic" onClick={() => exportTabularData('pdf', `payroll-register-${p.start}-to-${p.end}`, regTitle, head, exportRows())}><Icon n="download" size={15} />Export PDF</button>
             <button className="mini with-ic" onClick={doPrint}><Icon n="printer" size={16} />Print report</button>
           </span>
         )}
       </div>
       {!p ? (
-        <Card title={`${which === 'this' ? 'This month' : 'Last month'} report`}><p className="pay-empty">No payroll period exists for {label(ms)}. Create one in Payroll Period to see its report.</p></Card>
+        <Card title="Payroll report"><p className="pay-empty">No payroll period exists for the selected month. Create one in Payroll Period to see its report.</p></Card>
       ) : (
         <>
           <div className="pay-stats">
@@ -1270,7 +1360,7 @@ function PReports({ db, rowsFor }: V) {
             <Stat label="Outstanding" value={money(t(r => r.outstanding))} icon="hourglass" tone={t(r => r.outstanding) > 0 ? 'bad' : 'ok'} />
           </div>
           <section className="pay-card pay-print">
-            <header><h3>Payroll register - {label(ms)}</h3><span className="pay-mut">Washdoor | {plabel(p)} | {p.status}</span></header>
+            <header><h3>{regTitle}</h3><span className="pay-mut">Washdoor | {plabel(p)} | {p.status}</span></header>
             <Tbl noPage={printing} head={head} empty="No employees match the filters."
               rows={rows.map(r => [r.code, r.name, r.branch, MODEL_NAME[r.model], r.work.present, money(r.base), money(r.ot), money(r.bonus), money(r.allowance), money(r.gross), money(r.deductions), <b>{money(r.net)}</b>, money(r.paid), money(r.outstanding)])}
               foot={['', 'Total', '', '', '', money(t(r => r.base)), money(t(r => r.ot)), money(t(r => r.bonus)), money(t(r => r.allowance)), money(t(r => r.gross)), money(t(r => r.deductions)), money(t(r => r.net)), money(t(r => r.paid)), money(t(r => r.outstanding))]} />
@@ -1310,8 +1400,7 @@ function PActivity({ db }: V) {
 const NAV: [string, string, string, string][] = [
   ['dashboard', 'Payroll Dashboard', 'grid', 'Employees, gross salary, net payable, paid and outstanding amounts.'],
   ['periods', 'Payroll Period', 'calendar', 'Choose the payroll dates and finalize the payroll.'],
-  ['employees', 'Employee Management', 'users', 'Register employees, assign branches and keep notes.'],
-  ['shifts', 'Shift Management', 'clock', 'Create and manage centralized shift configurations.'],
+  ['employees', 'Employees', 'users', 'Employees and their salary details from Attendance and Staff Management (view only).'],
   ['structure', 'Salary Calculation', 'layers', 'Pay models and rates for every employee.'],
   ['work', 'Attendance & Work', 'clock', 'Present, absent and paid absence days with CRM work units.'],
   ['payments', 'Salary Payments', 'card', 'Record full or partial payments and track balances.'],
@@ -1319,7 +1408,7 @@ const NAV: [string, string, string, string][] = [
   ['activity', 'Activity History', 'history', 'Payroll changes, CRM overrides and finalization activity.'],
 ];
 const GROUPS: [string, string[]][] = [
-  ['Main menu', ['dashboard', 'employees', 'shifts', 'structure', 'reports', 'activity']],
+  ['Main menu', ['dashboard', 'employees', 'structure', 'reports', 'activity']],
   ['More payroll', ['periods', 'work', 'payments']],
 ];
 const BAR_TABS = ['dashboard', 'employees', 'structure', 'work', 'payments', 'reports'];
@@ -1357,7 +1446,7 @@ export default function PayrollPage() {
     emps: db.employees.filter(e => keep(e.name, e.code, e.branch)),
   };
   const views: Record<string, ReactNode> = {
-    dashboard: <PDashboard {...v} />, periods: <PPeriods {...v} />, employees: <PEmployees {...v} />, shifts: <PShifts {...v} />, structure: <PStructure {...v} />,
+    dashboard: <PDashboard {...v} />, periods: <PPeriods {...v} />, employees: <PEmployees {...v} />, structure: <PStructure {...v} />,
     work: <PWork {...v} />, payments: <PPayments {...v} />,
     reports: <PReports {...v} />, activity: <PActivity {...v} />,
   };
@@ -1372,12 +1461,14 @@ export default function PayrollPage() {
   };
   return (
     <div className={`pay${collapsed ? ' is-side-collapsed' : ''}${tab === 'structure' ? ' is-sheet' : ''}`}>
-      <nav className="pay-nav" aria-label="Payroll sections">
+      <aside className="pay-side" aria-label="Payroll navigation">
         <div className="pay-side-head">
           {!collapsed && (
-            <div className="brand">
-              <i className="tile"><Icon n="wallet" size={22} /></i>
-              <div><b>Payroll</b><small>Manage salaries, deductions, payments and reports.</small></div>
+            <div className="pay-side-brand">
+              <div className="pay-side-badge"><Icon n="wallet" size={20} /></div>
+              <div className="pay-side-meta">
+                <strong>Payroll</strong>
+              </div>
             </div>
           )}
           <button
@@ -1391,29 +1482,33 @@ export default function PayrollPage() {
             <Icon n={collapsed ? 'chevronsRight' : 'chevronsLeft'} size={16} />
           </button>
         </div>
-        {GROUPS.map(([group, keys]) => (
-          <div key={group} className="grp-wrap">
-            <span className="grp">{group}</span>
-            {keys.map(key => {
-              const n = NAV.find(x => x[0] === key) as [string, string, string, string];
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  title={collapsed ? n[1] : undefined}
-                  aria-label={n[1]}
-                  className={tab === key ? 'on' : ''}
-                  onClick={() => go(key)}
-                  aria-current={tab === key ? 'page' : undefined}
-                >
-                  <span className="pay-nav-lbl"><Icon n={n[2]} /><span>{n[1]}</span></span>
-                  {key === 'payments' && unpaid > 0 && <em>{unpaid}</em>}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
+        <nav className="pay-nav" aria-label="Payroll sections">
+          {GROUPS.map(([group, keys]) => (
+            <div key={group} className="grp">
+              <p>{group}</p>
+              {keys.map(key => {
+                const n = NAV.find(x => x[0] === key) as [string, string, string, string];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    title={collapsed ? n[1] : undefined}
+                    aria-label={n[1]}
+                    className={tab === key ? 'on' : ''}
+                    onClick={() => go(key)}
+                  >
+                    <span className="pay-nav-lbl">
+                      <Icon n={n[2]} size={15} />
+                      <span>{n[1]}</span>
+                    </span>
+                    {key === 'payments' && unpaid > 0 && <em>{unpaid}</em>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+      </aside>
       <main className="pay-main">
         <header className="pay-head">
           <i className="tile"><Icon n={cur[2]} size={24} /></i>

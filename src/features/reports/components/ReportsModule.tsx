@@ -452,10 +452,14 @@ export default function ReportsModule({
   return (
     <div className="reports-container">
       {/* ── 1. Top Header Banner (Exact match to media_1793702916485_4ed3742d.png) ── */}
-      <section className="reports-header-banner">
-        <div className="reports-header-left">
-          <div className="reports-brand-icon-box">📊</div>
-          <h1 className="reports-title">{t('reports_center_title', 'Reports & Analytics Center')}</h1>
+      <section className="reports-header-banner wd-page-header">
+        <div className="reports-header-left wd-page-header__lead">
+          <div className="wd-page-header__text">
+            <h1 className="reports-title wd-page-header__title">{t('reports_center_title', 'Reports & Analytics Center')}</h1>
+            <p className="wd-page-header__subtitle">
+              {t('reports_center_subtitle', 'Download audited financial, order, credit and service reports')}
+            </p>
+          </div>
           <div className="reports-badge-row">
             <span className="smart-tenant-pill">
               <span>🏢</span>
@@ -472,7 +476,7 @@ export default function ReportsModule({
         </div>
 
         {/* View Switcher Buttons */}
-        <div className="reports-header-actions">
+        <div className="reports-header-actions wd-page-header__actions">
           <button
             type="button"
             className={`reports-tab-btn ${activeView === 'reports' ? 'active' : ''}`}
@@ -616,30 +620,42 @@ export default function ReportsModule({
               </div>
             </div>
 
-            <div className="report-card-actions">
+            <div className="report-card-actions wd-att-export-bar no-print">
               <button
                 type="button"
-                className="btn-report-download excel"
-                onClick={() => handleExport('financial', 'EXCEL')}
-                title="Download in Excel (.xlsx)"
-              >
-                <span>📊 Excel</span>
-              </button>
-              <button
-                type="button"
-                className="btn-report-download pdf"
-                onClick={() => handleExport('financial', 'PDF')}
-                title="Download in PDF (.pdf)"
-              >
-                <span>📄 PDF</span>
-              </button>
-              <button
-                type="button"
-                className="btn-report-download csv"
+                className="wd-att-mini"
                 onClick={() => handleExport('financial', 'CSV')}
                 title="Download in CSV (.csv)"
               >
-                <span>📑 CSV</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => handleExport('financial', 'EXCEL')}
+                title="Download in Excel (.xlsx)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => handleExport('financial', 'PDF')}
+                title="Download in PDF (.pdf)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => window.print()}
+                title="Print report"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
+                <span>Print</span>
               </button>
             </div>
           </div>
@@ -668,30 +684,42 @@ export default function ReportsModule({
               </div>
             </div>
 
-            <div className="report-card-actions">
+            <div className="report-card-actions wd-att-export-bar no-print">
               <button
                 type="button"
-                className="btn-report-download excel"
-                onClick={() => handleExport('orders', 'EXCEL')}
-                title="Download in Excel (.xlsx)"
-              >
-                <span>📊 Excel</span>
-              </button>
-              <button
-                type="button"
-                className="btn-report-download pdf"
-                onClick={() => handleExport('orders', 'PDF')}
-                title="Download in PDF (.pdf)"
-              >
-                <span>📄 PDF</span>
-              </button>
-              <button
-                type="button"
-                className="btn-report-download csv"
+                className="wd-att-mini"
                 onClick={() => handleExport('orders', 'CSV')}
                 title="Download in CSV (.csv)"
               >
-                <span>📑 CSV</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => handleExport('orders', 'EXCEL')}
+                title="Download in Excel (.xlsx)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => handleExport('orders', 'PDF')}
+                title="Download in PDF (.pdf)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => window.print()}
+                title="Print report"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
+                <span>Print</span>
               </button>
             </div>
           </div>
@@ -718,30 +746,42 @@ export default function ReportsModule({
               </div>
             </div>
 
-            <div className="report-card-actions">
+            <div className="report-card-actions wd-att-export-bar no-print">
               <button
                 type="button"
-                className="btn-report-download excel"
-                onClick={() => handleExport('unpaid', 'EXCEL')}
-                title="Download in Excel (.xlsx)"
-              >
-                <span>📊 Excel</span>
-              </button>
-              <button
-                type="button"
-                className="btn-report-download pdf"
-                onClick={() => handleExport('unpaid', 'PDF')}
-                title="Download in PDF (.pdf)"
-              >
-                <span>📄 PDF</span>
-              </button>
-              <button
-                type="button"
-                className="btn-report-download csv"
+                className="wd-att-mini"
                 onClick={() => handleExport('unpaid', 'CSV')}
                 title="Download in CSV (.csv)"
               >
-                <span>📑 CSV</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => handleExport('unpaid', 'EXCEL')}
+                title="Download in Excel (.xlsx)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => handleExport('unpaid', 'PDF')}
+                title="Download in PDF (.pdf)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => window.print()}
+                title="Print report"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
+                <span>Print</span>
               </button>
             </div>
           </div>
@@ -766,30 +806,42 @@ export default function ReportsModule({
               </div>
             </div>
 
-            <div className="report-card-actions">
+            <div className="report-card-actions wd-att-export-bar no-print">
               <button
                 type="button"
-                className="btn-report-download excel"
-                onClick={() => handleExport('services', 'EXCEL')}
-                title="Download in Excel (.xlsx)"
-              >
-                <span>📊 Excel</span>
-              </button>
-              <button
-                type="button"
-                className="btn-report-download pdf"
-                onClick={() => handleExport('services', 'PDF')}
-                title="Download in PDF (.pdf)"
-              >
-                <span>📄 PDF</span>
-              </button>
-              <button
-                type="button"
-                className="btn-report-download csv"
+                className="wd-att-mini"
                 onClick={() => handleExport('services', 'CSV')}
                 title="Download in CSV (.csv)"
               >
-                <span>📑 CSV</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => handleExport('services', 'EXCEL')}
+                title="Download in Excel (.xlsx)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => handleExport('services', 'PDF')}
+                title="Download in PDF (.pdf)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => window.print()}
+                title="Print report"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
+                <span>Print</span>
               </button>
             </div>
           </div>
@@ -839,7 +891,7 @@ export default function ReportsModule({
                 ) : (
                   filteredOrders.slice(0, 8).map((o, idx) => (
                     <tr key={o.id || idx}>
-                      <td style={{ fontWeight: 650, color: '#2563eb' }}>{o.order_number || `ORD-${o.id}`}</td>
+                      <td style={{ fontWeight: 650, color: '#1d64f2' }}>{o.order_number || `ORD-${o.id}`}</td>
                       <td>{o.customer_name || o.customer?.customer_name || 'Walk-in'}</td>
                       <td>{o.service_category || o.service_type || 'Wash & Steam'}</td>
                       <td>{o.total_pieces || o.item_count || 1}</td>
@@ -870,35 +922,104 @@ export default function ReportsModule({
               </p>
             </div>
 
-            <button
-              type="button"
-              className="dash-btn secondary"
-              onClick={() => {
-                try {
-                  exportToCsv({
-                    filename: `Washdoor_Audit_Trail_${new Date().toISOString().slice(0, 10)}.csv`,
-                    data: auditLogs,
-                    columns: [
-                      { header: 'Download Timestamp', key: 'timestamp' },
-                      { header: 'Formatted Time', key: 'formattedTime' },
-                      { header: 'Tenant Name', key: 'tenant' },
-                      { header: 'Module Name', key: 'module' },
-                      { header: 'Export Format', key: 'format' },
-                      { header: 'Operator', key: 'actor' },
-                      { header: 'Details', key: 'details' },
-                    ],
-                    title: 'Report Download Audit Trail',
-                    module: 'Reports Center Audit Tab',
-                    tenant: tenantName,
-                  });
-                  showToast('✓ Audit log exported to CSV!');
-                } catch (e) {
-                  showToast(`Export error: ${e.message}`);
-                }
-              }}
-            >
-              📥 Export Audit Log (CSV)
-            </button>
+            <div className="wd-att-export-bar no-print" role="group" aria-label="Export report audit trail">
+              <button
+                type="button"
+                className="wd-att-mini"
+                disabled={auditLogs.length === 0}
+                onClick={() => {
+                  try {
+                    exportToCsv({
+                      filename: `Washdoor_Audit_Trail_${new Date().toISOString().slice(0, 10)}.csv`,
+                      data: auditLogs,
+                      columns: [
+                        { header: 'Download Timestamp', key: 'timestamp' },
+                        { header: 'Formatted Time', key: 'formattedTime' },
+                        { header: 'Tenant Name', key: 'tenant' },
+                        { header: 'Module Name', key: 'module' },
+                        { header: 'Export Format', key: 'format' },
+                        { header: 'Operator', key: 'actor' },
+                        { header: 'Details', key: 'details' },
+                      ],
+                      title: 'Report Download Audit Trail',
+                      module: 'Reports Center Audit Tab',
+                      tenant: tenantName,
+                    });
+                    showToast('Audit log exported to CSV');
+                  } catch (e) { showToast(`Export error: ${e.message}`); }
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                disabled={auditLogs.length === 0}
+                onClick={() => {
+                  try {
+                    exportToExcel({
+                      filename: `Washdoor_Audit_Trail_${new Date().toISOString().slice(0, 10)}.xlsx`,
+                      sheetName: 'Report Audit Trail',
+                      data: auditLogs,
+                      columns: [
+                        { header: 'Download Timestamp', key: 'timestamp' },
+                        { header: 'Formatted Time', key: 'formattedTime' },
+                        { header: 'Tenant Name', key: 'tenant' },
+                        { header: 'Module Name', key: 'module' },
+                        { header: 'Export Format', key: 'format' },
+                        { header: 'Operator', key: 'actor' },
+                        { header: 'Details', key: 'details' },
+                      ],
+                      title: 'Report Download Audit Trail',
+                      module: 'Reports Center Audit Tab',
+                      tenant: tenantName,
+                    });
+                    showToast('Audit log exported to Excel');
+                  } catch (e) { showToast(`Export error: ${e.message}`); }
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                disabled={auditLogs.length === 0}
+                onClick={() => {
+                  try {
+                    exportToPdf({
+                      filename: `Washdoor_Audit_Trail_${new Date().toISOString().slice(0, 10)}.pdf`,
+                      title: 'Report Download Audit Trail',
+                      subtitle: `Verified immutable log • Tenant: ${tenantName}`,
+                      data: auditLogs,
+                      columns: [
+                        { header: 'Time', key: 'formattedTime', width: 32 },
+                        { header: 'Tenant', key: 'tenant', width: 28 },
+                        { header: 'Module', key: 'module', width: 36 },
+                        { header: 'Format', key: 'format', width: 18 },
+                        { header: 'Operator', key: 'actor', width: 28 },
+                        { header: 'Details', key: 'details', width: 42 },
+                      ],
+                      module: 'Reports Center Audit Tab',
+                      tenant: tenantName,
+                    });
+                    showToast('Audit log exported to PDF');
+                  } catch (e) { showToast(`Export error: ${e.message}`); }
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                className="wd-att-mini"
+                onClick={() => window.print()}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
+                <span>Print</span>
+              </button>
+            </div>
           </div>
 
           {/* Quick Stat Chips */}
@@ -921,7 +1042,7 @@ export default function ReportsModule({
             </div>
             <div className="audit-stat-chip">
               <span className="audit-stat-label">CSV (.csv)</span>
-              <span className="audit-stat-value" style={{ color: '#2563eb' }}>
+              <span className="audit-stat-value" style={{ color: '#1d64f2' }}>
                 {auditLogs.filter((l) => l.format === 'CSV').length}
               </span>
             </div>
@@ -985,7 +1106,7 @@ export default function ReportsModule({
                         {log.formattedTime || new Date(log.timestamp).toLocaleString('en-IN')}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        <span style={{ fontWeight: '650', color: '#2563eb' }}>{log.tenant || tenantName}</span>
+                        <span style={{ fontWeight: '650', color: '#1d64f2' }}>{log.tenant || tenantName}</span>
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <span style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: '600' }}>

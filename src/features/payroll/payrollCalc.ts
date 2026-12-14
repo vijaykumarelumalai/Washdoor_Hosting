@@ -98,15 +98,18 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
       }
     : ZW;
 
-  const days = v.present + v.paid;
-  let base: number;
-  if (e.model === 'monthly') base = (e.rate / monthDiv) * Math.min(days, monthDiv);
-  else if (e.model === 'weekly') base = (e.rate / weekDiv) * days;
-  else if (e.model === 'daily') base = e.rate * days;
-  else if (e.model === 'hourly') base = e.rate * v.hours;
-  else if (e.model === 'contract') base = e.rate;
-  else base = e.rate * v.units;
-  base = r2(base);
+  const effectiveMonthlyDays = Math.max(0, Math.min(monthDiv, v.present + v.paid, monthDiv - Math.max(0, v.absent - v.paid)));
+  const effectiveWeeklyDays = Math.max(0, Math.min(weekDiv, v.present + v.paid, weekDiv - Math.max(0, v.absent - v.paid)));
+  const effectiveDailyDays = Math.max(0, v.present + v.paid);
+
+  let computedBase: number;
+  if (e.model === 'monthly') computedBase = (e.rate / monthDiv) * effectiveMonthlyDays;
+  else if (e.model === 'weekly') computedBase = (e.rate / weekDiv) * effectiveWeeklyDays;
+  else if (e.model === 'daily') computedBase = e.rate * effectiveDailyDays;
+  else if (e.model === 'hourly') computedBase = e.rate * v.hours;
+  else if (e.model === 'contract') computedBase = e.rate;
+  else computedBase = e.rate * v.units;
+  const base = r2(a.baseOverride != null ? Math.max(0, a.baseOverride) : computedBase);
 
   const otHours = Math.max(0, a.otHours);
   const ot = r2(otHours * Math.max(0, e.otRate));
@@ -115,11 +118,12 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
   const gross = r2(base + ot + bonus + allowance);
 
   const statPct = getStatutoryPct(e, R);
-  const statutory = statPct > 0 ? r2((base * statPct) / 100) : 0;
+  const computedStatutory = statPct > 0 ? r2((base * statPct) / 100) : 0;
+  const statutory = r2(a.statutoryOverride != null ? Math.max(0, a.statutoryOverride) : computedStatutory);
   const advance = Math.max(0, a.advance);
   const other = Math.max(0, a.other);
   const deductions = r2(statutory + advance + other);
-  const net = Math.max(0, r2(gross - deductions));
+  const net = r2(a.netOverride != null ? Math.max(0, a.netOverride) : Math.max(0, gross - deductions));
 
   return {
     empId: e.id,

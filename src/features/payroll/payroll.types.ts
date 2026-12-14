@@ -67,6 +67,9 @@ export interface Adj {
   allowance: number | null;
   advance: number;
   other: number;
+  baseOverride?: number | null;
+  statutoryOverride?: number | null;
+  netOverride?: number | null;
 }
 
 export interface Row {
