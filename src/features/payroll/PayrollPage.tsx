@@ -326,9 +326,10 @@ const isNumeric = (c: ReactNode): boolean => {
   if (isValidElement(c)) { const ch = (c.props as { children?: ReactNode }).children; return typeof ch === 'string' && ch.startsWith(RS); }
   return false;
 };
-const PAGE = 15;
+const PAGE = 10;
 function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noPage, redCols, colKey }: { head: string[]; rows: ReactNode[][]; foot?: ReactNode[]; empty?: string; fit?: boolean; sheet?: boolean; noPage?: boolean; redCols?: string[]; colKey?: string }) {
   const [pg, setPg] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE);
   const tableId = `pay_${(colKey || head.join('_')).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
   const requiredCols = head.includes('Employee') ? ['Employee'] : head.slice(0, 1);
   const excludedCols = head.includes('Action') ? ['Action'] : [];
@@ -348,14 +349,12 @@ function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noP
   });
   const cls = (j: number) => [numeric[j] ? 'num' : '', redCols?.includes(activeHead[j] ?? '') ? 'col-bad' : ''].filter(Boolean).join(' ') || undefined;
 
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const cur = Math.min(pg, pages);
-  const lo = noPage ? 0 : (cur - 1) * PAGE;
-  const shown = noPage ? rows : rows.slice(lo, lo + PAGE);
+  const lo = noPage ? 0 : (cur - 1) * pageSize;
+  const shown = noPage ? rows : rows.slice(lo, lo + pageSize);
   const displayRows = noPage ? shown : filterRows(shown);
   const displayFoot = foot ? (noPage ? foot : activeIndices.map(idx => foot[idx])) : undefined;
-  const first = Math.max(1, Math.min(cur - 2, pages - 4));
-  const nums = Array.from({ length: Math.min(5, pages) }, (_, i) => first + i);
 
   return (
     <>
@@ -371,17 +370,22 @@ function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noP
           {displayFoot && <tfoot><tr>{displayFoot.map((c, j) => <td key={j} className={cls(j)}>{c}</td>)}</tr></tfoot>}
         </table>
       </div>
-      {!noPage && rows.length > PAGE && (
-        <div className="pay-pager">
-          <span>Showing {lo + 1}-{Math.min(lo + PAGE, rows.length)} of {rows.length}</span>
+      {!noPage && (
+        <div className="pay-pager pay-pager2 no-print">
+          <label className="pay-rpp">Rows per page:
+            <select value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPg(1); }}>
+              {[10, 15, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+          <span className="pay-range">{lo + 1}&ndash;{Math.min(lo + pageSize, rows.length)} of {rows.length}</span>
           <div className="pay-pgbtns">
-            <button className="mini" disabled={cur === 1} onClick={() => setPg(cur - 1)}>Previous</button>
-            {nums.map(n => <button key={n} className={`mini${n === cur ? ' on' : ''}`} aria-current={n === cur ? 'page' : undefined} onClick={() => setPg(n)}>{n}</button>)}
-            <button className="mini" disabled={cur === pages} onClick={() => setPg(cur + 1)}>Next</button>
+            <button className="mini" aria-label="First page" disabled={cur === 1} onClick={() => setPg(1)}>&laquo;</button>
+            <button className="mini" aria-label="Previous page" disabled={cur === 1} onClick={() => setPg(cur - 1)}>&lsaquo;</button>
+            <button className="mini" aria-label="Next page" disabled={cur === pages} onClick={() => setPg(cur + 1)}>&rsaquo;</button>
+            <button className="mini" aria-label="Last page" disabled={cur === pages} onClick={() => setPg(pages)}>&raquo;</button>
           </div>
         </div>
-      )}
-    </>
+      )}    </>
   );
 }
 const Locked = ({ p, go }: { p: Period; go: (t: string) => void }) => (

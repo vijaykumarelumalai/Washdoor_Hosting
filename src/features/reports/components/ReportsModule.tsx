@@ -10,10 +10,10 @@ import '@/styles/ReportsModule.css';
 
 export default function ReportsModule({
   orders = [],
-  loadingOrders = false,
+  loadingOrders: _loadingOrders = false,
   currencySymbol = '₹',
   showToast = () => {},
-  onNavigateTab,
+  onNavigateTab: _onNavigateTab,
 }) {
   const { t } = useLanguage();
   const tenantName = 'Ranipet Store #1';
