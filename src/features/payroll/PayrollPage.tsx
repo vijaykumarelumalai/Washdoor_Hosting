@@ -1,11 +1,10 @@
 import { useTableColumns } from '../attendance/attendanceColumns';
-import { isValidElement, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { isValidElement, useCallback, useEffect, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import './payroll.css';
 import {
   fetchPayrollDbFromSupabase,
   syncPayrollDbToSupabase,
-  syncAttendanceDbToSupabase,
 } from '../../services/hrAttendancePayrollService.ts';
 import {
   WORK_FIELDS,
@@ -13,8 +12,6 @@ import {
   ZW,
   autoComputeAbsent,
   calcRow,
-  getDivisorMeta,
-  getStatutoryPct,
   hasAttendanceForPeriod,
   r2,
   syncWorkFromAttendance,
@@ -22,8 +19,6 @@ import {
 } from './payrollCalc';
 import type {
   Adj,
-  EProfile,
-  EStatus,
   Kind,
   Model,
   PayrollDb as Db,
@@ -37,26 +32,14 @@ import type {
 import type { AttendanceDb, Shift } from '../attendance/attendance.types';
 import {
   loadAttendanceDbFromStorage,
-  saveAttendanceDbToStorage,
-  shiftIsReferenced,
-  shiftLabelOf,
-  uid as uidAtt,
-  todayStr as todayStrAtt,
   exportTabularData,
 } from '../attendance/attendanceEngine';
 
 /* ---------- types ---------- */
-const blankProfile = (statutory = false): EProfile => ({
-  mobile: '', email: '', dob: '', address: '', refName: '', refContact: '', emergencyName: '', emergencyContact: '',
-  payMode: 'Bank Transfer', divisor: 26, workHistory: '',
-  pfApplicable: statutory ? 'Yes' : 'No', pfUan: '', pfMemberId: '', esiApplicable: statutory ? 'Yes' : 'No', esiNumber: '',
-  bankName: '', accountHolder: '', accountNo: '', ifsc: '', bankBranch: '', upiApp: '', upiId: '', upiMobile: '',
-  docs: { idProof: '', addressProof: '', photo: '', resume: '' },
-});
 type Act = (kind: Kind, text: string, fn: (d: Db) => Db) => void;
 interface AskOpts { title: string; text: string; yes?: string; danger?: boolean; info?: boolean }
 type Ask = (o: AskOpts, run?: () => void) => void;
-interface V { db: Db; act: Act; patch: (fn: (d: Db) => Db) => void; p: Period; rows: Row[]; all: Row[]; emps: Employee[]; locked: boolean; ask: Ask; go: (tab: string) => void; rowsFor: (per: Period) => Row[] }
+interface V { db: Db; act: Act; patch: (fn: (d: Db) => Db) => void; p: Period; rows: Row[]; all: Row[]; emps: Employee[]; locked: boolean; ask: Ask; go: (tab: string) => void; branch: string; setBranch: (v: string) => void; q: string; setQ: (v: string) => void }
 
 /* ---------- helpers ---------- */
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -86,33 +69,7 @@ function readShiftSource(): { db: AttendanceDb | null; shifts: Shift[] } {
   const shifts = db?.shifts?.length ? db.shifts : DEF_SHIFTS;
   return { db, shifts };
 }
-const shiftLabel = (s: Pick<Shift, 'name' | 'start' | 'end'>) => shiftLabelOf(s);
-
-function upsertAttendanceShiftAssignment(employeeCode: string, employeeName: string, shiftId: string): void {
-  const db = loadAttendanceDbFromStorage();
-  if (!db) return;
-  const emp = db.employees.find(e => e.code === employeeCode) ?? db.employees.find(e => e.name.trim().toLowerCase() === employeeName.trim().toLowerCase());
-  if (!emp || emp.shiftId === shiftId) return;
-  const oldShiftId = emp.shiftId;
-  const next: AttendanceDb = {
-    ...db,
-    employees: db.employees.map(e => e.id === emp.id ? { ...e, shiftId } : e),
-    shiftChanges: [
-      { id: uidAtt(), empId: emp.id, fromShiftId: oldShiftId, toShiftId: shiftId, effectiveDate: todayStrAtt(), at: new Date().toLocaleString() },
-      ...db.shiftChanges,
-    ],
-  };
-  saveAttendanceDbToStorage(next);
-  void syncAttendanceDbToSupabase(db, next);
-}
 const METHODS = ['Cash', 'Bank Transfer', 'UPI', 'Cheque'];
-
-const suggestOt = (m: Model, rate: number, R: Rules) => {
-  const hourly = m === 'monthly' ? rate / R.monthDays / R.hoursPerDay : m === 'weekly' ? rate / R.weekDays / R.hoursPerDay : m === 'daily' ? rate / R.hoursPerDay : m === 'hourly' ? rate : 0;
-  return Math.round(hourly * R.otMultiplier);
-};
-const statusOf = (e: Employee): EStatus => e.status ?? (e.active === false ? 'Inactive' : 'Active');
-const nextCode = (codes: string[]) => `EMP-${String(Math.max(0, ...codes.map(c => Number(c.replace(/\D/g, '')) || 0)) + 1).padStart(3, '0')}`;
 
 /* ---------- payroll calculation ---------- */
 function rowsOf(db: Db, p: Period): Row[] {
@@ -210,10 +167,10 @@ function useDb() {
   }, [db]);
 
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 2800); return () => clearTimeout(t); }, [toast]);
-  const patch = (fn: (d: Db) => Db) => {
+  const patch = useCallback((fn: (d: Db) => Db) => {
     if (!hydratedRef.current) dirtyBeforeHydrateRef.current = true;
     setDb(fn);
-  };
+  }, []);
   const act: Act = (kind, text, fn) => {
     if (!hydratedRef.current) dirtyBeforeHydrateRef.current = true;
     setToast(text);
@@ -299,8 +256,8 @@ const Icon = ({ n, size = 18 }: { n: string; size?: number }) => (
   <svg className="pay-ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: IC[n] ?? '' }} />
 );
 const Badge = ({ t }: { t: string }) => <span className={`pay-badge t-${t.toLowerCase().replace(/[^a-z]/g, '')}`}>{t}</span>;
-const Card = ({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) => (
-  <section className="pay-card">{(title || right) && <header><h3>{title}</h3>{right}</header>}{children}</section>
+const Card = ({ title, children, right, className }: { title?: string; children: ReactNode; right?: ReactNode; className?: string }) => (
+  <section className={`pay-card${className ? ` ${className}` : ''}`}>{(title || right) && <header><h3>{title}</h3>{right}</header>}{children}</section>
 );
 const Stat = ({ label, value, tone = '', icon, note, onClick }: { label: string; value: ReactNode; tone?: string; icon: string; note?: string; onClick?: () => void }) => (
   <div className={`pay-stat ${tone}${onClick ? ' click' : ''}`} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined}
@@ -327,21 +284,119 @@ const isNumeric = (c: ReactNode): boolean => {
   return false;
 };
 const PAGE = 10;
-function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noPage, redCols, colKey }: { head: string[]; rows: ReactNode[][]; foot?: ReactNode[]; empty?: string; fit?: boolean; sheet?: boolean; noPage?: boolean; redCols?: string[]; colKey?: string }) {
+function useColumnResize(storageKey: string | undefined, enabled: boolean) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const [resizingCol, setResizingCol] = useState<string | null>(null);
+  const [widths, setWidths] = useState<Record<string, number>>(() => {
+    if (!enabled || !storageKey) return {};
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, number>;
+      }
+    } catch { /* ignore malformed storage */ }
+    return {};
+  });
+
+  useEffect(() => {
+    if (!enabled || !storageKey) return;
+    try {
+      if (Object.keys(widths).length === 0) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, JSON.stringify(widths));
+    } catch { /* ignore storage quota errors */ }
+  }, [enabled, storageKey, widths]);
+
+  useEffect(() => () => { cleanupRef.current?.(); }, []);
+
+  const onResizeStart = (e: ReactMouseEvent<HTMLSpanElement> | ReactTouchEvent<HTMLSpanElement>, colName: string) => {
+    if (!enabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cleanupRef.current?.();
+
+    const startX = 'touches' in e && e.touches.length > 0 ? e.touches[0].clientX : ('clientX' in e ? e.clientX : 0);
+    const isRtl = typeof document !== 'undefined' && (document.dir === 'rtl' || document.body?.classList?.contains('rtl-layout'));
+
+    const measured: Record<string, number> = {};
+    scrollRef.current?.querySelectorAll('thead th[data-col-name]').forEach(th => {
+      const name = th.getAttribute('data-col-name');
+      if (name) measured[name] = widths[name] || Math.round(th.getBoundingClientRect().width);
+    });
+
+    const startWidth = measured[colName] || widths[colName] || 130;
+    const minW = 64;
+    const maxW = 720;
+    setResizingCol(colName);
+
+    const onMove = (ev: globalThis.MouseEvent | globalThis.TouchEvent) => {
+      const x = 'touches' in ev && ev.touches.length > 0 ? ev.touches[0].clientX : ('clientX' in ev ? ev.clientX : undefined);
+      if (typeof x !== 'number') return;
+      if ('touches' in ev) ev.preventDefault();
+      const delta = isRtl ? startX - x : x - startX;
+      const nextWidth = Math.max(minW, Math.min(maxW, Math.round(startWidth + delta)));
+      setWidths(prev => ({ ...measured, ...prev, [colName]: nextWidth }));
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onEnd);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
+      cleanupRef.current = null;
+    };
+    const onEnd = () => {
+      setResizingCol(null);
+      cleanup();
+    };
+
+    cleanupRef.current = cleanup;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onEnd);
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onEnd);
+    window.addEventListener('touchcancel', onEnd);
+  };
+
+  const resetCol = (colName: string) => {
+    if (!enabled) return;
+    setWidths(prev => {
+      if (!(colName in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[colName];
+      return copy;
+    });
+  };
+
+  return { scrollRef, widths, resizingCol, onResizeStart, resetCol };
+}
+
+type TableColState = ReturnType<typeof useTableColumns>;
+interface TblViewProps {
+  head: string[];
+  rows: ReactNode[][];
+  foot?: ReactNode[];
+  empty?: string;
+  fit?: boolean;
+  sheet?: boolean;
+  noPage?: boolean;
+  redCols?: string[];
+  className?: string;
+  colState?: TableColState;
+  resizable?: boolean;
+  resizeKey?: string;
+}
+function TblView({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noPage, redCols, className, colState, resizable = false, resizeKey }: TblViewProps) {
   const [pg, setPg] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGE);
-  const tableId = `pay_${(colKey || head.join('_')).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-  const requiredCols = head.includes('Employee') ? ['Employee'] : head.slice(0, 1);
-  const excludedCols = head.includes('Action') ? ['Action'] : [];
-  const { control, visibleIndices, visibleHead, filterRows } = useTableColumns(tableId, head, {
-    required: requiredCols,
-    excluded: excludedCols,
-  });
+  const { scrollRef, widths, resizingCol, onResizeStart, resetCol } = useColumnResize(resizeKey, resizable);
 
   if (!rows.length) return <p className="pay-empty">{empty}</p>;
 
-  const activeIndices = noPage ? head.map((_, idx) => idx) : visibleIndices;
-  const activeHead = noPage ? head : visibleHead;
+  const activeIndices = noPage || !colState ? head.map((_, idx) => idx) : colState.visibleIndices;
+  const activeHead = noPage || !colState ? head : colState.visibleHead;
 
   const numeric = activeHead.map((_, j) => {
     const origIdx = activeIndices[j];
@@ -349,23 +404,65 @@ function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noP
   });
   const cls = (j: number) => [numeric[j] ? 'num' : '', redCols?.includes(activeHead[j] ?? '') ? 'col-bad' : ''].filter(Boolean).join(' ') || undefined;
 
+  const hasCustomWidths = resizable && activeHead.some(h => (widths[h] ?? 0) > 0);
+  const totalResizedWidth = hasCustomWidths
+    ? activeHead.reduce((sum, h) => sum + (widths[h] || 130), 0)
+    : undefined;
+
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const cur = Math.min(pg, pages);
   const lo = noPage ? 0 : (cur - 1) * pageSize;
   const shown = noPage ? rows : rows.slice(lo, lo + pageSize);
-  const displayRows = noPage ? shown : filterRows(shown);
+  const displayRows = noPage || !colState ? shown : colState.filterRows(shown);
   const displayFoot = foot ? (noPage ? foot : activeIndices.map(idx => foot[idx])) : undefined;
 
   return (
     <>
-      {!noPage && head.length > 2 && (
-        <div className="pay-col-bar no-print">
-          {control}
-        </div>
-      )}
-      <div className={`pay-scroll${fit ? ' fit' : ''}${sheet ? ' sheet' : ''}`}>
-        <table>
-          <thead><tr>{activeHead.map((h, j) => <th key={`${h}-${j}`} className={cls(j)}>{h}</th>)}</tr></thead>
+      <div
+        ref={scrollRef}
+        className={`pay-scroll${fit ? ' fit' : ''}${sheet ? ' sheet' : ''}${resizable ? ' is-resizable' : ''}${resizingCol ? ' is-col-resizing' : ''}${className ? ` ${className}` : ''}`}
+      >
+        <table
+          className={hasCustomWidths ? 'is-resized' : undefined}
+          style={hasCustomWidths && totalResizedWidth ? { width: `${totalResizedWidth}px`, minWidth: '100%' } : undefined}
+        >
+          {hasCustomWidths && (
+            <colgroup>
+              {activeHead.map(h => (
+                <col key={h} style={{ width: `${widths[h] || 130}px` }} />
+              ))}
+            </colgroup>
+          )}
+          <thead>
+            <tr>
+              {activeHead.map((h, j) => {
+                const customW = hasCustomWidths ? (widths[h] || 130) : undefined;
+                return (
+                  <th
+                    key={`${h}-${j}`}
+                    data-col-name={h}
+                    className={cls(j)}
+                    style={customW ? { width: `${customW}px`, minWidth: `${customW}px` } : undefined}
+                  >
+                    <span className="pay-th-label">{h}</span>
+                    {resizable && (
+                      <span
+                        className={`pay-col-resizer${resizingCol === h ? ' is-resizing' : ''}`}
+                        onMouseDown={e => onResizeStart(e, h)}
+                        onTouchStart={e => onResizeStart(e, h)}
+                        onDoubleClick={e => { e.stopPropagation(); resetCol(h); }}
+                        onClick={e => e.stopPropagation()}
+                        title="Drag to resize column • Double-click to reset"
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`Resize ${h} column`}
+                      />
+                    )}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
           <tbody>{displayRows.map((r, i) => <tr key={lo + i}>{r.map((c, j) => <td key={j} className={cls(j)}>{c}</td>)}</tr>)}</tbody>
           {displayFoot && <tfoot><tr>{displayFoot.map((c, j) => <td key={j} className={cls(j)}>{c}</td>)}</tr></tfoot>}
         </table>
@@ -385,7 +482,31 @@ function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noP
             <button className="mini" aria-label="Last page" disabled={cur === pages} onClick={() => setPg(pages)}>&raquo;</button>
           </div>
         </div>
-      )}    </>
+      )}
+    </>
+  );
+}
+function Tbl({ head, rows, foot, empty = 'Nothing to show yet.', fit, sheet, noPage, redCols, colKey, colState }: { head: string[]; rows: ReactNode[][]; foot?: ReactNode[]; empty?: string; fit?: boolean; sheet?: boolean; noPage?: boolean; redCols?: string[]; colKey?: string; colState?: TableColState }) {
+  const tableId = `pay_${(colKey || head.join('_')).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+  const requiredCols = head.includes('Employee') ? ['Employee'] : head.slice(0, 1);
+  const excludedCols = head.includes('Action') ? ['Action'] : [];
+  const internalColState = useTableColumns(tableId, head, {
+    required: requiredCols,
+    excluded: excludedCols,
+  });
+  const activeColState = colState ?? internalColState;
+
+  if (!rows.length) return <p className="pay-empty">{empty}</p>;
+
+  return (
+    <>
+      {!colState && !noPage && head.length > 2 && (
+        <div className="pay-col-bar no-print">
+          {activeColState.control}
+        </div>
+      )}
+      <TblView head={head} rows={rows} foot={foot} empty={empty} fit={fit} sheet={sheet} noPage={noPage} redCols={redCols} colState={activeColState} />
+    </>
   );
 }
 const Locked = ({ p, go }: { p: Period; go: (t: string) => void }) => (
@@ -415,26 +536,6 @@ function Drawer({ title, sub, onClose, children, foot }: { title: string; sub?: 
     </div>
   );
 }
-function EmpModal({ title, onClose, onSave, saveLabel, children }: { title: string; onClose: () => void; onSave: () => void; saveLabel: string; children: ReactNode }) {
-  useEscape(onClose);
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = prev; };
-  }, []);
-  return (
-    <div className="pay-overlay center" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="pay-empmodal" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="pay-empmodal-head">
-          <h3>{title}</h3>
-          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon n="x" size={16} /></button>
-        </div>
-        <div className="pay-empmodal-body">{children}</div>
-        <div className="pay-empactions"><button className="primary" onClick={onSave}>{saveLabel}</button><button className="mini" onClick={onClose}>Cancel</button></div>
-      </div>
-    </div>
-  );
-}
 function Dialog({ o, onYes, onNo }: { o: AskOpts; onYes: () => void; onNo: () => void }) {
   useEscape(onNo);
   return (
@@ -451,20 +552,74 @@ function Dialog({ o, onYes, onNo }: { o: AskOpts; onYes: () => void; onNo: () =>
     </div>
   );
 }
-function EditDrawer({ title, sub, fields, init, onSave, onClose, extra, preview, error, cta = 'Save changes' }: {
-  title: string; sub?: string; fields: [string, string][]; init: Record<string, number>; onSave: (v: Record<string, number>) => void; onClose: () => void;
-  extra?: ReactNode; preview?: (v: Record<string, number>) => ReactNode; error?: string; cta?: string;
+
+function BreakdownCard({
+  breakdownTab,
+  setBreakdownTab,
+  branchRows,
+  modelRows,
+}: {
+  breakdownTab: 'branch' | 'model';
+  setBreakdownTab: (tab: 'branch' | 'model') => void;
+  branchRows: ReactNode[][];
+  modelRows: ReactNode[][];
 }) {
-  const [v, setV] = useState(init);
+  const isBranch = breakdownTab === 'branch';
+  const head = isBranch
+    ? ['Branch', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding']
+    : ['Pay model', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding'];
+  const rows = isBranch ? branchRows : modelRows;
+  const empty = isBranch ? 'No branches yet.' : 'No employees match the filters.';
+  const branchCols = useTableColumns('pay_branch_staff_gross_net_paid_outstanding', ['Branch', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding'], {
+    required: ['Branch'],
+  });
+  const modelCols = useTableColumns('pay_pay_model_staff_gross_net_paid_outstanding', ['Pay model', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding'], {
+    required: ['Pay model'],
+  });
+  const colState = isBranch ? branchCols : modelCols;
+
   return (
-    <Drawer title={title} sub={sub} onClose={onClose} foot={<><button className="mini" onClick={onClose}>Cancel</button><button className="primary" onClick={() => onSave(v)}>{cta}</button></>}>
-      <div className="pay-stack" onKeyDown={e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') onSave(v); }}>
-        {fields.map(([key, label]) => <Fld key={key} label={label}><NumIn value={v[key] ?? 0} onChange={n => setV({ ...v, [key]: n })} /></Fld>)}
-        {extra}
-        {preview && preview(v)}
-        {error && <p className="pay-err" role="alert">{error}</p>}
-      </div>
-    </Drawer>
+    <Card
+      className="pay-breakdown-card"
+      title={isBranch ? 'By branch' : 'By pay model'}
+      right={
+        <div className="pay-breakdown-controls">
+          <div className="pay-breakdown-tabs" role="tablist" aria-label="Payroll breakdown view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isBranch}
+              className={isBranch ? 'is-active' : undefined}
+              onClick={() => setBreakdownTab('branch')}
+            >
+              By branch
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isBranch}
+              className={!isBranch ? 'is-active' : undefined}
+              onClick={() => setBreakdownTab('model')}
+            >
+              By pay model
+            </button>
+          </div>
+          {colState.control}
+        </div>
+      }
+    >
+      <TblView
+        key={breakdownTab}
+        head={head}
+        rows={rows}
+        empty={empty}
+        fit
+        resizable
+        resizeKey={isBranch ? 'washdoor_pay_col_widths_dashboard_branch' : 'washdoor_pay_col_widths_dashboard_model'}
+        className="pay-breakdown-scroll"
+        colState={colState}
+      />
+    </Card>
   );
 }
 
@@ -514,59 +669,12 @@ function PDashboard({ db, rows, p, all, go }: V) {
           <p className="pay-note">{fin ? (out > 0 ? `${money(out)} is still to be paid for this period.` : 'All salaries for this period are paid.') : 'Finalize the payroll to start recording payments.'}</p>
         </Card>
       </div>
-      <Card
-        title={breakdownTab === 'branch' ? 'By branch' : 'By pay model'}
-        right={
-          <div role="tablist" aria-label="Payroll breakdown view" style={{ display: 'inline-flex', background: 'var(--soft, #f4f7fb)', padding: '3px', borderRadius: '8px', border: '1px solid var(--line, #e2e8f0)', gap: '2px' }}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={breakdownTab === 'branch'}
-              onClick={() => setBreakdownTab('branch')}
-              style={{
-                height: '26px',
-                minHeight: '26px',
-                padding: '0 10px',
-                borderRadius: '6px',
-                border: 'none',
-                font: '600 12px/1 Segoe UI, system-ui, sans-serif',
-                cursor: 'pointer',
-                background: breakdownTab === 'branch' ? 'var(--card, #ffffff)' : 'transparent',
-                color: breakdownTab === 'branch' ? 'var(--brand, #1d64f2)' : 'var(--mut, #64748b)',
-                boxShadow: breakdownTab === 'branch' ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
-              }}
-            >
-              By branch
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={breakdownTab === 'model'}
-              onClick={() => setBreakdownTab('model')}
-              style={{
-                height: '26px',
-                minHeight: '26px',
-                padding: '0 10px',
-                borderRadius: '6px',
-                border: 'none',
-                font: '600 12px/1 Segoe UI, system-ui, sans-serif',
-                cursor: 'pointer',
-                background: breakdownTab === 'model' ? 'var(--card, #ffffff)' : 'transparent',
-                color: breakdownTab === 'model' ? 'var(--brand, #1d64f2)' : 'var(--mut, #64748b)',
-                boxShadow: breakdownTab === 'model' ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
-              }}
-            >
-              By pay model
-            </button>
-          </div>
-        }
-      >
-        {breakdownTab === 'branch' ? (
-          <Tbl key="breakdown-branch" head={['Branch', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding']} rows={group(db.branches, r => r.branch)} empty="No branches yet." />
-        ) : (
-          <Tbl key="breakdown-model" head={['Pay model', 'Staff', 'Gross', 'Net', 'Paid', 'Outstanding']} rows={group(MODELS.filter(m => rows.some(r => r.model === m)), r => r.model).map(r => [MODEL_NAME[r[0] as Model], ...r.slice(1)])} empty="No employees match the filters." />
-        )}
-      </Card>
+      <BreakdownCard
+        breakdownTab={breakdownTab}
+        setBreakdownTab={setBreakdownTab}
+        branchRows={group(db.branches, r => r.branch)}
+        modelRows={group(MODELS.filter(m => rows.some(r => r.model === m)), r => r.model).map(r => [MODEL_NAME[r[0] as Model], ...r.slice(1)])}
+      />
     </>
   );
 }
@@ -650,7 +758,11 @@ function readStaffLite(): StaffLite[] {
   }
   return out;
 }
+const EMP_DIR_HEAD = ['Employee', 'Department', 'Branch', 'Pay model', 'Base rate', 'Allowance', 'OT rate', 'Pay mode'];
 function PEmployees({ emps }: V) {
+  const empCols = useTableColumns('pay_employee_directory', EMP_DIR_HEAD, {
+    required: ['Employee'],
+  });
   const staff = readStaffLite();
   const { db: attDb } = readShiftSource();
   const norm = (v?: string) => (v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -688,160 +800,27 @@ function PEmployees({ emps }: V) {
     ];
   });
   return (
-    <Card title="Employee Directory" right={<span className="pay-count">{rows.length} shown</span>}>
-      <Tbl
+    <Card
+      className="pay-breakdown-card pay-emp-card"
+      title="Employee Directory"
+      right={
+        <div className="pay-breakdown-controls">
+          <span className="pay-count">{rows.length} shown</span>
+          {empCols.control}
+        </div>
+      }
+    >
+      <TblView
         fit
-        colKey="employee_directory"
-        head={['Employee', 'Department', 'Branch', 'Pay model', 'Base rate', 'Allowance', 'OT rate', 'Pay mode']}
+        resizable
+        resizeKey="washdoor_pay_col_widths_employee_directory"
+        className="pay-breakdown-scroll pay-emp-scroll"
+        head={EMP_DIR_HEAD}
         rows={rows}
         empty="No employees found."
+        colState={empCols}
       />
     </Card>
-  );
-}
-
-/* ---------- 3b. shift management (centralized source of truth) ---------- */
-function PShifts({ act, ask }: V) {
-  const [tick, setTick] = useState(0);
-  const src = readShiftSource();
-  const shifts = src.shifts;
-  const attDb = src.db;
-  const [f, setF] = useState({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' });
-  const [editId, setEditId] = useState('');
-  const [sf, setSf] = useState({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' });
-  const refresh = () => setTick(t => t + 1);
-  const branchNameById = (id?: string) => attDb?.branches.find(b => b.id === id)?.name ?? 'All branches';
-
-  const saveNew = () => {
-    const name = f.name.trim();
-    if (!name) return;
-    const base = loadAttendanceDbFromStorage();
-    if (!base) {
-      ask({ title: 'Shift source unavailable', text: 'Open Attendance once to initialize the centralized shift store, then add shifts here.', info: true });
-      return;
-    }
-    const nextShift: Shift = { id: uidAtt(), name, start: f.start, end: f.end, breakMin: Math.max(0, Number(f.breakMin) || 0), breakStart: f.breakStart, breakEnd: f.breakEnd, branchId: f.branchId || undefined };
-    const next: AttendanceDb = { ...base, shifts: [...base.shifts, nextShift] };
-    saveAttendanceDbToStorage(next);
-    void syncAttendanceDbToSupabase(base, next);
-    act('change', `Shift created: ${name}`, d => d);
-    setF({ name: '', start: '09:00', end: '18:00', breakStart: '13:00', breakEnd: '14:00', breakMin: 60, branchId: '' });
-    refresh();
-  };
-
-  const startEdit = (sh: Shift) => {
-    setEditId(sh.id);
-    setSf({ name: sh.name, start: sh.start, end: sh.end, breakStart: sh.breakStart, breakEnd: sh.breakEnd, breakMin: sh.breakMin, branchId: sh.branchId ?? '' });
-  };
-
-  const saveEdit = () => {
-    const base = loadAttendanceDbFromStorage();
-    if (!base || !editId) return;
-    const name = sf.name.trim();
-    if (!name) return;
-    const next: AttendanceDb = {
-      ...base,
-      shifts: base.shifts.map(s => s.id === editId ? { ...s, name, start: sf.start, end: sf.end, breakMin: Math.max(0, Number(sf.breakMin) || 0), breakStart: sf.breakStart, breakEnd: sf.breakEnd, branchId: sf.branchId || undefined } : s),
-    };
-    saveAttendanceDbToStorage(next);
-    void syncAttendanceDbToSupabase(base, next);
-    act('change', `Shift updated: ${name}`, d => d);
-    setEditId('');
-    refresh();
-  };
-
-  const remove = (sh: Shift) => {
-    const base = loadAttendanceDbFromStorage();
-    if (!base) return;
-    if (shiftIsReferenced(base, sh.id)) {
-      ask({ title: 'Cannot remove shift', text: `${sh.name} is assigned to employees or referenced in shift history. Reassign employees before removing it.`, info: true });
-      return;
-    }
-    if (base.shifts.length <= 1) {
-      ask({ title: 'Cannot remove shift', text: 'At least one shift configuration must remain.', info: true });
-      return;
-    }
-    ask({ title: `Remove ${sh.name}?`, text: 'This removes the shift configuration from the centralized shift master.', yes: 'Remove shift', danger: true }, () => {
-      const latest = loadAttendanceDbFromStorage();
-      if (!latest || shiftIsReferenced(latest, sh.id) || latest.shifts.length <= 1) return;
-      const next: AttendanceDb = { ...latest, shifts: latest.shifts.filter(s => s.id !== sh.id) };
-      saveAttendanceDbToStorage(next);
-      void syncAttendanceDbToSupabase(latest, next);
-      act('change', `Shift removed: ${sh.name}`, d => d);
-      refresh();
-    });
-  };
-
-  // tick is used to force refresh after localStorage writes
-  void tick;
-
-  return (
-    <>
-      <Card title="Shift configuration (centralized)">
-        <div className="pay-form">
-          <Fld label="Shift name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Night" /></Fld>
-          <Fld label="Start"><input type="time" value={f.start} onChange={e => setF({ ...f, start: e.target.value })} /></Fld>
-          <Fld label="End"><input type="time" value={f.end} onChange={e => setF({ ...f, end: e.target.value })} /></Fld>
-          <Fld label="Break start"><input type="time" value={f.breakStart} onChange={e => setF({ ...f, breakStart: e.target.value })} /></Fld>
-          <Fld label="Break end"><input type="time" value={f.breakEnd} onChange={e => setF({ ...f, breakEnd: e.target.value })} /></Fld>
-          <Fld label="Break (min)"><NumIn value={f.breakMin} onChange={n => setF({ ...f, breakMin: n })} /></Fld>
-          <Fld label="Branch">
-            <select value={f.branchId} onChange={e => setF({ ...f, branchId: e.target.value })}>
-              <option value="">All branches</option>
-              {(attDb?.branches ?? []).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </Fld>
-          <button className="primary" disabled={!f.name.trim()} onClick={saveNew}>Add shift</button>
-        </div>
-        <p className="pay-note">Central source for Attendance &amp; Payroll. Overnight shifts (e.g. 22:00-06:00) are supported.</p>
-      </Card>
-
-      {editId && (
-        <Card title="Edit shift">
-          <div className="pay-form">
-            <Fld label="Shift name"><input value={sf.name} onChange={e => setSf({ ...sf, name: e.target.value })} /></Fld>
-            <Fld label="Start"><input type="time" value={sf.start} onChange={e => setSf({ ...sf, start: e.target.value })} /></Fld>
-            <Fld label="End"><input type="time" value={sf.end} onChange={e => setSf({ ...sf, end: e.target.value })} /></Fld>
-            <Fld label="Break start"><input type="time" value={sf.breakStart} onChange={e => setSf({ ...sf, breakStart: e.target.value })} /></Fld>
-            <Fld label="Break end"><input type="time" value={sf.breakEnd} onChange={e => setSf({ ...sf, breakEnd: e.target.value })} /></Fld>
-            <Fld label="Break (min)"><NumIn value={sf.breakMin} onChange={n => setSf({ ...sf, breakMin: n })} /></Fld>
-            <Fld label="Branch">
-              <select value={sf.branchId} onChange={e => setSf({ ...sf, branchId: e.target.value })}>
-                <option value="">All branches</option>
-                {(attDb?.branches ?? []).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </Fld>
-            <button className="primary" disabled={!sf.name.trim()} onClick={saveEdit}>Save shift</button>
-            <button className="mini" onClick={() => setEditId('')}>Cancel</button>
-          </div>
-        </Card>
-      )}
-
-      <Card title="Configured shifts" right={<span className="pay-count">{shifts.length} shifts</span>}>
-        <Tbl
-          head={['Shift', 'Timing', 'Break timing', 'Break (min)', 'Work hours', 'Branch', 'Assigned', 'Action']}
-          rows={shifts.map(sh => {
-            const assigned = attDb ? attDb.employees.filter(e => e.shiftId === sh.id).length : 0;
-            const span = (function(){ const [shh,sm]=sh.start.split(':').map(Number); const [eh,em]=sh.end.split(':').map(Number); let m=(eh*60+em)-(shh*60+sm); if(m<=0) m+=1440; return Math.max(0,m-(sh.breakMin||0)); })();
-            const h=Math.floor(span/60), m=span%60;
-            return [
-              sh.name,
-              `${sh.start} - ${sh.end}`,
-              `${sh.breakStart} - ${sh.breakEnd}`,
-              sh.breakMin,
-              `${h}h ${String(m).padStart(2,'0')}m`,
-              branchNameById(sh.branchId),
-              assigned,
-              <span className="pay-btns" key={sh.id}>
-                <button className="mini with-ic" onClick={() => startEdit(sh)}><Icon n="edit" size={14} />Edit</button>
-                <button className="mini no" onClick={() => remove(sh)}>Remove</button>
-              </span>
-            ];
-          })}
-          empty="No shifts configured."
-        />
-      </Card>
-    </>
   );
 }
 
@@ -904,8 +883,13 @@ function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabl
   );
 }
 
+const SALARY_CALC_HEAD = ['Employee', 'Rate', 'Present', 'Absent', 'Paid abs.', 'Hrs / Units', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'PF/ESI', 'Advance', 'Deduction', 'Net'];
+
 function PStructure({ db, act, p, rows, locked, go }: V) {
   const [deptFilter, setDeptFilter] = useState('');
+  const calcCols = useTableColumns('pay_salary_calculation', SALARY_CALC_HEAD, {
+    required: ['Employee'],
+  });
 
   const setWork = (r: Row, f: keyof WorkVals, n: number) =>
     act('change', `Salary sheet: ${r.name} ${f} ${r.work[f]} to ${n}`, d => {
@@ -948,7 +932,7 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
       const clearStat = f === 'baseOverride' ? { statutoryOverride: null } : {};
       const nextD = {
         ...d,
-        adj: { ...d.adj, [kk]: { ...old, [f]: n == null ? null : Math.max(0, n), ...clearStat, ...clearNet } },
+        adj: { ...d.adj, [kk]: { ...old, [f]: n === null || n === undefined ? null : Math.max(0, n), ...clearStat, ...clearNet } },
       };
       return {
         ...nextD,
@@ -994,32 +978,44 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
   return (
     <>
       {locked && <Locked p={p} go={go} />}
-      <Card
-        title="Salary calculation"
-        right={
-          <div className="pay-inline">
-            <select
-              aria-label="Filter by department"
-              value={deptFilter}
-              onChange={e => setDeptFilter(e.target.value)}
-            >
-              <option value="">All departments</option>
-              {allDepts.map(d => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
-            <span className="pay-count">{visibleRows.length} shown · All amounts in {RS}</span>
+      <section className="pay-card pay-calc-card">
+        <header className="pay-calc-head">
+          <div className="pay-calc-title">
+            <i className="pay-calc-icon" aria-hidden="true"><Icon n="layers" size={19} /></i>
+            <div>
+              <h3>Salary Calculation</h3>
+              <p className="pay-calc-sub">
+                Enter or edit values and press Enter/Tab to recalculate Base, Gross, PF/ESI, and Net salary automatically. Finalized periods are locked.
+              </p>
+            </div>
           </div>
-        }
-      >
-        <p className="pay-note">
-          Type a new value in any cell and press Enter, Tab, or click outside to save and recalculate Base, Gross, PF/ESI, and Net salary automatically. Finalized periods are locked.
-        </p>
+          <div className="pay-calc-controls">
+            <label className="pay-calc-dept">
+              <Icon n="layers" size={14} />
+              <select
+                aria-label="Filter by department"
+                value={deptFilter}
+                onChange={e => setDeptFilter(e.target.value)}
+              >
+                <option value="">All Departments</option>
+                {allDepts.map(d => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </label>
+            <span className="pay-calc-pill">
+              <Icon n="users" size={14} />
+              <span>{visibleRows.length} Shown &bull; All amounts in {RS}</span>
+            </span>
+            {calcCols.control}
+          </div>
+        </header>
         <Tbl
           sheet
           colKey="salary_calculation"
+          colState={calcCols}
           redCols={['Absent', 'PF/ESI', 'Deduction']}
-          head={['Employee', 'Rate', 'Present', 'Absent', 'Paid abs.', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'PF/ESI', 'Advance', 'Deduction', 'Net']}
+          head={SALARY_CALC_HEAD}
           empty="No employees match the selected department or filters."
           rows={visibleRows.flatMap((r, idx) => {
             const e = db.employees.find(x => x.id === r.empId);
@@ -1047,6 +1043,16 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
               ed(`${p.id}-${r.empId}-present-${r.work.present}`, r.work.present, n => setWork(r, 'present', n)),
               ed(`${p.id}-${r.empId}-absent-${r.work.absent}`, r.work.absent, n => setWork(r, 'absent', n)),
               ed(`${p.id}-${r.empId}-paid-${r.work.paid}`, r.work.paid, n => setWork(r, 'paid', n)),
+              r.model === 'hourly'
+                ? ed(`${p.id}-${r.empId}-hours-${r.work.hours}`, r.work.hours, n => setWork(r, 'hours', n), 'hr')
+                : r.model === 'delivery' || r.model === 'garment'
+                  ? ed(
+                      `${p.id}-${r.empId}-units-${r.work.units}`,
+                      r.work.units,
+                      n => setWork(r, 'units', n),
+                      r.model === 'delivery' ? 'del' : 'pcs'
+                    )
+                  : '-',
               ed(`${p.id}-${r.empId}-base-${r.base}`, r.base, n => setAdj(r, 'baseOverride', n)),
               ed(`${p.id}-${r.empId}-otHours-${r.otHours}`, r.otHours, n => setAdj(r, 'otHours', n)),
               ed(`${p.id}-${r.empId}-otRate-${e.otRate}`, e.otRate, n => {
@@ -1070,15 +1076,15 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
               ed(`${p.id}-${r.empId}-advance-${r.advance}`, r.advance, n => setAdj(r, 'advance', n)),
               ed(`${p.id}-${r.empId}-other-${r.other}`, r.other, n => setAdj(r, 'other', n)),
               ed(`${p.id}-${r.empId}-net-${r.net}`, r.net, n => {
-                if (currentAdj.netOverride != null || n !== r2(r.gross - r.deductions)) {
+                if ((currentAdj.netOverride !== null && currentAdj.netOverride !== undefined) || n !== r2(r.gross - r.deductions)) {
                   setAdj(r, 'netOverride', n);
                 }
               }),
             ]];
           })}
-          foot={visibleRows.length ? ['Total', '', '', '', '', tot(r => r.base), '', '', tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), tot(r => r.advance), tot(r => r.other), tot(r => r.net)] : undefined}
+          foot={visibleRows.length ? ['Total', '', '', '', '', '', tot(r => r.base), '', '', tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), tot(r => r.advance), tot(r => r.other), tot(r => r.net)] : undefined}
         />
-      </Card>
+      </section>
     </>
   );
 }
@@ -1294,22 +1300,15 @@ function PPayments({ db, act, p, rows, all, locked, go }: V) {
 }
 
 /* ---------- 10. reports and export ---------- */
-function PReports({ db, p: activeP, rows: activeRows, rowsFor }: V) {
-  const [which, setWhich] = useState<'active' | 'this' | 'last'>('active');
+function PReports({ db, p, rows: activeRows, branch, setBranch, q, setQ }: V) {
+  const [payModel, setPayModel] = useState<Model | ''>('');
   const [printing, setPrinting] = useState(false);
-  const thisStart = monthRange(todayStr())[0];
-  const lastStart = monthRange(addDays(thisStart, -1))[0];
   const label = (ms: string) => dateOf(ms).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  const periodFor = (ms: string) => {
-    const [a, b] = monthRange(ms);
-    return db.periods.find(x => x.start.slice(0, 7) === a.slice(0, 7)) ?? db.periods.find(x => x.start <= b && x.end >= a);
-  };
-  const p = which === 'active' ? activeP : periodFor(which === 'this' ? thisStart : lastStart);
   const regTitle = p ? `Payroll Register - ${label(p.start)}` : 'Payroll Register';
-  const rawRows = p ? (which === 'active' ? activeRows : rowsFor(p)) : [];
+  const filtered = !!(branch || q.trim() || payModel);
   // Ensure Overtime and live salary figures stay 100% consistent with Salary Calculation
-  const rows = p
-    ? rawRows.map(r => {
+  const rows = (p
+    ? activeRows.map(r => {
         const emp = db.employees.find(e => e.id === r.empId);
         if (!emp) return r;
         const live = calcRow(db, p, emp);
@@ -1329,7 +1328,8 @@ function PReports({ db, p: activeP, rows: activeRows, rowsFor }: V) {
           outstanding: Math.max(0, r2(live.net - r.paid)),
         };
       })
-    : [];
+    : []
+  ).filter(r => !payModel || r.model === payModel);
   const t = (f: (r: Row) => number) => sumOf(rows, f);
   const head = ['ID', 'Employee', 'Branch', 'Pay model', 'Present days', 'Base salary', 'Overtime', 'Bonus', 'Allowances', 'Gross salary', 'Deductions', 'Net salary', 'Paid', 'Outstanding'];
   const exportRows = () =>
@@ -1337,19 +1337,27 @@ function PReports({ db, p: activeP, rows: activeRows, rowsFor }: V) {
   const doPrint = () => { setPrinting(true); setTimeout(() => { window.print(); setPrinting(false); }, 150); };
   return (
     <>
-      <div className="pay-toolbar pay-inline spaced">
-        <div className="pay-seg" role="group" aria-label="Report period">
-          <button className={which === 'active' ? 'on' : ''} onClick={() => setWhich('active')}>Active ({label(activeP.start)})</button>
-          <button className={which === 'this' ? 'on' : ''} onClick={() => setWhich('this')}>This month ({label(thisStart)})</button>
-          <button className={which === 'last' ? 'on' : ''} onClick={() => setWhich('last')}>Last month ({label(lastStart)})</button>
-        </div>
+      <div className="pay-filters pay-reports-header">
+        <label className="search">
+          <Icon n="search" size={16} />
+          <input size={1} placeholder="Search name or ID..." value={q} onChange={e => setQ(e.target.value)} />
+        </label>
+        <select aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)}>
+          <option value="">All branches</option>
+          {db.branches.map(b => <option key={b} value={b}>{b}</option>)}
+        </select>
+        <select aria-label="Pay model" value={payModel} onChange={e => setPayModel(e.target.value as Model | '')}>
+          <option value="">All pay models</option>
+          {MODELS.map(m => <option key={m} value={m}>{MODEL_NAME[m]}</option>)}
+        </select>
+        {filtered && <button className="mini" onClick={() => { setBranch(''); setQ(''); setPayModel(''); }}>Clear</button>}
         {p && (
-          <span className="pay-inline">
-            <button className="primary with-ic" onClick={() => download(`payroll-register-${p.start}-to-${p.end}.csv`, head, exportRows())}><Icon n="download" size={16} />Export CSV</button>
+          <div className="pay-reports-actions">
+            <button className="mini with-ic" onClick={() => download(`payroll-register-${p.start}-to-${p.end}.csv`, head, exportRows())}><Icon n="download" size={15} />Export CSV</button>
             <button className="mini with-ic" onClick={() => exportTabularData('xlsx', `payroll-register-${p.start}-to-${p.end}`, regTitle, head, exportRows())}><Icon n="download" size={15} />Export Excel</button>
             <button className="mini with-ic" onClick={() => exportTabularData('pdf', `payroll-register-${p.start}-to-${p.end}`, regTitle, head, exportRows())}><Icon n="download" size={15} />Export PDF</button>
-            <button className="mini with-ic" onClick={doPrint}><Icon n="printer" size={16} />Print report</button>
-          </span>
+            <button className="mini with-ic" onClick={doPrint}><Icon n="printer" size={15} />Print report</button>
+          </div>
         )}
       </div>
       {!p ? (
@@ -1376,26 +1384,247 @@ function PReports({ db, p: activeP, rows: activeRows, rowsFor }: V) {
 }
 
 /* ---------- 11. activity history ---------- */
-const KIND_NAME: Record<Kind, string> = { activity: 'Payroll activity', override: 'CRM override', change: 'Payroll change' };
+const KIND_NAME: Record<Kind, string> = { activity: 'Payroll Activity', override: 'CRM Override', change: 'Payroll Change' };
 const KIND_CLS: Record<Kind, string> = { activity: 'c-attendance', override: 'c-overtime', change: 'c-regularization' };
+const KIND_ICON: Record<Kind, string> = { activity: 'clock', override: 'layers', change: 'edit' };
+const ACTIVITY_HEAD = ['Date & Time', 'Type', 'Details'];
+
 function PActivity({ db }: V) {
   const [kind, setKind] = useState<Kind | ''>('');
   const [q, setQ] = useState('');
+  const [branchFilter, setBranchFilter] = useState('');
+  const [empFilter, setEmpFilter] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [dateOpen, setDateOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const dateRef = useRef<HTMLDivElement>(null);
+  const exportRef = useRef<HTMLDivElement>(null);
+
+  const actCols = useTableColumns('pay_activity_history', ACTIVITY_HEAD, {
+    required: ['Date & Time'],
+  });
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (dateOpen && dateRef.current && target && !dateRef.current.contains(target)) {
+        setDateOpen(false);
+      }
+      if (exportOpen && exportRef.current && target && !exportRef.current.contains(target)) {
+        setExportOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDateOpen(false);
+        setExportOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [dateOpen, exportOpen]);
+
+  const branchEmployees = branchFilter
+    ? db.employees.filter(e => e.branch === branchFilter)
+    : [];
+  const selectedEmp = empFilter
+    ? db.employees.find(e => e.id === empFilter)
+    : undefined;
+  const fromMs = fromDate ? dateOf(fromDate).getTime() : null;
+  const toMs = toDate ? dateOf(toDate).getTime() + 86399999 : null;
+
   const n = (x: Kind) => db.logs.filter(l => l.kind === x).length;
   const s = q.trim().toLowerCase();
-  const list = db.logs.filter(l => (!kind || l.kind === kind) && (!s || l.text.toLowerCase().includes(s)));
+  const list = db.logs.filter(l => {
+    if (kind && l.kind !== kind) return false;
+    const textLower = l.text.toLowerCase();
+    if (s && !textLower.includes(s)) return false;
+    if (branchFilter) {
+      const branchMatch =
+        textLower.includes(branchFilter.toLowerCase()) ||
+        branchEmployees.some(
+          e => textLower.includes(e.name.trim().toLowerCase()) || textLower.includes(e.code.trim().toLowerCase())
+        );
+      if (!branchMatch) return false;
+    }
+    if (selectedEmp) {
+      const empMatch =
+        textLower.includes(selectedEmp.name.trim().toLowerCase()) ||
+        textLower.includes(selectedEmp.code.trim().toLowerCase());
+      if (!empMatch) return false;
+    }
+    if (fromMs !== null && l.ts < fromMs) return false;
+    if (toMs !== null && l.ts > toMs) return false;
+    return true;
+  });
+
+  const dateLabel =
+    fromDate && toDate
+      ? `${fromDate} – ${toDate}`
+      : fromDate
+        ? `From ${fromDate}`
+        : toDate
+          ? `Until ${toDate}`
+          : 'Select date range';
+  const hasFilters = !!(q.trim() || branchFilter || empFilter || fromDate || toDate);
+
+  const exportHead = ['Date & Time', 'Type', 'Details'];
+  const exportRows = () =>
+    list.map(l => [
+      `${new Date(l.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} ${new Date(l.ts).toLocaleTimeString('en-US')}`,
+      KIND_NAME[l.kind],
+      l.text,
+    ]);
+  const runExport = (fmt: 'csv' | 'xlsx' | 'pdf') => {
+    setExportOpen(false);
+    const stamp = todayStr();
+    if (fmt === 'csv') {
+      download(`payroll-activity-${stamp}.csv`, exportHead, exportRows());
+    } else {
+      exportTabularData(fmt, `payroll-activity-${stamp}`, 'Payroll Activity History', exportHead, exportRows());
+    }
+  };
+
   return (
-    <Card title="Activity history" right={<span className="pay-count">{list.length} records</span>}>
-      <div className="pay-inline spaced">
-        <div className="pay-seg" role="group" aria-label="Filter by type">
+    <section className="pay-card pay-act-card">
+      <div className="pay-act-top">
+        <div className="pay-seg pay-act-tabs" role="group" aria-label="Filter by type">
           <button className={kind === '' ? 'on' : ''} onClick={() => setKind('')}>All ({db.logs.length})</button>
-          {(Object.keys(KIND_NAME) as Kind[]).map(x => <button key={x} className={kind === x ? 'on' : ''} onClick={() => setKind(x)}>{KIND_NAME[x]} ({n(x)})</button>)}
+          {(Object.keys(KIND_NAME) as Kind[]).map(x => (
+            <button key={x} className={kind === x ? 'on' : ''} onClick={() => setKind(x)}>
+              {KIND_NAME[x]} ({n(x)})
+            </button>
+          ))}
         </div>
-        <label className="search"><Icon n="search" size={16} /><input placeholder="Search activity..." value={q} onChange={e => setQ(e.target.value)} /></label>
+        <span className="pay-count">{list.length} records</span>
       </div>
-      <Tbl head={['Time', 'Type', 'Details']} empty="No activity matches."
-        rows={list.slice(0, 100).map(l => [<div className="pay-time"><b>{new Date(l.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</b><small>{new Date(l.ts).toLocaleTimeString('en-US')}</small></div>, <span className={`pay-cat ${KIND_CLS[l.kind]}`}>{KIND_NAME[l.kind]}</span>, l.text])} />
-    </Card>
+
+      <div className="pay-act-filters">
+        <label className="search">
+          <Icon n="search" size={15} />
+          <input
+            size={1}
+            placeholder="Search by employee, reason or activity..."
+            value={q}
+            onChange={e => setQ(e.target.value)}
+          />
+        </label>
+
+        <label className="pay-act-select">
+          <Icon n="bars" size={14} />
+          <select aria-label="All Branches" value={branchFilter} onChange={e => setBranchFilter(e.target.value)}>
+            <option value="">All Branches</option>
+            {db.branches.map(b => (
+              <option key={b} value={b}>{b}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="pay-act-select">
+          <Icon n="users" size={14} />
+          <select aria-label="All Employees" value={empFilter} onChange={e => setEmpFilter(e.target.value)}>
+            <option value="">All Employees</option>
+            {db.employees.map(e => (
+              <option key={e.id} value={e.id}>{e.name} ({e.code})</option>
+            ))}
+          </select>
+        </label>
+
+        <div className="pay-act-popwrap" ref={dateRef}>
+          <button
+            type="button"
+            className={`pay-act-datebtn${fromDate || toDate ? ' is-active' : ''}`}
+            onClick={() => setDateOpen(o => !o)}
+          >
+            <Icon n="calendar" size={14} />
+            <span>{dateLabel}</span>
+          </button>
+          {dateOpen && (
+            <div className="pay-act-popover" role="dialog" aria-label="Select date range">
+              <div className="pay-act-popfields">
+                <Fld label="From">
+                  <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} />
+                </Fld>
+                <Fld label="To">
+                  <input type="date" min={fromDate || undefined} value={toDate} onChange={e => setToDate(e.target.value)} />
+                </Fld>
+              </div>
+              <div className="pay-act-popquick">
+                <button type="button" className="mini" onClick={() => { const t = todayStr(); setFromDate(t); setToDate(t); setDateOpen(false); }}>Today</button>
+                <button type="button" className="mini" onClick={() => { const t = todayStr(); setFromDate(addDays(t, -6)); setToDate(t); setDateOpen(false); }}>Last 7 days</button>
+                <button type="button" className="mini" onClick={() => { const [a, b] = monthRange(todayStr()); setFromDate(a); setToDate(b); setDateOpen(false); }}>This month</button>
+                <button type="button" className="mini" onClick={() => { setFromDate(''); setToDate(''); setDateOpen(false); }}>Clear</button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {hasFilters && (
+          <button
+            type="button"
+            className="mini"
+            onClick={() => {
+              setQ('');
+              setBranchFilter('');
+              setEmpFilter('');
+              setFromDate('');
+              setToDate('');
+            }}
+          >
+            Clear
+          </button>
+        )}
+
+        <div className="pay-act-right">
+          {actCols.control}
+          <div className="pay-act-popwrap" ref={exportRef}>
+            <button
+              type="button"
+              className="primary with-ic pay-act-exportbtn"
+              disabled={list.length === 0}
+              onClick={() => setExportOpen(o => !o)}
+            >
+              <Icon n="download" size={15} />
+              <span>Export</span>
+              <span className="pay-act-chev" aria-hidden="true">▾</span>
+            </button>
+            {exportOpen && (
+              <div className="pay-act-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => runExport('csv')}>Export CSV</button>
+                <button type="button" role="menuitem" onClick={() => runExport('xlsx')}>Export Excel</button>
+                <button type="button" role="menuitem" onClick={() => runExport('pdf')}>Export PDF</button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <Tbl
+        colKey="activity_history"
+        colState={actCols}
+        head={ACTIVITY_HEAD}
+        empty="No activity matches."
+        rows={list.map(l => [
+          <div className="pay-act-time">
+            <Icon n="calendar" size={14} />
+            <div className="pay-time">
+              <b>{new Date(l.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</b>
+              <small>{new Date(l.ts).toLocaleTimeString('en-US')}</small>
+            </div>
+          </div>,
+          <span className={`pay-cat ${KIND_CLS[l.kind]} pay-act-badge`}>
+            <Icon n={KIND_ICON[l.kind]} size={13} />
+            <span>{KIND_NAME[l.kind]}</span>
+          </span>,
+          l.text,
+        ])}
+      />
+    </section>
   );
 }
 
@@ -1415,7 +1644,7 @@ const GROUPS: [string, string[]][] = [
   ['Main menu', ['dashboard', 'employees', 'structure', 'reports', 'activity']],
   ['More payroll', ['periods', 'work', 'payments']],
 ];
-const BAR_TABS = ['dashboard', 'employees', 'structure', 'work', 'payments', 'reports'];
+const BAR_TABS = ['dashboard', 'employees', 'structure', 'work', 'payments'];
 
 export default function PayrollPage() {
   const { db, act, patch, toast, hydrated } = useDb();
@@ -1432,22 +1661,23 @@ export default function PayrollPage() {
   useEffect(() => {
     if (!hydrated || p.status !== 'Open') return;
     const att = readAttendance();
-    if (!att || !hasAttendanceForPeriod(att, p)) return;
+    const targetPeriod: Period = { id: p.id, start: p.start, end: p.end, status: p.status };
+    if (!att || !hasAttendanceForPeriod(att, targetPeriod)) return;
     patch(d => {
       const curP = d.periods.find(x => x.id === p.id);
       if (!curP || curP.status !== 'Open') return d;
       const res = syncWorkFromAttendance(d, curP, att, { preserveManualOverrides: true });
       return res.updated > 0 ? { ...d, work: res.work, adj: res.adj } : d;
     });
-  }, [hydrated, p.id, p.start, p.end, p.status]);
+  }, [hydrated, p.id, p.start, p.end, p.status, patch]);
   const all = rowsOf(db, p);
   const s = q.trim().toLowerCase();
   const keep = (name: string, code: string, br: string) => (!branch || br === branch) && (!s || `${name} ${code}`.toLowerCase().includes(s));
   const v: V = {
     db, act, patch, p, all, locked: p.status === 'Finalized', ask, go,
-    rowsFor: per => rowsOf(db, per).filter(r => keep(r.name, r.code, r.branch)),
     rows: all.filter(r => keep(r.name, r.code, r.branch)),
     emps: db.employees.filter(e => keep(e.name, e.code, e.branch)),
+    branch, setBranch, q, setQ,
   };
   const views: Record<string, ReactNode> = {
     dashboard: <PDashboard {...v} />, periods: <PPeriods {...v} />, employees: <PEmployees {...v} />, structure: <PStructure {...v} />,

@@ -87,29 +87,36 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
   const R = db.rules;
   const monthDiv = Math.max(1, R.monthDays || 26);
   const weekDiv = Math.max(1, R.weekDays || 6);
+  const hoursPerDay = Math.max(1, R.hoursPerDay || 8);
 
   const v: WorkVals = w
     ? {
-        present: Math.max(0, w.present),
-        absent: Math.max(0, w.absent),
-        paid: Math.max(0, w.paid),
-        hours: Math.max(0, w.hours),
-        units: Math.max(0, w.units),
-      }
+      present: Math.max(0, w.present),
+      absent: Math.max(0, w.absent),
+      paid: Math.max(0, w.paid),
+      hours: Math.max(0, w.hours),
+      units: Math.max(0, w.units),
+    }
     : ZW;
 
-  const effectiveMonthlyDays = Math.max(0, Math.min(monthDiv, v.present + v.paid, monthDiv - Math.max(0, v.absent - v.paid)));
-  const effectiveWeeklyDays = Math.max(0, Math.min(weekDiv, v.present + v.paid, weekDiv - Math.max(0, v.absent - v.paid)));
+  const effectiveMonthlyDays = Math.max(
+    0,
+    Math.min(monthDiv, v.present + v.paid, monthDiv - Math.max(0, v.absent - v.paid))
+  );
+  const effectiveWeeklyDays = Math.max(0, v.present + v.paid);
   const effectiveDailyDays = Math.max(0, v.present + v.paid);
+  const effectiveHours = v.hours > 0 ? v.hours : Math.max(0, v.present + v.paid) * hoursPerDay;
 
   let computedBase: number;
   if (e.model === 'monthly') computedBase = (e.rate / monthDiv) * effectiveMonthlyDays;
   else if (e.model === 'weekly') computedBase = (e.rate / weekDiv) * effectiveWeeklyDays;
   else if (e.model === 'daily') computedBase = e.rate * effectiveDailyDays;
-  else if (e.model === 'hourly') computedBase = e.rate * v.hours;
+  else if (e.model === 'hourly') computedBase = e.rate * effectiveHours;
   else if (e.model === 'contract') computedBase = e.rate;
   else computedBase = e.rate * v.units;
-  const base = r2(a.baseOverride != null ? Math.max(0, a.baseOverride) : computedBase);
+  const base = r2(
+    a.baseOverride !== null && a.baseOverride !== undefined ? Math.max(0, a.baseOverride) : computedBase
+  );
 
   const otHours = Math.max(0, a.otHours);
   const ot = r2(otHours * Math.max(0, e.otRate));
@@ -119,11 +126,19 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
 
   const statPct = getStatutoryPct(e, R);
   const computedStatutory = statPct > 0 ? r2((base * statPct) / 100) : 0;
-  const statutory = r2(a.statutoryOverride != null ? Math.max(0, a.statutoryOverride) : computedStatutory);
+  const statutory = r2(
+    a.statutoryOverride !== null && a.statutoryOverride !== undefined
+      ? Math.max(0, a.statutoryOverride)
+      : computedStatutory
+  );
   const advance = Math.max(0, a.advance);
   const other = Math.max(0, a.other);
   const deductions = r2(statutory + advance + other);
-  const net = r2(a.netOverride != null ? Math.max(0, a.netOverride) : Math.max(0, gross - deductions));
+  const net = r2(
+    a.netOverride !== null && a.netOverride !== undefined
+      ? Math.max(0, a.netOverride)
+      : Math.max(0, gross - deductions)
+  );
 
   return {
     empId: e.id,
@@ -158,15 +173,16 @@ export function hasAttendanceForPeriod(att: AttendanceDb, p: Period): boolean {
   );
 }
 
-/** Imports Present, Half-day, Paid Leave, Absent, Worked Hours, and Approved OT from Attendance into Payroll. */
+/** Imports Present, Half-day, Paid Leave, Absent, Worked Hours, CRM Units, and Approved OT into Payroll. */
 export function syncWorkFromAttendance(
   db: Db,
   p: Period,
   att: AttendanceDb,
-  options: { preserveManualOverrides?: boolean } = {}
+  options: { preserveManualOverrides?: boolean; crmUnitsByEmpId?: Record<string, number> } = {}
 ): { work: Record<string, Work>; adj: Record<string, Adj>; matched: number; updated: number } {
   const work = { ...db.work };
   const adj = { ...db.adj };
+  const hoursPerDay = Math.max(1, db.rules.hoursPerDay || 8);
   let matched = 0;
   let updated = 0;
 
@@ -184,17 +200,22 @@ export function syncWorkFromAttendance(
     const present = r2(s.present + s.halfDays * 0.5);
     const paid = r2(s.paidLeave);
     const absent = r2(s.absent + s.unpaidLeave);
-    const hours = r2(s.worked / 60);
-    const units = old?.units ?? 0;
+    const hours = s.worked > 0 ? r2(s.worked / 60) : r2((present + paid) * hoursPerDay);
+    const crmUnits = options.crmUnitsByEmpId?.[e.id];
+    const units = crmUnits !== undefined && crmUnits !== null ? Math.max(0, crmUnits) : (old?.units ?? 0);
 
     const v: WorkVals = { present, absent, paid, hours, units };
-    const nextWork: Work = { ...v, src: { ...v, units: old?.src.units ?? units } };
+    const nextWork: Work = {
+      ...v,
+      src: { ...v, units: crmUnits !== undefined && crmUnits !== null ? units : (old?.src.units ?? units) },
+    };
     const changed =
       !old ||
       old.present !== nextWork.present ||
       old.absent !== nextWork.absent ||
       old.paid !== nextWork.paid ||
-      old.hours !== nextWork.hours;
+      old.hours !== nextWork.hours ||
+      old.units !== nextWork.units;
 
     work[kk] = nextWork;
     if (changed) updated++;
