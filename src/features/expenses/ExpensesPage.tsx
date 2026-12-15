@@ -111,6 +111,29 @@ interface ColumnFilterMeta {
 type ActivityColumnKey = 'Time' | 'Actor' | 'Category' | 'Details' | 'Before' | 'After' | 'Reason';
 type ActivityColumnFilters = Partial<Record<ActivityColumnKey, ColumnFilterSpec>>;
 
+type DashSummaryColumnKey =
+  | 'Store / Business'
+  | 'Category'
+  | 'Subcategory'
+  | 'Expense Amount (\u20B9)'
+  | 'Total Expenses'
+  | 'Cash Out'
+  | 'Bank / UPI Out'
+  | 'Salary Advance';
+
+interface DashSummaryRow {
+  key: string;
+  storeName: string;
+  category: string;
+  subcategory: string;
+  expenseAmount: number;
+  isFirstForStore: boolean;
+  total: number;
+  cashOut: number;
+  bankOut: number;
+  salaryAdvance: number;
+}
+
 const FILTERABLE_COLUMNS: Record<RegisterColumnKey, ColumnFilterMeta> = {
   Date: { kind: 'date', title: 'Filter Date', valueLabel: 'Date' },
   Store: { kind: 'dropdown', title: 'Filter Store', valueLabel: 'Store' },
@@ -122,6 +145,17 @@ const FILTERABLE_COLUMNS: Record<RegisterColumnKey, ColumnFilterMeta> = {
   Amount: { kind: 'number', title: 'Filter Amount', valueLabel: 'Amount (\u20B9)' },
   'Proof / Bill Attachment': { kind: 'attachment', title: 'Filter Attachment', valueLabel: 'File Name' },
   Status: { kind: 'dropdown', title: 'Filter Status', valueLabel: 'Status' },
+};
+
+const DASH_SUMMARY_FILTERABLE_COLUMNS: Record<DashSummaryColumnKey, ColumnFilterMeta> = {
+  'Store / Business': { kind: 'dropdown', title: 'Filter Store / Business', valueLabel: 'Store / Business' },
+  Category: { kind: 'dropdown', title: 'Filter Category', valueLabel: 'Category' },
+  Subcategory: { kind: 'dropdown', title: 'Filter Subcategory', valueLabel: 'Subcategory' },
+  'Expense Amount (\u20B9)': { kind: 'number', title: 'Filter Expense Amount', valueLabel: 'Expense Amount (\u20B9)' },
+  'Total Expenses': { kind: 'number', title: 'Filter Total Expenses', valueLabel: 'Total Expenses (\u20B9)' },
+  'Cash Out': { kind: 'number', title: 'Filter Cash Out', valueLabel: 'Cash Out (\u20B9)' },
+  'Bank / UPI Out': { kind: 'number', title: 'Filter Bank / UPI Out', valueLabel: 'Bank / UPI Out (\u20B9)' },
+  'Salary Advance': { kind: 'number', title: 'Filter Salary Advance', valueLabel: 'Salary Advance (\u20B9)' },
 };
 
 const ACTIVITY_FILTERABLE_COLUMNS: Record<ActivityColumnKey, ColumnFilterMeta> = {
@@ -263,6 +297,30 @@ function evalDropdownFilter(val: string, spec: ColumnFilterSpec): boolean {
   return spec.condition === 'neq' ? val !== target : val === target;
 }
 
+function evalNumberFilter(numVal: number | null, spec: ColumnFilterSpec): boolean {
+  if (numVal === null || !Number.isFinite(numVal)) return false;
+  const aCents = Math.round(numVal * 100);
+  if (spec.condition === 'between') {
+    const hasMin = Boolean(spec.value?.trim());
+    const hasMax = Boolean(spec.valueTo?.trim());
+    const min = hasMin ? Number(spec.value) : -Infinity;
+    const max = hasMax ? Number(spec.valueTo) : Infinity;
+    if ((hasMin && !Number.isFinite(min)) || (hasMax && !Number.isFinite(max))) return true;
+    return (!hasMin || aCents >= Math.round(min * 100)) && (!hasMax || aCents <= Math.round(max * 100));
+  }
+  if (!spec.value?.trim()) return true;
+  const target = Number(spec.value);
+  if (!Number.isFinite(target)) return true;
+  const tCents = Math.round(target * 100);
+  if (spec.condition === 'eq') return aCents === tCents;
+  if (spec.condition === 'neq') return aCents !== tCents;
+  if (spec.condition === 'gt') return aCents > tCents;
+  if (spec.condition === 'gte') return aCents >= tCents;
+  if (spec.condition === 'lt') return aCents < tCents;
+  if (spec.condition === 'lte') return aCents <= tCents;
+  return true;
+}
+
 function matchesColumnFilter(
   col: RegisterColumnKey,
   spec: ColumnFilterSpec,
@@ -272,28 +330,8 @@ function matchesColumnFilter(
   switch (col) {
     case 'Date':
       return evalDateFilter(e.date, spec);
-    case 'Amount': {
-      const aCents = Math.round(Number(e.amount) * 100);
-      if (spec.condition === 'between') {
-        const hasMin = Boolean(spec.value?.trim());
-        const hasMax = Boolean(spec.valueTo?.trim());
-        const min = hasMin ? Number(spec.value) : -Infinity;
-        const max = hasMax ? Number(spec.valueTo) : Infinity;
-        if ((hasMin && !Number.isFinite(min)) || (hasMax && !Number.isFinite(max))) return true;
-        return (!hasMin || aCents >= Math.round(min * 100)) && (!hasMax || aCents <= Math.round(max * 100));
-      }
-      if (!spec.value?.trim()) return true;
-      const target = Number(spec.value);
-      if (!Number.isFinite(target)) return true;
-      const tCents = Math.round(target * 100);
-      if (spec.condition === 'eq') return aCents === tCents;
-      if (spec.condition === 'neq') return aCents !== tCents;
-      if (spec.condition === 'gt') return aCents > tCents;
-      if (spec.condition === 'gte') return aCents >= tCents;
-      if (spec.condition === 'lt') return aCents < tCents;
-      if (spec.condition === 'lte') return aCents <= tCents;
-      return true;
-    }
+    case 'Amount':
+      return evalNumberFilter(Number(e.amount), spec);
     case 'Comments':
       return evalTextFilter(e.comments || '', spec);
     case 'Proof / Bill Attachment': {
@@ -350,6 +388,31 @@ function matchesActivityColumnFilter(
       return evalTextFilter(l.after || '', spec);
     case 'Reason':
       return evalTextFilter(l.reason || '', spec);
+  }
+}
+
+function matchesDashSummaryFilter(
+  col: DashSummaryColumnKey,
+  spec: ColumnFilterSpec,
+  r: DashSummaryRow,
+): boolean {
+  switch (col) {
+    case 'Store / Business':
+      return evalDropdownFilter(r.storeName, spec);
+    case 'Category':
+      return evalDropdownFilter(r.category, spec);
+    case 'Subcategory':
+      return evalDropdownFilter(r.subcategory, spec);
+    case 'Expense Amount (\u20B9)':
+      return evalNumberFilter(r.expenseAmount, spec);
+    case 'Total Expenses':
+      return evalNumberFilter(r.isFirstForStore ? r.total : null, spec);
+    case 'Cash Out':
+      return evalNumberFilter(r.isFirstForStore ? r.cashOut : null, spec);
+    case 'Bank / UPI Out':
+      return evalNumberFilter(r.isFirstForStore ? r.bankOut : null, spec);
+    case 'Salary Advance':
+      return evalNumberFilter(r.isFirstForStore ? r.salaryAdvance : null, spec);
   }
 }
 
@@ -718,6 +781,90 @@ function ColumnFilterPopover<K extends string = RegisterColumnKey>({
   );
 
   return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
+}
+
+function useColumnFilterState<K extends string>(
+  columnMeta: Record<K, ColumnFilterMeta>,
+  onFilterChange?: () => void,
+) {
+  const [filters, setFilters] = useState<Partial<Record<K, ColumnFilterSpec>>>({});
+  const [openFilter, setOpenFilter] = useState<{ col: K; anchorEl: HTMLButtonElement } | null>(null);
+
+  const activeEntries = useMemo(
+    () =>
+      (Object.entries(filters) as [K, ColumnFilterSpec][]).filter(
+        ([col, spec]) => Boolean(spec && col in columnMeta && isColumnFilterActive(columnMeta[col].kind, spec)),
+      ),
+    [filters, columnMeta],
+  );
+
+  const hasActive = activeEntries.length > 0;
+
+  const toggle = (col: K, btn: HTMLButtonElement): void => {
+    setOpenFilter(prev => (prev?.col === col ? null : { col, anchorEl: btn }));
+  };
+
+  const apply = (col: K, spec: ColumnFilterSpec | null): void => {
+    setFilters(prev => {
+      const next = { ...prev };
+      if (!spec) {
+        delete next[col];
+      } else {
+        next[col] = spec;
+      }
+      return next;
+    });
+    setOpenFilter(null);
+    onFilterChange?.();
+  };
+
+  const clear = (col: K): void => {
+    apply(col, null);
+  };
+
+  const clearAll = (): void => {
+    setFilters({});
+    setOpenFilter(null);
+    onFilterChange?.();
+  };
+
+  const renderHead = (label: string, displayOverride?: string): ReactNode => {
+    const displayLabel = displayOverride ?? label;
+    if (!(label in columnMeta)) {
+      return <span className="exp-th-label">{displayLabel}</span>;
+    }
+    const colKey = label as K;
+    const active = isColumnFilterActive(columnMeta[colKey].kind, filters[colKey]);
+    const isOpen = openFilter?.col === colKey;
+    return (
+      <div className="exp-th-inner">
+        <span className="exp-th-label">{displayLabel}</span>
+        <button
+          type="button"
+          className={`exp-th-filter-btn${active ? ' is-active' : ''}${isOpen ? ' is-open' : ''}`}
+          aria-label={`Filter ${displayLabel}`}
+          aria-expanded={isOpen}
+          aria-haspopup="dialog"
+          title={active ? `${displayLabel} filter active` : `Filter ${displayLabel}`}
+          onClick={ev => toggle(colKey, ev.currentTarget)}
+        >
+          <FilterFunnelIcon active={active} />
+        </button>
+      </div>
+    );
+  };
+
+  return {
+    filters,
+    openFilter,
+    activeEntries,
+    hasActive,
+    apply,
+    clear,
+    clearAll,
+    close: () => setOpenFilter(null),
+    renderHead,
+  };
 }
 
 const EXPENSE_PREVIEW_ENABLED =
@@ -1386,6 +1533,35 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
   const periodCols = useTableColumns('expenses_periods', ['From','To','Status','Actor','Reason','Actions'], {required:['From','To','Status','Actions'], adaptivePopover: true });
   const activityCols = useTableColumns('expenses_activity', ['Time','Actor','Category','Details','Before','After','Reason'], { required: ['Time','Category','Details'], adaptivePopover: true });
 
+  const dashSumFilterState = useColumnFilterState(DASH_SUMMARY_FILTERABLE_COLUMNS, () => setDashStorePage(1));
+  const dashRecFilterState = useColumnFilterState(FILTERABLE_COLUMNS);
+  const reportFilterState = useColumnFilterState(FILTERABLE_COLUMNS);
+
+  const scopedDropdownOptions = useMemo((): Partial<Record<RegisterColumnKey, string[]>> => {
+    const uniqSort = (items: string[]): string[] =>
+      [...new Set(items.filter(v => v !== ''))].sort((a, b) => a.localeCompare(b));
+    return {
+      Store: uniqSort([
+        ...visibleStores.map(s => (s.id === BUSINESS_ID ? 'Business / Owner' : s.name)),
+        ...allAccessibleExpenses.map(e => (e.scope === 'Business' ? 'Business / Owner' : e.storeName)),
+      ]),
+      Scope: ['Store', 'Business'],
+      Category: uniqSort([
+        ...db.categories.map(c => c.name),
+        ...allAccessibleExpenses.map(e => e.categoryName),
+      ]),
+      Subcategory: uniqSort([
+        ...db.subcategories.map(s => s.name),
+        ...allAccessibleExpenses.map(e => e.subcategoryName || '-'),
+      ]),
+      'Paid Via': uniqSort([
+        ...paymentMethods,
+        ...allAccessibleExpenses.map(e => e.paidVia),
+      ]),
+      Status: ['Submitted', 'Draft', 'Locked'],
+    };
+  }, [visibleStores, allAccessibleExpenses, db.categories, db.subcategories, paymentMethods]);
+
   const exportRows = (name: string) => {
     if(!actor.canExport)return;
     const safe=(v:string)=>/^[=+@\-\t\r]/.test(v)?"'"+v:v;
@@ -1464,7 +1640,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
   );
 
   const renderDashboard = () => {
-    const flatSummaryRows = visibleStores
+    const flatSummaryRows: DashSummaryRow[] = visibleStores
       .filter(s => storeScoped(s.id))
       .flatMap(s => {
         const ex = dayExpenses.filter(e => (s.id === BUSINESS_ID ? e.scope === 'Business' : e.scope === 'Store' && e.storeId === s.id));
@@ -1511,12 +1687,27 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
           salaryAdvance: t.salaryAdvance,
         }));
       });
+
+    const filteredSummaryRows = flatSummaryRows.filter(r => {
+      for (const [col, spec] of dashSumFilterState.activeEntries) {
+        if (!matchesDashSummaryFilter(col, spec, r)) return false;
+      }
+      return true;
+    });
+
+    const uniqSortDash = (items: string[]): string[] =>
+      [...new Set(items.filter(v => v !== ''))].sort((a, b) => a.localeCompare(b));
+    const dashSumDropdownOptions: Partial<Record<DashSummaryColumnKey, string[]>> = {
+      'Store / Business': uniqSortDash(flatSummaryRows.map(r => r.storeName)),
+      Category: uniqSortDash(flatSummaryRows.map(r => r.category)),
+      Subcategory: uniqSortDash(flatSummaryRows.map(r => r.subcategory)),
+    };
+
     const sumPageSize = 10;
-    const sumTotalPages = Math.max(1, Math.ceil(flatSummaryRows.length / sumPageSize));
+    const sumTotalPages = Math.max(1, Math.ceil(filteredSummaryRows.length / sumPageSize));
     const sumPage = Math.min(dashStorePage, sumTotalPages);
     const sumStart = (sumPage - 1) * sumPageSize;
-    const sumPaged = flatSummaryRows.slice(sumStart, sumStart + sumPageSize);
-    type DashSummaryRow = (typeof flatSummaryRows)[number];
+    const sumPaged = filteredSummaryRows.slice(sumStart, sumStart + sumPageSize);
     const sumCols: { key: string; render: (r: DashSummaryRow) => ReactNode }[] = [
       { key: 'Store / Business', render: r => r.storeName },
       { key: 'Category', render: r => r.category },
@@ -1528,6 +1719,15 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
       { key: 'Salary Advance', render: r => (r.isFirstForStore ? money(r.salaryAdvance) : '-') },
     ];
     const visibleSumCols = dashStoreCols.visibleIndices.map(i => sumCols[i]).filter(Boolean);
+
+    const dashRecentMatched = visibleExpenses.filter(e => {
+      for (const [col, spec] of dashRecFilterState.activeEntries) {
+        if (!matchesColumnFilter(col, spec, e, db)) return false;
+      }
+      return true;
+    });
+    const dashRecentPaged = dashRecentMatched.slice(0, 8);
+
     return (
     <>
       <div className="att-filter-bar">
@@ -1545,35 +1745,149 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
         <Stat label="Salary Advance" value={money(totals.salaryAdvance)} icon={<Icon name="reports" size={18} />} tone="warn" sub="Tracked separately" />
         <Stat label="Net Store Cash Movement" value={money(netCash)} icon={<Icon name="check" size={18} />} tone={netCash >= 0 ? 'ok' : 'bad'} sub={`Cash out ${money(cashExpenseOut)} | Bank out ${money(nonCashExpenseOut)}`} />
       </div>
-      <Card title="Store / Business Summary" icon={<Icon name="branches" size={18} />} right={<div className="att-inline">{dashStoreCols.control}</div>}>
+      <Card
+        title="Store / Business Summary"
+        icon={<Icon name="branches" size={18} />}
+        right={
+          <div className="att-inline">
+            {dashSumFilterState.hasActive && (
+              <button type="button" className="exp-clear-all-btn" onClick={dashSumFilterState.clearAll}>
+                <Icon name="reset" size={13} />
+                <span>Clear All Filters ({dashSumFilterState.activeEntries.length})</span>
+              </button>
+            )}
+            <span className="exp-count-pill">{filteredSummaryRows.length} records</span>
+            {dashStoreCols.control}
+          </div>
+        }
+      >
         {flatSummaryRows.length===0 ? <p className="att-empty">No stores found.</p> : (
-          <div className="att-tbl-wrap">
+          <div className="att-tbl-wrap exp-register-tbl">
             <div className="att-scroll">
               <table>
-                <thead><tr>{visibleSumCols.map(c=><th key={c.key}>{c.key}</th>)}</tr></thead>
+                <thead>
+                  <tr>{visibleSumCols.map(c => <th key={c.key}>{dashSumFilterState.renderHead(c.key)}</th>)}</tr>
+                </thead>
                 <tbody>
-                  {sumPaged.map(r=>(
-                    <tr key={r.key}>{visibleSumCols.map(c=><td key={c.key}>{c.render(r)}</td>)}</tr>
-                  ))}
+                  {filteredSummaryRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={visibleSumCols.length} className="exp-table-empty-cell">
+                        <span>No store summary rows match the active filters.</span>
+                        <button type="button" className="exp-cf-link" onClick={dashSumFilterState.clearAll}>Clear All Filters</button>
+                      </td>
+                    </tr>
+                  ) : (
+                    sumPaged.map(r=>(
+                      <tr key={r.key}>{visibleSumCols.map(c=><td key={c.key}>{c.render(r)}</td>)}</tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
-            <div className="att-pag" role="navigation" aria-label="Table pagination">
-              <div className="att-pag-size"><span>Rows per page:</span><select className="att-pag-select" aria-label="Rows per page" value={sumPageSize} disabled><option value={sumPageSize}>{sumPageSize}</option></select></div>
-              <span className="att-pag-range">{sumStart + 1}–{Math.min(sumStart + sumPageSize, flatSummaryRows.length)} of {flatSummaryRows.length}</span>
-              <div className="att-pag-ctrl">
-                <button type="button" className="att-pag-icon-btn" disabled={sumPage <= 1} onClick={()=>setDashStorePage(1)} aria-label="First page" title="First page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg></button>
-                <button type="button" className="att-pag-icon-btn" disabled={sumPage <= 1} onClick={()=>setDashStorePage(sumPage-1)} aria-label="Previous page" title="Previous page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg></button>
-                <button type="button" className="att-pag-icon-btn" disabled={sumPage >= sumTotalPages} onClick={()=>setDashStorePage(sumPage+1)} aria-label="Next page" title="Next page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg></button>
-                <button type="button" className="att-pag-icon-btn" disabled={sumPage >= sumTotalPages} onClick={()=>setDashStorePage(sumTotalPages)} aria-label="Last page" title="Last page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.59 7.41 10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" /></svg></button>
+            {filteredSummaryRows.length > 0 && (
+              <div className="att-pag" role="navigation" aria-label="Table pagination">
+                <div className="att-pag-size"><span>Rows per page:</span><select className="att-pag-select" aria-label="Rows per page" value={sumPageSize} disabled><option value={sumPageSize}>{sumPageSize}</option></select></div>
+                <span className="att-pag-range">{sumStart + 1}–{Math.min(sumStart + sumPageSize, filteredSummaryRows.length)} of {filteredSummaryRows.length}</span>
+                <div className="att-pag-ctrl">
+                  <button type="button" className="att-pag-icon-btn" disabled={sumPage <= 1} onClick={()=>setDashStorePage(1)} aria-label="First page" title="First page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" /></svg></button>
+                  <button type="button" className="att-pag-icon-btn" disabled={sumPage <= 1} onClick={()=>setDashStorePage(sumPage-1)} aria-label="Previous page" title="Previous page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z" /></svg></button>
+                  <button type="button" className="att-pag-icon-btn" disabled={sumPage >= sumTotalPages} onClick={()=>setDashStorePage(sumPage+1)} aria-label="Next page" title="Next page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg></button>
+                  <button type="button" className="att-pag-icon-btn" disabled={sumPage >= sumTotalPages} onClick={()=>setDashStorePage(sumTotalPages)} aria-label="Last page" title="Last page"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.59 7.41 10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" /></svg></button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
       </Card>
-      <Card title="Recent Expenses" icon={<Icon name="activity" size={18} />} right={<div className="att-inline">{dashRecentCols.control}<button type="button" className="mini" onClick={()=>setTab('register')}>Open Register</button></div>}>
-        <Tbl head={dashRecentCols.visibleHead} rows={dashRecentCols.filterRows(visibleExpenses.slice(0,8).map(e=>[fmtDate(e.date),e.storeName,e.categoryName,e.subcategoryName||'-',money(e.amount),e.paidVia,<Badge t={recordLocked(db,e)?'Locked':e.status} />] as ReactNode[]))} empty="No expenses yet." />
+      <Card
+        title="Recent Expenses"
+        icon={<Icon name="activity" size={18} />}
+        right={
+          <div className="att-inline">
+            {dashRecFilterState.hasActive && (
+              <button type="button" className="exp-clear-all-btn" onClick={dashRecFilterState.clearAll}>
+                <Icon name="reset" size={13} />
+                <span>Clear All Filters ({dashRecFilterState.activeEntries.length})</span>
+              </button>
+            )}
+            <span className="exp-count-pill">{dashRecentMatched.length} records</span>
+            {dashRecentCols.control}
+            <button type="button" className="mini" onClick={()=>setTab('register')}>Open Register</button>
+          </div>
+        }
+      >
+        {visibleExpenses.length === 0 ? (
+          <p className="att-empty">No expenses yet.</p>
+        ) : dashRecentPaged.length === 0 ? (
+          <div className="att-tbl-wrap exp-register-tbl">
+            <div className="att-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    {dashRecentCols.visibleHead.map((label, colIdx) => (
+                      <th key={`${label}-${colIdx}`}>
+                        {dashRecFilterState.renderHead(label, label === 'Amount' ? 'Amount (\u20B9)' : label)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td colSpan={dashRecentCols.visibleHead.length} className="exp-table-empty-cell">
+                      <span>No recent expenses match the active filters.</span>
+                      <button type="button" className="exp-cf-link" onClick={dashRecFilterState.clearAll}>Clear All Filters</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <Tbl
+            className="exp-register-tbl"
+            renderHead={label => dashRecFilterState.renderHead(label, label === 'Amount' ? 'Amount (\u20B9)' : label)}
+            head={dashRecentCols.visibleHead}
+            rows={dashRecentCols.filterRows(
+              dashRecentPaged.map(e => [
+                fmtDate(e.date),
+                e.scope === 'Business' ? 'Business / Owner' : e.storeName,
+                e.categoryName,
+                e.subcategoryName || '-',
+                money(e.amount),
+                e.paidVia,
+                <Badge t={recordLocked(db, e) ? 'Locked' : e.status} />,
+              ] as ReactNode[]),
+            )}
+            empty="No recent expenses match the active filters."
+          />
+        )}
       </Card>
+      {dashSumFilterState.openFilter && tab === 'dashboard' && (
+        <ColumnFilterPopover
+          key={`dash-sum-${dashSumFilterState.openFilter.col}`}
+          col={dashSumFilterState.openFilter.col}
+          meta={DASH_SUMMARY_FILTERABLE_COLUMNS[dashSumFilterState.openFilter.col]}
+          anchorEl={dashSumFilterState.openFilter.anchorEl}
+          initialSpec={dashSumFilterState.filters[dashSumFilterState.openFilter.col]}
+          options={dashSumDropdownOptions[dashSumFilterState.openFilter.col]}
+          onApply={dashSumFilterState.apply}
+          onClear={dashSumFilterState.clear}
+          onClose={dashSumFilterState.close}
+        />
+      )}
+      {dashRecFilterState.openFilter && tab === 'dashboard' && (
+        <ColumnFilterPopover
+          key={`dash-rec-${dashRecFilterState.openFilter.col}`}
+          col={dashRecFilterState.openFilter.col}
+          meta={FILTERABLE_COLUMNS[dashRecFilterState.openFilter.col]}
+          anchorEl={dashRecFilterState.openFilter.anchorEl}
+          initialSpec={dashRecFilterState.filters[dashRecFilterState.openFilter.col]}
+          options={scopedDropdownOptions[dashRecFilterState.openFilter.col]}
+          onApply={dashRecFilterState.apply}
+          onClear={dashRecFilterState.clear}
+          onClose={dashRecFilterState.close}
+        />
+      )}
     </>
   );
   };
@@ -2025,8 +2339,9 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
     // const closing = closingFor(db, targetStoreId, dateFilter);
     // const lockDisabledReason = !targetStoreId ? 'Select a store.' : finalized ? 'Period is finalized.' : !accessible ? 'Selected store/date is not accessible.' : locked ? (!actor.canUnlock ? 'Owner or EXPENSE_UNLOCK permission required.' : '') : (!actor.canLock ? 'You do not have permission to lock this day.' : '');
     const closingSummaryRows: ReactNode[][] = [
-      [<span className="exp-fin-label"><span className="exp-dot exp-dot-info" aria-hidden="true" />Total Daily Collection</span>, <span className="exp-fin-amount exp-fin-info">{money(collection)}</span>],
-      [<span className="exp-fin-label"><span className="exp-dot exp-dot-info" aria-hidden="true" />Cash Collection</span>, <span className="exp-fin-amount exp-fin-info">{money(cashIn)}</span>],
+      // Temporarily commented out: Total Daily Collection summary row
+      // [<span className="exp-fin-label"><span className="exp-dot exp-dot-info" aria-hidden="true" />Total Daily Collection</span>, <span className="exp-fin-amount exp-fin-info">{money(collection)}</span>],
+      // [<span className="exp-fin-label"><span className="exp-dot exp-dot-info" aria-hidden="true" />Cash Collection</span>, <span className="exp-fin-amount exp-fin-info">{money(cashIn)}</span>],
       [<span className="exp-fin-label"><span className="exp-dot exp-dot-bad" aria-hidden="true" />Operating Expenses<button type="button" className="exp-fin-expand" onClick={()=>setClosingBreakdownOpen(v=>!v)} aria-expanded={closingBreakdownOpen} aria-controls="exp-closing-breakdown" aria-label={closingBreakdownOpen ? 'Hide payment breakdown' : 'Show payment breakdown'} title={closingBreakdownOpen ? 'Hide breakdown' : 'View breakdown'}><Icon name={closingBreakdownOpen ? 'chevronDown' : 'chevronRight'} size={14} /></button></span>, <span className="exp-fin-amount exp-fin-bad">{money(t.operating)}</span>],
       ...(closingBreakdownOpen ? [
         [<span className="exp-fin-label exp-fin-detail"><span className="exp-dot exp-dot-bad" aria-hidden="true" />Cash Expenses</span>, <span className="exp-fin-amount exp-fin-bad">{money(cashOut - t.cashCapitalOut)}</span>],
@@ -2054,8 +2369,10 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
           </div>
           */}
         </div>
-        <div className="att-stats">
+        <div className="att-stats exp-stats">
+          {/* Temporarily commented out: Total Daily Collection summary card
           <Stat label="Total Daily Collection" value={money(collection)} icon={<Icon name="dashboard" size={18} />} tone="info" sub="Sample estimate" />
+          */}
           <Stat label="Total Operating Expenses" value={money(t.operating)} icon={<Icon name="register" size={18} />} tone="bad" />
           <Stat label="Total Daily Cash Outflow" value={money(cashOut)} icon={<Icon name="reports" size={18} />} tone="warn" sub="Cash-paid expenses only" />
           <Stat label="Net Store Cash Movement" value={money(cashIn - cashOut)} icon={<Icon name="check" size={18} />} tone={(cashIn-cashOut)>=0?'ok':'bad'} />
@@ -2063,7 +2380,7 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
         {/* Original title: "Daily Account Closing" */}
         <Card title="Daily Account Review" icon={<Icon name="lock" size={18} />} right={<div className="att-inline">{closingCols.control}</div>}>
           <div className="exp-closing-summary" id="exp-closing-breakdown">
-            <Tbl head={closingCols.visibleHead} rows={closingCols.filterRows(closingSummaryRows)} rowClassName={(_r,i)=>{ const last=closingCols.filterRows(closingSummaryRows).length-1; if(i===last-1) return `exp-fin-net ${netCashMovement>=0?'is-pos':'is-neg'}`; if(i===last) return `exp-fin-net ${netBusinessAmount>=0?'is-pos':'is-neg'}`; return closingBreakdownOpen && i>2 && i<7 ? 'exp-fin-child' : ''; }} />
+            <Tbl head={closingCols.visibleHead} rows={closingCols.filterRows(closingSummaryRows)} rowClassName={(_r,i)=>{ const last=closingCols.filterRows(closingSummaryRows).length-1; if(i===last-1) return `exp-fin-net ${netCashMovement>=0?'is-pos':'is-neg'}`; if(i===last) return `exp-fin-net ${netBusinessAmount>=0?'is-pos':'is-neg'}`; return closingBreakdownOpen && i>1 && i<6 ? 'exp-fin-child' : ''; }} />
           </div>
           {/* <p className="exp-muted">Formula: Net Store Cash Movement = Cash Collection - Store-funded Cash Outflow. Bank/UPI and owner-funded amounts are shown in breakdown and are not deducted as physical store cash. Net cash movement is not business profit.</p> */}
         </Card>
@@ -2089,39 +2406,120 @@ function ExpensePreview({actor}: {actor: ReturnType<typeof getActorFromAuth>}): 
     );
   };
 
-  const renderReports = () => (
-    <>
-      <div className="att-filter-bar">
-        <div className="att-inline">
-          {(actor.isOwner || visibleStores.length>1) && <select value={storeFilter} onChange={e=>setStoreFilter(e.target.value)}><option value="">All stores / consolidated</option>{visibleStores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>}
-          <input type="date" value={dateFilter} min={actor.isOwner?undefined:earliestReviewDate()} max={todayStr()} onChange={e=>setDateFilter(e.target.value)} />
-          <input type="date" value={dateTo} min={dateFilter} max={todayStr()} onChange={e=>setDateTo(e.target.value)} />
+  const renderReports = () => {
+    const reportFiltered = visibleExpenses.filter(e => {
+      for (const [col, spec] of reportFilterState.activeEntries) {
+        if (!matchesColumnFilter(col, spec, e, db)) return false;
+      }
+      return true;
+    });
+    return (
+      <>
+        <div className="att-filter-bar">
+          <div className="att-inline">
+            {(actor.isOwner || visibleStores.length>1) && <select value={storeFilter} onChange={e=>setStoreFilter(e.target.value)}><option value="">All stores / consolidated</option>{visibleStores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+            <input type="date" value={dateFilter} min={actor.isOwner?undefined:earliestReviewDate()} max={todayStr()} onChange={e=>setDateFilter(e.target.value)} />
+            <input type="date" value={dateTo} min={dateFilter} max={todayStr()} onChange={e=>setDateTo(e.target.value)} />
+          </div>
+          <div className="att-inline">
+            <select value={scopeFilter} onChange={e=>setScopeFilter(e.target.value)}><option value="">All scopes</option><option value="Store">Store</option><option value="Business">Business / Owner</option></select>
+            <select value={catFilter} onChange={e=>{setCatFilter(e.target.value);setSubFilter('');}}><option value="">All categories</option>{db.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            <select value={subFilter} onChange={e=>setSubFilter(e.target.value)}><option value="">All subcategories</option>{[...new Map(db.expenses.filter(e=>mayRead(e) && (!catFilter||e.categoryId===catFilter) && e.subcategoryId).map(e=>[e.subcategoryId,e.subcategoryName])).entries()].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
+            <select value={payFilter} onChange={e=>setPayFilter(e.target.value)}><option value="">All payments</option>{paymentMethods.map(m=><option key={m}>{m}</option>)}</select><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search expenses" />
+            <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All status</option><option>Submitted</option><option>Locked</option><option>Draft</option></select>
+            <button type="button" className="primary" onClick={applyFilters}>Apply</button><button type="button" className="mini" onClick={resetFilters}>Reset</button>
+            <button type="button" className="mini" onClick={()=>exportRows(`expense_report_${applied.date}_${applied.to}`)}>CSV Export</button><button type="button" className="mini" onClick={()=>window.print()}>Print</button>
+          </div>
         </div>
-        <div className="att-inline">
-          <select value={scopeFilter} onChange={e=>setScopeFilter(e.target.value)}><option value="">All scopes</option><option value="Store">Store</option><option value="Business">Business / Owner</option></select>
-          <select value={catFilter} onChange={e=>{setCatFilter(e.target.value);setSubFilter('');}}><option value="">All categories</option>{db.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <select value={subFilter} onChange={e=>setSubFilter(e.target.value)}><option value="">All subcategories</option>{[...new Map(db.expenses.filter(e=>mayRead(e) && (!catFilter||e.categoryId===catFilter) && e.subcategoryId).map(e=>[e.subcategoryId,e.subcategoryName])).entries()].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
-          <select value={payFilter} onChange={e=>setPayFilter(e.target.value)}><option value="">All payments</option>{paymentMethods.map(m=><option key={m}>{m}</option>)}</select><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search expenses" />
-          <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All status</option><option>Submitted</option><option>Locked</option><option>Draft</option></select>
-          <button type="button" className="primary" onClick={applyFilters}>Apply</button><button type="button" className="mini" onClick={resetFilters}>Reset</button>
-          <button type="button" className="mini" onClick={()=>exportRows(`expense_report_${applied.date}_${applied.to}`)}>CSV Export</button><button type="button" className="mini" onClick={()=>window.print()}>Print</button>
+        <div className="att-stats">
+          <Stat label="Total Expenses" value={money(totals.total)} icon={<Icon name="register" size={18} />} tone="bad" />
+          <Stat label="Cash Outflow" value={money(totals.cashOut)} icon={<Icon name="reports" size={18} />} tone="warn" />
+          <Stat label="Bank/UPI Outflow" value={money(totals.bankOut)} icon={<Icon name="dashboard" size={18} />} tone="info" />
+          <Stat label="Entries" value={String(totals.count)} icon={<Icon name="activity" size={18} />} />
+          <Stat label="Estimated Collection" value={money(totalCollection)} icon={<Icon name="dashboard" size={18}/>} sub="Sample order snapshots"/>
+          <Stat label="Operating Expenses" value={money(totals.operating)} icon={<Icon name="register" size={18}/>} />
+          <Stat label="Salary Advance" value={money(totals.salaryAdvance)} icon={<Icon name="reports" size={18}/>} />
+          <Stat label="Net Business Amount" value={money(totalCollection-totals.operating)} icon={<Icon name="check" size={18}/>} sub="Not accounting profit"/>
         </div>
-      </div>
-      <div className="att-stats">
-        <Stat label="Total Expenses" value={money(totals.total)} icon={<Icon name="register" size={18} />} tone="bad" />
-        <Stat label="Cash Outflow" value={money(totals.cashOut)} icon={<Icon name="reports" size={18} />} tone="warn" />
-        <Stat label="Bank/UPI Outflow" value={money(totals.bankOut)} icon={<Icon name="dashboard" size={18} />} tone="info" />
-        <Stat label="Entries" value={String(totals.count)} icon={<Icon name="activity" size={18} />} />
-        <Stat label="Estimated Collection" value={money(totalCollection)} icon={<Icon name="dashboard" size={18}/>} sub="Sample order snapshots"/>
-        <Stat label="Operating Expenses" value={money(totals.operating)} icon={<Icon name="register" size={18}/>} />
-        <Stat label="Salary Advance" value={money(totals.salaryAdvance)} icon={<Icon name="reports" size={18}/>} />
-        <Stat label="Net Business Amount" value={money(totalCollection-totals.operating)} icon={<Icon name="check" size={18}/>} sub="Not accounting profit"/>
-      </div>
-      <Card title="Expense Report" icon={<Icon name="reports" size={18} />} right={<div className="att-inline">{reportCols.control}</div>}>
-        <Tbl head={reportCols.visibleHead} rows={reportCols.filterRows(visibleExpenses.map(e => [fmtDate(e.date), e.scope==='Business'?'Business / Owner':e.storeName, e.scope, e.categoryName, e.subcategoryName || '-', money(e.amount), e.paidVia, <Badge t={recordLocked(db,e)?'Locked':e.status} />] as ReactNode[]))} empty="No report rows." />
-      </Card>
-    </>
-  );
+        <Card
+          title="Expense Report"
+          icon={<Icon name="reports" size={18} />}
+          right={
+            <div className="att-inline">
+              {reportFilterState.hasActive && (
+                <button type="button" className="exp-clear-all-btn" onClick={reportFilterState.clearAll}>
+                  <Icon name="reset" size={13} />
+                  <span>Clear All Filters ({reportFilterState.activeEntries.length})</span>
+                </button>
+              )}
+              <span className="exp-count-pill">{reportFiltered.length} records</span>
+              {reportCols.control}
+            </div>
+          }
+        >
+          {visibleExpenses.length === 0 ? (
+            <p className="att-empty">No report rows.</p>
+          ) : reportFiltered.length === 0 ? (
+            <div className="att-tbl-wrap exp-register-tbl">
+              <div className="att-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      {reportCols.visibleHead.map((label, colIdx) => (
+                        <th key={`${label}-${colIdx}`}>
+                          {reportFilterState.renderHead(label, label === 'Amount' ? 'Amount (\u20B9)' : label)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td colSpan={reportCols.visibleHead.length} className="exp-table-empty-cell">
+                        <span>No report rows match the active filters.</span>
+                        <button type="button" className="exp-cf-link" onClick={reportFilterState.clearAll}>Clear All Filters</button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <Tbl
+              className="exp-register-tbl"
+              renderHead={label => reportFilterState.renderHead(label, label === 'Amount' ? 'Amount (\u20B9)' : label)}
+              head={reportCols.visibleHead}
+              rows={reportCols.filterRows(
+                reportFiltered.map(e => [
+                  fmtDate(e.date),
+                  e.scope === 'Business' ? 'Business / Owner' : e.storeName,
+                  e.scope,
+                  e.categoryName,
+                  e.subcategoryName || '-',
+                  money(e.amount),
+                  e.paidVia,
+                  <Badge t={recordLocked(db, e) ? 'Locked' : e.status} />,
+                ] as ReactNode[]),
+              )}
+              empty="No report rows match the active filters."
+            />
+          )}
+        </Card>
+        {reportFilterState.openFilter && tab === 'reports' && (
+          <ColumnFilterPopover
+            key={`rep-${reportFilterState.openFilter.col}`}
+            col={reportFilterState.openFilter.col}
+            meta={FILTERABLE_COLUMNS[reportFilterState.openFilter.col]}
+            anchorEl={reportFilterState.openFilter.anchorEl}
+            initialSpec={reportFilterState.filters[reportFilterState.openFilter.col]}
+            options={scopedDropdownOptions[reportFilterState.openFilter.col]}
+            onApply={reportFilterState.apply}
+            onClear={reportFilterState.clear}
+            onClose={reportFilterState.close}
+          />
+        )}
+      </>
+    );
+  };
 
   const renderActivity = () => {
     const renderActivityHead = (label: string): ReactNode => {
