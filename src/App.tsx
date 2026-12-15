@@ -16,7 +16,8 @@ import { StaffManagementPage } from './features/staff-management';
 import { getOrders, updateOrderInSupabase, deleteOrderFromSupabase } from './services/customerService';
 import { getStoredSettings } from './config/businessRules';
 import { fetchStoreSettingsFromDB } from './services/storeSettingsService';
-import { isSupabaseConfigured } from './services/supabase/supabaseClient';
+// Temporarily commented out while Supabase header status pill is hidden
+// import { isSupabaseConfigured } from './services/supabase/supabaseClient';
 import LoginScreen, { createDevPreviewSampleOrders, isDevLoginPreviewActive, useAuth } from './features/authentication';
 import { useLanguage } from './context/LanguageContext';
 
@@ -866,6 +867,7 @@ export default function App() {
           </button>
         )}
 
+        {/* Temporarily commented out Supabase Live / Local Master status pill from top header
         {isSupabaseConfigured() ? (
           <a
             href="https://supabase.com/dashboard/project/eunguuboxwbblioljwmy/editor/17680?schema=public&sort=customer_id:asc"
@@ -891,6 +893,7 @@ export default function App() {
             <span className="top-pill-label-short">Local</span>
           </a>
         )}
+        */}
 
         {/* Currency & Location Dropdown (Hidden on Mobile, Visible on Desktop) */}
         {!isMobile && (
@@ -1506,7 +1509,7 @@ export default function App() {
         showToast={showToast}
       />
 
-      
+
       {/* ── Edit Order Modal (Interactive Product Catalog & Cart Dialog) ── */}
       <EditOrderModal
         isOpen={Boolean(editingOrder)}
