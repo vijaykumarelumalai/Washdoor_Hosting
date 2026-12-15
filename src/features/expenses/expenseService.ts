@@ -77,7 +77,26 @@ export function getOrderCollections(sampleOrders: unknown): OrderCollection[] {
   try {
     const arr = sampleOrders;
     if (!Array.isArray(arr)) return [];
-    const candidates = arr.map((o: any) => {
+    const candidates = arr.map((raw): OrderCollection => {
+      const o = (raw && typeof raw === 'object' ? raw : {}) as {
+        payment_received_at?: unknown;
+        paid_at?: unknown;
+        advance_paid?: unknown;
+        amount_paid?: unknown;
+        paid_amount?: unknown;
+        total_amount?: unknown;
+        grand_total?: unknown;
+        payment_status?: unknown;
+        payment_method?: unknown;
+        payment_mode?: unknown;
+        store_branch?: unknown;
+        branch?: unknown;
+        store_name?: unknown;
+        order_number?: unknown;
+        order_id?: unknown;
+        id?: unknown;
+        payment?: { status?: unknown; mode?: unknown } | null;
+      };
       const dateRaw = o.payment_received_at || o.paid_at || '';
       const d = String(dateRaw).slice(0, 10);
       const advance = Number(o.advance_paid ?? o.amount_paid ?? o.paid_amount ?? 0) || 0;
@@ -97,7 +116,7 @@ export function getOrderCollections(sampleOrders: unknown): OrderCollection[] {
 }
 
 export function getPaymentMethods(): string[] {
-  const s = getStoredSettings() as any;
+  const s = getStoredSettings() as { enabledPayments?: Record<string, unknown> } | null | undefined;
   const enabled = s?.enabledPayments ?? {};
   const map: [string, string][] = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['wallet', 'Wallet'], ['netbanking', 'NetBanking'], ['banktransfer', 'Bank Transfer'], ['credit', 'Credit']];
   const out = map.filter(([k]) => enabled[k] !== false).map(([, v]) => v);

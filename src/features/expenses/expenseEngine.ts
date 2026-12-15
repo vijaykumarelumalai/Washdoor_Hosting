@@ -88,7 +88,10 @@ export function normalizeDb(raw: Partial<ExpenseDb> | null | undefined): Expense
     ...(e.employeeId ? { employeeId: asStr(e.employeeId) } : {}),
     ...(e.paymentAccount ? { paymentAccount: asStr(e.paymentAccount) } : {}),
     ...(e.deletedAt ? { deletedAt: asStr(e.deletedAt), deletedBy: asStr(e.deletedBy), deletionReason: asStr(e.deletionReason) } : {}),
-    ...(e.payrollLink && typeof e.payrollLink === 'object' ? { payrollLink: { periodId: asStr((e.payrollLink as any).periodId), employeeId: asStr((e.payrollLink as any).employeeId), amount: Math.max(0, num((e.payrollLink as any).amount, 0)) } } : {}),
+    ...(e.payrollLink && typeof e.payrollLink === 'object' ? (() => {
+      const pl = e.payrollLink as { periodId?: unknown; employeeId?: unknown; amount?: unknown };
+      return { payrollLink: { periodId: asStr(pl.periodId), employeeId: asStr(pl.employeeId), amount: Math.max(0, num(pl.amount, 0)) } };
+    })() : {}),
     ...(e.payrollPending ? { payrollPending: true } : {}),
     ...(e.payrollSyncStatus === 'Pending' || e.payrollSyncStatus === 'Synced' || e.payrollSyncStatus === 'Settled' || e.payrollSyncStatus === 'Failed' ? { payrollSyncStatus: e.payrollSyncStatus } : {}),
     ...(e.payrollSyncError ? { payrollSyncError: asStr(e.payrollSyncError) } : {}),
