@@ -4,7 +4,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { getAllCustomers, searchCustomers, updateCustomer, deleteCustomer, createCustomer, getNextCustomerId } from '@/services/customerService';
 import CustomerForm from './CustomerForm';
-import { friendlySupabaseError, formatPhoneDisplay, isMobileNumberQuery, formatDOB, getAgeFromDOB, normalizeMobileNumber } from '@/utils/validation';
+import { friendlySupabaseError, formatPhoneDisplay, isMobileNumberQuery, formatDOB, getAgeFromDOB, normalizeMobileNumber, isValidEmailAddress, buildGmailComposeUrl } from '@/utils/validation';
 import { useLanguage } from '@/context/LanguageContext';
 
 export default function CustomerManagement({ showToast, searchQuery = '', onSearchChange }) {
@@ -751,15 +751,35 @@ export default function CustomerManagement({ showToast, searchQuery = '', onSear
                             </a>
                           </>
                         )}
-                        {email && (
-                          <a
-                            href={`mailto:${email}`}
-                            className="cust-quick-action action-mail"
-                            title="Send email"
-                          >
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                            <span>Email</span>
-                          </a>
+                        {String(email || '').trim() && (
+                          isValidEmailAddress(email) ? (
+                            <a
+                              href={buildGmailComposeUrl(email, { custId, name })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="cust-quick-action action-mail"
+                              title={`Open Gmail compose for ${String(email).trim()}`}
+                              onClick={() => showToast?.(`✉️ Opening Gmail for ${String(email).trim()}...`, 'info')}
+                            >
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                              <span>Email</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              className="cust-quick-action action-mail"
+                              title={`Invalid email address: ${String(email).trim()}`}
+                              onClick={() =>
+                                showToast?.(
+                                  `⚠️ Invalid email address "${String(email).trim()}". Please update the customer email to open Gmail.`,
+                                  'error'
+                                )
+                              }
+                            >
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                              <span>Email</span>
+                            </button>
+                          )
                         )}
                         {(c.map_link || locationParts.length > 0) && (
                           <a

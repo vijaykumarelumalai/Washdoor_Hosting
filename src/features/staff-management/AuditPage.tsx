@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Card, ExportBar, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import StaffExportBar from './StaffExportBar';
 import { loadAudit } from './auditStore';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
@@ -72,7 +73,7 @@ export default function AuditPage(): ReactNode {
       <Card
         title={t('staff_aud_log', 'Staff Audit Log')}
         icon={<Icon name="activity" size={16} />}
-        right={<ExportBar filenameBase="staff-audit-log" title="Washdoor Staff Audit Log" head={exportHead} rows={exportRows} />}
+        right={<StaffExportBar filenameBase="staff-audit-log" title="Washdoor Staff Audit Log" head={exportHead} rows={exportRows} />}
       >
         <Tbl
           head={[

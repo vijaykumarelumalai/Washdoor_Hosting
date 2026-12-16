@@ -33,9 +33,11 @@ import HomeWorkOutlinedIcon from '@mui/icons-material/HomeWorkOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import {
+  buildGmailComposeUrl,
   formatDOB,
   formatPhoneDisplay,
   getAgeFromDOB,
+  isValidEmailAddress,
   normalizeMobileNumber,
 } from '@/utils/validation';
 
@@ -278,16 +280,33 @@ export default function CustomerDetailDrawer({
               </Button>
             </>
           )}
-          {email && (
-            <Button
-              size="small"
-              variant="outlined"
-              component="a"
-              href={`mailto:${email}`}
-              startIcon={<EmailOutlinedIcon fontSize="small" />}
-            >
-              Email
-            </Button>
+          {String(email || '').trim() && (
+            isValidEmailAddress(email) ? (
+              <Button
+                size="small"
+                variant="outlined"
+                component="a"
+                href={buildGmailComposeUrl(email, { custId, name })}
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<EmailOutlinedIcon fontSize="small" />}
+              >
+                Email
+              </Button>
+            ) : (
+              <Tooltip title={`Invalid email address "${String(email).trim()}"`}>
+                <span>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    disabled
+                    startIcon={<EmailOutlinedIcon fontSize="small" />}
+                  >
+                    Email
+                  </Button>
+                </span>
+              </Tooltip>
+            )
           )}
           {(customer.map_link || locationParts.length > 0) && (
             <Button

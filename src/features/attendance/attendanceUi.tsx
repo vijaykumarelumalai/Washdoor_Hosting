@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLanguage } from '../../context/LanguageContext';
@@ -120,6 +120,13 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
       <polyline points="7 10 12 15 17 10" />
       <line x1="12" y1="15" x2="12" y2="3" />
+    </>
+  ),
+  upload: (
+    <>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="17 8 12 3 7 8" />
+      <line x1="12" y1="3" x2="12" y2="15" />
     </>
   ),
   send: (
@@ -388,6 +395,7 @@ export function Tbl({
   renderHead,
   colClassName,
   tableStyle,
+  renderExpandedRow,
 }: TblProps): ReactNode {
   const { t } = useLanguage();
   const [page, setPage] = useState(1);
@@ -418,15 +426,24 @@ export function Tbl({
           </thead>
           <tbody>
             {pagedRows.map((r, i) => {
-              const rowCls = rowClasses?.[startIdx + i] || undefined;
+              const absIdx = startIdx + i;
+              const rowCls = rowClasses?.[absIdx] || undefined;
+              const expanded = renderExpandedRow?.(absIdx);
               return (
-                <tr key={startIdx + i} className={rowCls}>
-                  {activeIndices.map(colIdx => (
-                    <td key={colIdx} className={colClassName?.(colIdx, head[colIdx])}>
-                      {r[colIdx]}
-                    </td>
-                  ))}
-                </tr>
+                <Fragment key={absIdx}>
+                  <tr className={rowCls}>
+                    {activeIndices.map(colIdx => (
+                      <td key={colIdx} className={colClassName?.(colIdx, head[colIdx])}>
+                        {r[colIdx]}
+                      </td>
+                    ))}
+                  </tr>
+                  {expanded && (
+                    <tr className="att-expanded-row">
+                      <td colSpan={activeIndices.length}>{expanded}</td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>

@@ -7,6 +7,7 @@ import test from 'node:test';
 import {
   cleanPhoneInput,
   isValidMobile10,
+  sanitizeNumericAmountInput,
   validateBankAccountNo,
   validateEsiNumber,
   validateIfscCode,
@@ -42,6 +43,10 @@ test('EmployeeForm requires Mobile Number and highlights necessary fields as bol
   assert.match(formSrc, /<StaffFld label=\{`Salary Amount \(\$\{currencySymbol\}\)`\} required>/);
   assert.match(formSrc, /att-fld\$\{required \? ' is-req' : ''\}/, 'Required fields apply bold .is-req styling');
   assert.match(formSrc, /className="cancel"/, 'Modal footer uses unified cancel button');
+  assert.match(formSrc, /<Icon name="upload" size=\{13\} \/>/, 'Document upload buttons use upload icon');
+  assert.doesNotMatch(formSrc, /<Icon name="download"/, 'EmployeeForm should not use download icon for document upload');
+  assert.match(formSrc, /REQUIRED_DOC_KEYS/, 'EmployeeForm validates required documents before submit');
+  assert.match(formSrc, /staff-doc-card\$\{docErr \? ' is-invalid' : ''\}/, 'Missing required doc cards highlight as invalid');
 });
 
 test('staff.css and Staff Management modals unify Cancel buttons, dropdown chevrons, option values, and required bold labels', () => {
@@ -68,6 +73,10 @@ test('EmployeesPage and DocumentsPage include streamlined filters and Employees 
   assert.doesNotMatch(empSrc, /aria-label="Filter by shift"/);
   assert.doesNotMatch(empSrc, /aria-label="Filter by employment type"/);
   assert.doesNotMatch(empSrc, /aria-label="Filter by status"/);
+  assert.doesNotMatch(empSrc, /staff-count-pill/);
+  assert.doesNotMatch(empSrc, /staff_clear/);
+  assert.doesNotMatch(empSrc, /Name, ID, or phone/);
+  assert.match(empSrc, /t\('staff_ph_search_emp',\s*'Name or ID\.\.\.'\)/);
   assert.match(empSrc, /staff-filter-pill/);
 
   const docSrc = fs.readFileSync(path.join(staffDir, 'DocumentsPage.tsx'), 'utf8');
@@ -153,6 +162,7 @@ test('View Employee dialog renders colorful hero, KPI summary tiles, and color-c
   assert.match(css, /\.staff-vp-hero\s*\{/);
   assert.match(css, /\.staff-vp-kpis\s*\{/);
   assert.match(css, /\.staff-vp-sections\s*\{/);
+  assert.doesNotMatch(css, /\.staff-vp-[\s\S]{0,160}var\(--bd\)/);
 });
 
 test('Staff Management data grid tables and ReportsPage include crisp grid framing, badges, and row filtering', () => {
@@ -200,6 +210,13 @@ test('staffValidation enforces phone normalization, UAN/ESI, bank, and UPI rules
   assert.equal(validateUanNumber('100123456789', 'Yes'), '');
   assert.notEqual(validateEsiNumber('', 'Yes'), '');
   assert.equal(validateEsiNumber('3100012345', 'Yes'), '');
+  assert.equal(sanitizeNumericAmountInput('012'), '12');
+  assert.equal(sanitizeNumericAmountInput('00'), '0');
+  assert.equal(sanitizeNumericAmountInput('0'), '0');
+  assert.equal(sanitizeNumericAmountInput('0.5'), '0.5');
+  assert.equal(sanitizeNumericAmountInput('.5'), '0.5');
+  assert.equal(sanitizeNumericAmountInput('0012.34'), '12.34');
+  assert.equal(sanitizeNumericAmountInput('abc'), '');
 });
 
 test('Staff Management integrates live App currency and all 9 i18n languages', () => {
@@ -228,4 +245,70 @@ test('Staff Management integrates live App currency and all 9 i18n languages', (
       assert.ok(dict[k], `Missing Staff Management key "${k}" for language "${lang.code}"`);
     }
   }
+});
+
+test('Staff Management uses standardized Export CSV / Export Excel / Export PDF labels and icons via StaffExportBar', () => {
+  const exportBarSrc = fs.readFileSync(path.join(staffDir, 'StaffExportBar.tsx'), 'utf8');
+  assert.match(exportBarSrc, /t\('btn_export_csv',\s*'Export CSV'\)/);
+  assert.match(exportBarSrc, /t\('btn_export_excel',\s*'Export Excel'\)/);
+  assert.match(exportBarSrc, /t\('btn_export_pdf',\s*'Export PDF'\)/);
+  assert.match(exportBarSrc, /t\('staff_print',\s*'Print'\)/);
+  assert.match(exportBarSrc, /<Icon name="download" size=\{14\} \/>/);
+  assert.match(exportBarSrc, /<Icon name="printer" size=\{14\} \/>/);
+
+  for (const file of ['EmployeesPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'ReportsPage.tsx', 'AuditPage.tsx']) {
+    const src = fs.readFileSync(path.join(staffDir, file), 'utf8');
+    assert.match(src, /<StaffExportBar/, `${file} should use standardized StaffExportBar`);
+    assert.doesNotMatch(src, /\bExportBar\b/, `${file} should not use legacy ExportBar`);
+  }
+
+  const exportBarSrc2 = fs.readFileSync(path.join(staffDir, 'StaffExportBar.tsx'), 'utf8');
+  assert.match(exportBarSrc2, /onClick=\{\(\) => printSheet\(\)\}\s+disabled=\{!rows\.length\}/, 'Print button disables when no rows match');
+
+  const css = fs.readFileSync(path.join(staffDir, 'staff.css'), 'utf8');
+  assert.match(css, /\.att\.staff-root \.staff-export-bar\s*\{/);
+  assert.match(css, /button\.mini\.staff-export-btn\s*\{/);
+});
+
+test('Organization member Details renders inline expanded card and print stylesheets do not blank Staff Management', () => {
+  const orgSrc = fs.readFileSync(path.join(staffDir, 'OrganizationPage.tsx'), 'utf8');
+  assert.match(orgSrc, /renderExpandedRow=/);
+  assert.match(orgSrc, /staff-org-detail-card/);
+  assert.match(orgSrc, /staff-org-detail-grid/);
+  assert.doesNotMatch(orgSrc, /att-preview-line/);
+
+  const attUi = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendanceUi.tsx'), 'utf8');
+  assert.match(attUi, /att-expanded-row/);
+
+  const payrollCss = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'payroll.css'), 'utf8');
+  assert.doesNotMatch(payrollCss, /^\s*body \* \{\s*visibility:\s*hidden/m);
+  assert.match(payrollCss, /body:has\(\.pay-print\) \* \{\s*visibility:\s*hidden/);
+
+  const viewModalCss = fs.readFileSync(path.join(root, 'src', 'styles', 'ViewOrderModal.css'), 'utf8');
+  assert.doesNotMatch(viewModalCss, /^\s*body \* \{\s*visibility:\s*hidden/m);
+  assert.match(viewModalCss, /body:has\(\.view-order-modal\) \*/);
+
+  const staffCss = fs.readFileSync(path.join(staffDir, 'staff.css'), 'utf8');
+  assert.match(staffCss, /body:has\(\.staff-root\) \.att\.staff-root/);
+  assert.match(staffCss, /body:has\(\.staff-root\) \.app/);
+
+  const salSrc = fs.readFileSync(path.join(staffDir, 'SalaryPage.tsx'), 'utf8');
+  assert.match(salSrc, /sanitizeNumericAmountInput/);
+  assert.doesNotMatch(salSrc, /<input[\s\S]{0,120}type="number"[\s\S]{0,120}draft\.amount/);
+  assert.match(salSrc, /<SalaryFld label="Pay mode" required>/);
+  assert.match(salSrc, /<SalaryFld label="Bank name" required>/);
+  assert.match(salSrc, /<SalaryFld label="Account number" required>/);
+  assert.match(salSrc, /<SalaryFld label="IFSC" required>/);
+  assert.match(salSrc, /Pay mode is required\./);
+  assert.match(salSrc, /Bank name is required\./);
+  assert.match(salSrc, /Account number is required\./);
+  assert.match(salSrc, /IFSC code is required\./);
+
+  const perfSrc = fs.readFileSync(path.join(staffDir, 'PerformancePage.tsx'), 'utf8');
+  assert.match(perfSrc, /renderExpandedRow=/);
+  assert.match(perfSrc, /staff-org-detail-card/);
+  assert.doesNotMatch(perfSrc, /att-preview-line/);
+  assert.match(perfSrc, /displayScore/);
+  assert.match(perfSrc, /const rounded = Number\(n\.toFixed\(1\)\)/);
+  assert.match(perfSrc, /<StaffExportBar/);
 });

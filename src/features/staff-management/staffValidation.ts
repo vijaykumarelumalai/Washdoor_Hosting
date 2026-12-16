@@ -49,3 +49,19 @@ export function validateEsiNumber(raw: string, esiApplicable?: 'Yes' | 'No'): st
   }
   return /^\d{10,17}$/.test(v) ? '' : 'ESI number must be 10 to 17 digits.';
 }
+
+/**
+ * Normalizes manual numeric text input: keeps digits and at most one decimal point,
+ * strips leading zeros before integer digits (e.g., "012" -> "12", "00" -> "0", ".5" -> "0.5").
+ */
+export function sanitizeNumericAmountInput(raw: string): string {
+  const cleaned = raw.replace(/[^\d.]/g, '');
+  const dotIdx = cleaned.indexOf('.');
+  const normalized =
+    dotIdx === -1
+      ? cleaned
+      : `${cleaned.slice(0, dotIdx)}.${cleaned.slice(dotIdx + 1).replace(/\./g, '')}`;
+  if (!normalized) return '';
+  if (normalized.startsWith('.')) return `0${normalized}`;
+  return normalized.replace(/^0+(?=\d)/, '');
+}

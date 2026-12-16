@@ -74,7 +74,6 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
   const selected = groups.find(g => g.id === selId) ?? groups[0];
   const members = selected ? staff.filter(s => belongs(s, selected.key)) : [];
   const shown = members.filter(s => !q || (s.name + s.code).toLowerCase().includes(q.toLowerCase()));
-  const opened = members.find(s => s.id === openId);
 
   const presentIn = (list: StaffMember[]): number => list.filter(s => PRESENT.includes(statusOf(s))).length;
   const presentNow = presentIn(members);
@@ -257,6 +256,56 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
                 ]}
                 defaultPageSize={8}
                 empty={t('staff_no_emp_here', 'No employees here.')}
+                rowClasses={shown.map(s => (openId === s.id ? 'staff-org-row-open' : ''))}
+                renderExpandedRow={idx => {
+                  const m = shown[idx];
+                  if (!m || m.id !== openId) return null;
+                  return (
+                    <div className="staff-org-detail-card">
+                      <div className="staff-org-detail-head">
+                        <div className="staff-org-detail-title">
+                          <span className="staff-avatar">{initials(m.name)}</span>
+                          <div>
+                            <b>{m.name}</b>
+                            <span className="staff-org-detail-code">{m.code}</span>
+                          </div>
+                        </div>
+                        <div className="att-inline">
+                          <span className="att-badge t-leave">{m.employmentType}</span>
+                          <button type="button" className="mini" onClick={() => setOpenId('')} aria-label={`Hide details for ${m.name}`}>
+                            <Icon name="close" size={12} /> {t('staff_hide', 'Hide')}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="staff-org-detail-grid">
+                        <div className="staff-org-detail-item">
+                          <span>Phone</span>
+                          <strong>{m.phone || '-'}</strong>
+                        </div>
+                        <div className="staff-org-detail-item">
+                          <span>Email</span>
+                          <strong>{m.email || '-'}</strong>
+                        </div>
+                        <div className="staff-org-detail-item">
+                          <span>Joined</span>
+                          <strong>{m.joinDate || '-'}</strong>
+                        </div>
+                        <div className="staff-org-detail-item">
+                          <span>Salary</span>
+                          <strong>{inr(m.baseSalary)} / {m.salaryType.toLowerCase()}</strong>
+                        </div>
+                        <div className="staff-org-detail-item">
+                          <span>{t('staff_col_branch', 'Branch')}</span>
+                          <strong>{m.branchId ? branchName(db, m.branchId) : '-'}</strong>
+                        </div>
+                        <div className="staff-org-detail-item">
+                          <span>CRM Access</span>
+                          <strong>{m.crmAccess ? (m.username ? `Yes (@${m.username})` : 'Yes') : 'No'}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }}
                 rows={shown.map(s => [
                   <div className="staff-emp" key={s.id}>
                     <span className="staff-avatar">{initials(s.name)}</span>
@@ -279,18 +328,6 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
                   </button>,
                 ])}
               />
-
-              {opened && (
-                <div className="att-preview-line" style={{ marginTop: 12 }}>
-                  <b>{opened.name}</b>
-                  {' • '}Phone: {opened.phone || '-'}
-                  {' • '}Email: {opened.email || '-'}
-                  {' • '}Joined: {opened.joinDate || '-'}
-                  {' • '}{opened.employmentType}
-                  {' • '}Salary: {inr(opened.baseSalary)} / {opened.salaryType.toLowerCase()}
-                  {' • '}CRM: {opened.crmAccess ? 'Yes' : 'No'}
-                </div>
-              )}
             </div>
           </Card>
         ) : (

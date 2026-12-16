@@ -809,13 +809,14 @@ body.light-theme .view-order-bill-val,
 
 /* Print Styling */
 @media print {
-  body * {
+  body:has(.view-order-modal) * {
     visibility: hidden;
   }
-  .view-order-modal, .view-order-modal * {
+  body:has(.view-order-modal) .view-order-modal,
+  body:has(.view-order-modal) .view-order-modal * {
     visibility: visible;
   }
-  .view-order-modal {
+  body:has(.view-order-modal) .view-order-modal {
     position: absolute;
     left: 0;
     top: 0;
@@ -827,8 +828,8 @@ body.light-theme .view-order-bill-val,
     background: #ffffff !important;
     color: #000000 !important;
   }
-  .view-order-actions,
-  .view-order-btn-close {
+  body:has(.view-order-modal) .view-order-actions,
+  body:has(.view-order-modal) .view-order-btn-close {
     display: none !important;
   }
 }

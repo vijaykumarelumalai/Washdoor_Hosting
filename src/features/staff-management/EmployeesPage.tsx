@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Card, ExportBar, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import StaffExportBar from './StaffExportBar';
 import { branchName, useAttendanceDb } from '../attendance/attendanceEngine';
 import { nextStaffCode, useStaff } from './staffStore';
 import EmployeeForm from './EmployeeForm';
@@ -70,14 +71,6 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
     setFormModal({ open: false });
   };
 
-  const hasFilter = Boolean(q || branch || salType || status);
-  const clearFilters = (): void => {
-    setQ('');
-    setBranch('');
-    setSalType('');
-    setStatus('');
-  };
-
   const list = staff.filter(s =>
     (!branch || s.branchId === branch) &&
     (!salType || s.salaryType === salType) &&
@@ -124,7 +117,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
                   type="search"
                   value={q}
                   onChange={e => setQ(e.target.value)}
-                  placeholder={t('staff_ph_search_emp', 'Name, ID, or phone...')}
+                  placeholder={t('staff_ph_search_emp', 'Name or ID...')}
                   aria-label="Search employee"
                 />
               </div>
@@ -149,12 +142,6 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
             </Fld>
           </div>
           <div className="staff-filter-actions">
-            <span className="staff-count-pill">{t('staff_showing', 'Showing')}<strong>{list.length}</strong>{t('staff_of', 'of')}<strong>{staff.length}</strong></span>
-            {hasFilter && (
-              <button type="button" className="mini cancel" onClick={clearFilters}>
-                <Icon name="close" size={12} /> {t('staff_clear', 'Clear')}
-              </button>
-            )}
             <button type="button" className="primary" onClick={() => setFormModal({ open: true })}>
               {t('staff_btn_add_employee', '+ Add Employee')}
             </button>
@@ -177,7 +164,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
       <Card
         title={t('staff_employee_directory', 'Employee Directory')}
         icon={<Icon name="daily" size={16} />}
-        right={<ExportBar filenameBase="staff-directory" title="Washdoor Staff Directory" head={exportHead} rows={exportRows} />}
+        right={<StaffExportBar filenameBase="staff-directory" title="Washdoor Staff Directory" head={exportHead} rows={exportRows} />}
       >
         <Tbl
           head={[

@@ -281,6 +281,7 @@ export type IconName =
   | 'chevronRight'
   | 'printer'
   | 'download'
+  | 'upload'
   | 'send'
   | 'lock'
   | 'unlock'
@@ -324,4 +325,5 @@ export interface TblProps {
   renderHead?: (label: string, colIdx: number) => ReactNode;
   colClassName?: (colIdx: number, label: string) => string | undefined;
   tableStyle?: CSSProperties & Record<`--${string}`, string>;
+  renderExpandedRow?: (rowIndex: number) => ReactNode;
 }

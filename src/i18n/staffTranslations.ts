@@ -65,7 +65,7 @@ const RAW: Record<string, Record<StaffLangCode, string>> = {
   staff_not_active_sub: { en: 'Not currently active', ta: 'தற்போது செயலில் இல்லை', hi: 'वर्तमान में सक्रिय नहीं', te: 'ప్రస్తుతం యాక్టివ్‌లో లేరు', kn: 'ಪ್ರಸ್ತುತ ಸಕ್ರಿಯವಾಗಿಲ್ಲ', ml: 'നിലവിൽ സജീവമല്ല', ar: 'غير نشط حالياً', fr: 'Actuellement inactif', es: 'Inactivo actualmente' },
   staff_all_branches: { en: 'All branches', ta: 'அனைத்து கிளைகள்', hi: 'सभी शाखाएँ', te: 'అన్ని శాఖలు', kn: 'ಎಲ್ಲಾ ಶಾಖೆಗಳು', ml: 'എല്ലാ ശാഖകളും', ar: 'جميع الفروع', fr: 'Toutes les agences', es: 'Todas las sucursales' },
   staff_all_salary_types: { en: 'All salary types', ta: 'அனைத்து சம்பள வகைகள்', hi: 'सभी वेतन प्रकार', te: 'అన్ని జీతం రకాలు', kn: 'ಎಲ್ಲಾ ವೇತನ ವಿಧಗಳು', ml: 'എല്ലാ ശമ്പള തരങ്ങളും', ar: 'جميع أنواع الرواتب', fr: 'Tous les types de salaire', es: 'Todos los tipos de salario' },
-  staff_ph_search_emp: { en: 'Name, ID, or phone...', ta: 'பெயர், ஐடி அல்லது எண்...', hi: 'नाम, आईडी या फ़ोन...', te: 'పేరు, ఐడి లేదా ఫోన్...', kn: 'ಹೆಸರು, ಐಡಿ ಅಥವಾ ಫೋನ್...', ml: 'പേര്, ഐഡി അല്ലെങ്കിൽ ഫോൺ...', ar: 'الاسم أو الرقم أو الهاتف...', fr: 'Nom, ID ou téléphone...', es: 'Nombre, ID o teléfono...' },
+  staff_ph_search_emp: { en: 'Name or ID...', ta: 'பெயர் அல்லது ஐடி...', hi: 'नाम या आईडी...', te: 'పేరు లేదా ఐడి...', kn: 'ಹೆಸರು ಅಥವಾ ಐಡಿ...', ml: 'പേര് അല്ലെങ്കിൽ ഐഡി...', ar: 'الاسم أو المعرف...', fr: 'Nom ou ID...', es: 'Nombre o ID...' },
   staff_no_employees: { en: 'No employees found.', ta: 'ஊழியர்கள் இல்லை.', hi: 'कोई कर्मचारी नहीं मिला।', te: 'ఉద్యోగులు కనుగొనబడలేదు.', kn: 'ಯಾವುದೇ ಉದ್ಯೋಗಿಗಳು ಕಂಡುಬಂದಿಲ್ಲ.', ml: 'ജീവനക്കാരെ കണ്ടെത്തിയില്ല.', ar: 'لم يتم العثور على موظفين.', fr: 'Aucun employé trouvé.', es: 'No se encontraron empleados.' },
 
   // Documents Page

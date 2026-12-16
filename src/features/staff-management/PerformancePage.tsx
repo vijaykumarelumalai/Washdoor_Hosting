@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
 import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import StaffExportBar from './StaffExportBar';
 import { useStaff } from './staffStore';
 import { logAudit } from './auditStore';
 import StaffSelect from './StaffSelect';
@@ -18,9 +19,12 @@ const KEY = 'washdoor_perf_v1';
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
 
 const score = (r: Review): number => (r.quality + r.punctuality + r.feedback + r.onTime / 20) / 4;
+const displayScore = (r: Review): number => Number(score(r).toFixed(1));
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-const grade = (n: number): [string, string] =>
-  n >= 4 ? ['Excellent', 't-present'] : n >= 3 ? ['Good', 't-leave'] : ['Needs improvement', 't-absent'];
+const grade = (n: number): [string, string] => {
+  const rounded = Number(n.toFixed(1));
+  return rounded >= 4 ? ['Excellent', 't-present'] : rounded >= 3 ? ['Good', 't-leave'] : ['Needs improvement', 't-absent'];
+};
 
 function seed(staff: StaffMember[]): Review[] {
   const period = new Date().toISOString().slice(0, 7);
@@ -79,7 +83,6 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
   const top = done.reduce<Review | null>((best, r) => (!best || score(r) > score(best) ? r : best), null);
   const pending = active.filter(s => !reviewOf(s.id)).length;
   const person = staff.find(s => s.id === formFor);
-  const selReview = selId ? reviewOf(selId) : undefined;
   const topPerson = top ? staff.find(s => s.id === top.staffId) : undefined;
   const filteredStaff = staff.filter(s => !q || (s.name + s.code + s.dept).toLowerCase().includes(q.toLowerCase()));
 
@@ -150,6 +153,27 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
       </Fld>
     );
 
+  const exportHead = ['Code', 'Employee', 'Department', 'Attendance', 'Orders', 'On-time %', 'Quality', 'Punctuality', 'Feedback', 'Rating', 'Grade', 'Remarks'];
+  const exportRows: (string | number)[][] = filteredStaff.map(s => {
+    const r = reviewOf(s.id);
+    const val = r ? displayScore(r) : null;
+    const [gLabel] = val !== null ? grade(val) : ['Pending'];
+    return [
+      s.code,
+      s.name,
+      s.dept || '-',
+      attendancePct(s),
+      r ? r.orders : '-',
+      r ? `${r.onTime}%` : '-',
+      r ? r.quality : '-',
+      r ? r.punctuality : '-',
+      r ? r.feedback : '-',
+      val !== null ? val.toFixed(1) : 'Pending',
+      gLabel,
+      r ? r.remarks || '-' : '-',
+    ];
+  });
+
   return (
     <>
       <div className="att-stats">
@@ -187,7 +211,18 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
         </div>
       </div>
 
-      <Card title={`${t('staff_perf_title', 'Performance Reviews')} (${period})`} icon={<Icon name="overtime" size={16} />}>
+      <Card
+        title={`${t('staff_perf_title', 'Performance Reviews')} (${period})`}
+        icon={<Icon name="overtime" size={16} />}
+        right={
+          <StaffExportBar
+            filenameBase={`staff-performance-${period}`}
+            title={`Washdoor Staff Performance (${period})`}
+            head={exportHead}
+            rows={exportRows}
+          />
+        }
+      >
         <Tbl
           head={[
             t('staff_col_employee', 'Employee'),
@@ -200,9 +235,64 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
           ]}
           defaultPageSize={10}
           empty={t('staff_no_employees', 'No employees match the filter.')}
+          rowClasses={filteredStaff.map(s => (selId === s.id ? 'staff-org-row-open' : ''))}
+          renderExpandedRow={idx => {
+            const s = filteredStaff[idx];
+            if (!s || selId !== s.id) return null;
+            const r = reviewOf(s.id);
+            if (!r) return null;
+            const val = displayScore(r);
+            const [gLabel, gCls] = grade(val);
+            return (
+              <div className="staff-org-detail-card">
+                <div className="staff-org-detail-head">
+                  <div className="staff-org-detail-title">
+                    <span className="staff-avatar">{initials(s.name)}</span>
+                    <div>
+                      <b>{s.name}</b>
+                      <span className="staff-org-detail-code">{s.code}</span>
+                    </div>
+                  </div>
+                  <div className="att-inline">
+                    <span className={`att-badge ${gCls}`}>{val.toFixed(1)} · {gLabel}</span>
+                    <button type="button" className="mini" onClick={() => setSelId('')} aria-label={`Hide remarks for ${s.name}`}>
+                      <Icon name="close" size={12} /> {t('staff_hide', 'Hide')}
+                    </button>
+                  </div>
+                </div>
+                <div className="staff-org-detail-grid">
+                  <div className="staff-org-detail-item">
+                    <span>Quality</span>
+                    <strong>{r.quality} / 5</strong>
+                  </div>
+                  <div className="staff-org-detail-item">
+                    <span>Punctuality</span>
+                    <strong>{r.punctuality} / 5</strong>
+                  </div>
+                  <div className="staff-org-detail-item">
+                    <span>Customer Feedback</span>
+                    <strong>{r.feedback} / 5</strong>
+                  </div>
+                  <div className="staff-org-detail-item">
+                    <span>Orders Handled</span>
+                    <strong>{r.orders}</strong>
+                  </div>
+                  <div className="staff-org-detail-item">
+                    <span>On-Time Rate</span>
+                    <strong>{r.onTime}%</strong>
+                  </div>
+                  <div className="staff-org-detail-item staff-perf-remarks-wide">
+                    <span>Remarks</span>
+                    <strong>{r.remarks || 'No remarks added'}</strong>
+                  </div>
+                </div>
+              </div>
+            );
+          }}
           rows={filteredStaff.map(s => {
             const r = reviewOf(s.id);
-            const [gLabel, gCls] = r ? grade(score(r)) : ['', ''];
+            const val = r ? displayScore(r) : null;
+            const [gLabel, gCls] = val !== null ? grade(val) : ['', ''];
             return [
               <div className="staff-emp" key={s.id}>
                 <span className="staff-avatar">{initials(s.name)}</span>
@@ -215,7 +305,7 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
               attendancePct(s),
               r ? r.orders : '-',
               r ? `${r.onTime}%` : '-',
-              r ? <span className={`att-badge ${gCls}`}>{score(r).toFixed(1)} · {gLabel}</span> : <span className="att-badge">Pending</span>,
+              val !== null ? <span className={`att-badge ${gCls}`}>{val.toFixed(1)} · {gLabel}</span> : <span className="att-badge">Pending</span>,
               <div className="att-inline">
                 <button type="button" className="mini" onClick={() => startReview(s)}>
                   <Icon name="edit" size={13} /> {r ? t('staff_edit', 'Edit') : t('staff_perf_review_btn', 'Review')}
@@ -229,13 +319,6 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
             ];
           })}
         />
-
-        {selId && selReview && (
-          <div className="att-preview-line" style={{ marginTop: 12 }}>
-            <b>{staff.find(s => s.id === selId)?.name}</b>
-            {` • Quality ${selReview.quality}/5 • Punctuality ${selReview.punctuality}/5 • Feedback ${selReview.feedback}/5 • Remarks: ${selReview.remarks || 'none'}`}
-          </div>
-        )}
       </Card>
 
       {d && person && (

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildGmailComposeUrl, isValidEmailAddress } from '../utils/validation.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -89,6 +90,15 @@ test('Code Merge Step 2: CustomerManagement, POS/SideEditPanel staff IDs, and Cu
   assert.match(cm, /targetObj\.customer_id \|\| targetObj\.customerId \|\| targetObj\.customer_code \|\| targetObj\.id/);
   assert.match(cm, /document\.execCommand\('copy'\)/);
   assert.match(cm, /wa\.me/);
+  assert.match(cm, /buildGmailComposeUrl/);
+  assert.match(cm, /isValidEmailAddress/);
+  assert.match(cm, /Invalid email address/);
+  assert.equal(isValidEmailAddress('test'), false);
+  assert.equal(isValidEmailAddress('ganesh@gmail.com'), true);
+  const gmailUrl = buildGmailComposeUrl('ganesh@gmail.com', { custId: 'CUST-00059', name: 'ganesh' });
+  assert.match(gmailUrl, /^https:\/\/mail\.google\.com\/mail\/\?/);
+  assert.match(gmailUrl, /view=cm/);
+  assert.match(gmailUrl, /to=ganesh%40gmail\.com/);
 
   // SideEditPanel.jsx & POSModule.jsx: attend_staff_id & assigned_pickup_person_id persistence
   assert.match(sideEdit, /attend_staff_id:\s*attendStaffId \|\| null/);

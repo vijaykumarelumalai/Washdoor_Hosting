@@ -457,6 +457,15 @@
   gap: 9px;
 }
 
+.att .staff-doc-card.is-invalid {
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad-bg) 45%, var(--soft));
+}
+
+.att .staff-doc-card.is-invalid .staff-doc-upload {
+  border-color: var(--bad);
+}
+
 .att .staff-doc-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -910,6 +919,30 @@
   border: 1px solid color-mix(in srgb, var(--bad) 30%, transparent);
   color: var(--bad);
   font-weight: 600;
+}
+
+.att.staff-root .staff-export-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.att.staff-root.staff-root.staff-root button.mini.staff-export-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.att.staff-root.staff-root.staff-root button.mini.staff-export-btn svg {
+  flex-shrink: 0;
 }
 
 .att.staff-root .att-modal {
@@ -1389,7 +1422,7 @@
   gap: 10px;
   padding: 12px;
   border-radius: 12px;
-  border: 1px solid var(--bd);
+  border: 1px solid var(--line);
   background: var(--card);
 }
 
@@ -1477,7 +1510,7 @@
 
 .att.staff-root .staff-vp-card {
   border-radius: 12px;
-  border: 1px solid var(--bd);
+  border: 1px solid var(--line);
   border-top-width: 3px;
   background: var(--card);
   padding: 14px 15px;
@@ -1497,7 +1530,7 @@
   align-items: center;
   gap: 8px;
   padding-bottom: 8px;
-  border-bottom: 1px dashed var(--bd);
+  border-bottom: 1px dashed var(--line);
 }
 
 .att.staff-root .staff-vp-sec-badge {
@@ -1606,7 +1639,7 @@
   padding: 9px 11px;
   border-radius: 10px;
   background: var(--soft);
-  border: 1px solid var(--bd);
+  border: 1px solid var(--line);
 }
 
 .att.staff-root .staff-vp-crm-meta {
@@ -1636,7 +1669,7 @@
 .att.staff-root .staff-vp-crm-badge.is-off {
   background: var(--soft);
   color: var(--mut);
-  border: 1px solid var(--bd);
+  border: 1px solid var(--line);
 }
 
 .att.staff-root .staff-vp-perm-pills {
@@ -2362,5 +2395,173 @@
   }
   .att.staff-root .staff-vp-kpis {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Organization inline member details expansion */
+.att.staff-root tr.staff-org-row-open > td {
+  background: color-mix(in srgb, var(--brand) 6%, var(--card));
+  border-bottom-color: transparent;
+}
+
+.att.staff-root tr.att-expanded-row > td {
+  padding: 0 12px 14px;
+  background: color-mix(in srgb, var(--brand) 4%, var(--soft));
+  border-bottom: 1px solid var(--line);
+}
+
+.att.staff-root .staff-org-detail-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--line));
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.att.staff-root .staff-org-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.att.staff-root .staff-org-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.att.staff-root .staff-org-detail-title > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.att.staff-root .staff-org-detail-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 11px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.att.staff-root .staff-org-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.att.staff-root .staff-org-detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.att.staff-root .staff-org-detail-item span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mut);
+}
+
+.att.staff-root .staff-org-detail-item strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.att.staff-root .staff-org-detail-item.staff-perf-remarks-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 720px) {
+  .att.staff-root .staff-org-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 460px) {
+  .att.staff-root .staff-org-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Staff Management Print Layout */
+@media print {
+  body:has(.staff-root) .topbar,
+  body:has(.staff-root) .sidebar,
+  body:has(.staff-root) .sidebar-overlay,
+  body:has(.staff-root) .staff-filter-bar,
+  body:has(.staff-root) .staff-export-bar,
+  body:has(.staff-root) .staff-sensitive-banner,
+  body:has(.staff-root) .att-side,
+  body:has(.staff-root) .att-pag,
+  body:has(.staff-root) .att-toast,
+  body:has(.staff-root) .att-modal-overlay,
+  body:has(.staff-root) .no-print {
+    display: none !important;
+  }
+
+  html:has(.staff-root),
+  body:has(.staff-root),
+  body:has(.staff-root) .app,
+  body:has(.staff-root) .main {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(.staff-root) .att.staff-root {
+    display: block !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(.staff-root) .att.staff-root .att-main,
+  body:has(.staff-root) .att.staff-root .att-card,
+  body:has(.staff-root) .att.staff-root .att-tbl-wrap,
+  body:has(.staff-root) .att.staff-root .att-scroll {
+    display: block !important;
+    width: 100% !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(.staff-root) .att.staff-root table {
+    width: 100% !important;
+    table-layout: auto !important;
+    border-collapse: collapse !important;
+  }
+
+  body:has(.staff-root) .att.staff-root th,
+  body:has(.staff-root) .att.staff-root td {
+    white-space: normal !important;
+    word-break: break-word !important;
+    font-size: 11px !important;
+    padding: 6px 8px !important;
+    color: #000000 !important;
   }
 }

@@ -39,6 +39,8 @@ const DOC_TYPES: { type: string; required: boolean }[] = [
   { type: 'Employment agreement', required: false },
 ];
 
+type DocFieldKey = 'doc:Aadhaar' | 'doc:PAN' | 'doc:Address proof';
+
 type FieldKey =
   | 'code'
   | 'name'
@@ -61,7 +63,11 @@ type FieldKey =
   | 'ifsc'
   | 'upiId'
   | 'upiMobile'
-  | 'username';
+  | 'username'
+  | DocFieldKey;
+
+const docFieldKey = (docType: string): DocFieldKey => `doc:${docType}` as DocFieldKey;
+const REQUIRED_DOC_KEYS: DocFieldKey[] = DOC_TYPES.filter(d => d.required).map(d => docFieldKey(d.type));
 
 const makeEmpty = (defaultCode: string): StaffFormData => ({
   code: defaultCode,
@@ -211,6 +217,14 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       if (!u) return 'Username is required when CRM access is enabled.';
       if (existingUsernames.includes(u.toLowerCase())) return `Username "${u}" is already in use.`;
     }
+    if (key.startsWith('doc:')) {
+      const docType = key.slice(4);
+      const isReq = DOC_TYPES.some(d => d.type === docType && d.required);
+      const doc = data.documents.find(d => d.type === docType);
+      if (isReq && !doc?.fileName?.trim()) {
+        return `${docType} document is required.`;
+      }
+    }
     return '';
   }
 
@@ -219,6 +233,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       'code', 'name', 'phone', 'email', 'dob', 'refPhone', 'emergencyPhone',
       'dept', 'role', 'branchId', 'baseSalary', 'divisor', 'otRate', 'allowance',
       'pfUan', 'esiNumber', 'bankName', 'accountNo', 'ifsc', 'upiId', 'upiMobile', 'username',
+      ...REQUIRED_DOC_KEYS,
     ];
     const next: Partial<Record<FieldKey, string>> = {};
     keys.forEach(k => {
@@ -276,7 +291,19 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
   function setDoc(type: string, patch: Partial<StaffDocument>): void {
     const others = f.documents.filter(d => d.type !== type);
     const current = f.documents.find(d => d.type === type) ?? { type, fileName: '' };
-    set('documents', [...others, { ...current, ...patch }]);
+    const nextDocs = [...others, { ...current, ...patch }];
+    const nextData = { ...f, documents: nextDocs };
+    setF(nextData);
+    const dKey = docFieldKey(type);
+    if (dKey in fieldErrors) {
+      const msg = validateField(dKey, nextData);
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        if (msg) copy[dKey] = msg;
+        else delete copy[dKey];
+        return copy;
+      });
+    }
   }
 
   async function pickFile(type: string, file?: File): Promise<void> {
@@ -577,8 +604,14 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             {DOC_TYPES.map(d => {
               const doc = f.documents.find(x => x.type === d.type);
               const hasFile = Boolean(doc?.fileName);
+              const dKey = docFieldKey(d.type);
+              const docErr = d.required ? fieldErrors[dKey] : undefined;
               return (
-                <div key={d.type} className="staff-doc-card">
+                <div
+                  key={d.type}
+                  data-field={d.required ? dKey : undefined}
+                  className={`staff-doc-card${docErr ? ' is-invalid' : ''}`}
+                >
                   <div className="staff-doc-card-head">
                     <b>{d.type}</b>
                     <div className="att-inline">
@@ -588,7 +621,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                   </div>
                   <div className="staff-doc-upload">
                     <label className="mini">
-                      <Icon name="download" size={13} />
+                      <Icon name="upload" size={13} />
                       {hasFile ? 'Replace' : 'Upload'}
                       <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" onChange={e => { void pickFile(d.type, e.target.files?.[0]); e.target.value = ''; }} />
                     </label>
@@ -601,6 +634,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                       </button>
                     )}
                   </div>
+                  {docErr && <span className="staff-fld-err" role="alert">{docErr}</span>}
                   <Fld label="Expiry date (if any)">
                     <input type="date" value={doc?.expiry ?? ''} onChange={e => setDoc(d.type, { expiry: e.target.value })} />
                   </Fld>

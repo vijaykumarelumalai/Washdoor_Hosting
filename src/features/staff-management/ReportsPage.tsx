@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { branchName, useAttendanceDb } from '../attendance/attendanceEngine';
-import { Card, ExportBar, Icon, Tbl } from '../attendance/attendanceUi';
+import { Card, Icon, Tbl } from '../attendance/attendanceUi';
+import StaffExportBar from './StaffExportBar';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffMember, StaffStatus } from './staff.types';
@@ -252,7 +253,7 @@ export default function ReportsPage(): ReactNode {
         title={t(report.titleKey, report.title)}
         icon={<Icon name="reports" size={16} />}
         right={
-          <ExportBar
+          <StaffExportBar
             filenameBase={`staff-${report.key}-report`}
             title={`Washdoor Staff Report: ${report.title}`}
             head={exportData.cols}

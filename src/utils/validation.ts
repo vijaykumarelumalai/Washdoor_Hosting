@@ -297,3 +297,23 @@ export function validateBusinessProfile(data: Partial<StoreSettings> = {}): Busi
 
   return errors;
 }
+
+export function isValidEmailAddress(email: string | null | undefined): boolean {
+  const clean = String(email || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+}
+
+export function buildGmailComposeUrl(
+  email: string,
+  opts?: { custId?: string; name?: string }
+): string {
+  const clean = String(email || '').trim();
+  const params = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    to: clean,
+    su: `Washdoor Laundry Service${opts?.custId ? ` — ${opts.custId}` : ''}`,
+    body: `Hi ${opts?.name || 'Customer'},\n\n`,
+  });
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}

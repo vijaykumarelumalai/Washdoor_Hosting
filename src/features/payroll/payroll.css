@@ -217,12 +217,12 @@
 .pay .t-selected { background: var(--brand-soft); color: var(--brand); }
 
 @media print {
-  body * { visibility: hidden !important; }
-  .pay-print, .pay-print * { visibility: visible !important; }
-  .pay-print { position: absolute; left: 0; top: 0; width: 100%; padding: 0; border: 0; background: #fff; color: #000; }
-  .pay-print .pay-scroll { overflow: visible; }
-  .pay-print table { font-size: 10px; }
-  .pay-print th, .pay-print td { padding: 4px 6px; }
+  body:has(.pay-print) * { visibility: hidden !important; }
+  body:has(.pay-print) .pay-print, body:has(.pay-print) .pay-print * { visibility: visible !important; }
+  body:has(.pay-print) .pay-print { position: absolute; left: 0; top: 0; width: 100%; padding: 0; border: 0; background: #fff; color: #000; }
+  body:has(.pay-print) .pay-print .pay-scroll { overflow: visible; }
+  body:has(.pay-print) .pay-print table { font-size: 10px; }
+  body:has(.pay-print) .pay-print th, body:has(.pay-print) .pay-print td { padding: 4px 6px; }
   @page { size: landscape; margin: 12mm; }
 }
 

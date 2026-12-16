@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Card, ExportBar, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import StaffExportBar from './StaffExportBar';
 import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
 import {
   cleanPhoneInput,
   isValidMobile10,
+  sanitizeNumericAmountInput,
   validateBankAccountNo,
   validateEsiNumber,
   validateIfscCode,
@@ -29,6 +31,18 @@ const masked = (a: string): string => (a ? '**** ' + a.slice(-4) : '-');
 const hasBank = (s: StaffMember): boolean => Boolean((s.bankName && s.accountNo && s.ifsc) || s.upiId);
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
+function SalaryFld({ label, required, children }: { label: string; required?: boolean; children: ReactNode }): ReactNode {
+  return (
+    <label className={`att-fld${required ? ' is-req' : ''}`}>
+      <span>
+        {label}
+        {required && <em className="staff-req-mark" aria-hidden="true"> *</em>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
 function loadRev(): Revision[] {
   try {
     const raw = localStorage.getItem(REV_KEY);
@@ -50,6 +64,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
   const [draft, setDraft] = useState<Draft | null>(null);
   const [fieldErrs, setFieldErrs] = useState<{
     amount?: string;
+    payMode?: string;
     divisor?: string;
     otRate?: string;
     allowance?: string;
@@ -123,6 +138,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     const upiMob = cleanPhoneInput(draft.upiMobile);
     const nextErrs: typeof fieldErrs = {};
     if (!Number.isFinite(amt) || amt < 0 || draft.amount.trim() === '') nextErrs.amount = 'Enter a valid salary amount (0 or more).';
+    if (!draft.payMode.trim()) nextErrs.payMode = 'Pay mode is required.';
     if (!Number.isFinite(divisor) || divisor < 1 || draft.divisor.trim() === '') nextErrs.divisor = 'Divisor must be at least 1.';
     if (!Number.isFinite(otRate) || otRate < 0) nextErrs.otRate = 'Overtime rate cannot be negative.';
     if (!Number.isFinite(allowance) || allowance < 0) nextErrs.allowance = 'Allowance cannot be negative.';
@@ -130,13 +146,13 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     if (uanErr) nextErrs.pfUan = uanErr;
     const esiErr = validateEsiNumber(draft.esiNumber, draft.esiApplicable);
     if (esiErr) nextErrs.esiNumber = esiErr;
-    if ((acc || ifsc) && !bankName) nextErrs.bankName = 'Enter bank name for the provided account details.';
+    if (!bankName) nextErrs.bankName = 'Bank name is required.';
     const accErr = validateBankAccountNo(acc);
     if (accErr) nextErrs.accountNo = accErr;
-    else if ((bankName || ifsc) && !acc) nextErrs.accountNo = 'Account number is required with bank details.';
+    else if (!acc) nextErrs.accountNo = 'Account number is required.';
     const ifscErr = validateIfscCode(ifsc);
     if (ifscErr) nextErrs.ifsc = ifscErr;
-    else if ((bankName || acc) && !ifsc) nextErrs.ifsc = 'IFSC code is required with bank details.';
+    else if (!ifsc) nextErrs.ifsc = 'IFSC code is required.';
     const upiErr = validateUpiAddress(upiId);
     if (upiErr) nextErrs.upiId = upiErr;
     else if ((draft.upiApp.trim() || upiMob) && !upiId) nextErrs.upiId = 'UPI ID is required when UPI app or mobile is provided.';
@@ -250,7 +266,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
       <Card
         title={t('staff_sal_register', 'Salary & Bank Register')}
         icon={<Icon name="payroll" size={16} />}
-        right={<ExportBar filenameBase="salary-register" title="Washdoor Staff Salary Register" head={exportHead} rows={exportRows} />}
+        right={<StaffExportBar filenameBase="salary-register" title="Washdoor Staff Salary Register" head={exportHead} rows={exportRows} />}
       >
         <Tbl
           head={[
@@ -325,18 +341,37 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
                 </Fld>
                 <div className="staff-field-wrap">
                   <Fld label={`Amount (${currencySymbol})`}>
-                    <input className={fieldErrs.amount ? 'is-invalid' : ''} type="number" min={0} value={draft.amount} onChange={e => { setDraft({ ...draft, amount: e.target.value }); setFieldErrs(p => ({ ...p, amount: undefined })); }} />
+                    <input
+                      className={fieldErrs.amount ? 'is-invalid' : ''}
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={draft.amount}
+                      onChange={e => {
+                        const cleaned = sanitizeNumericAmountInput(e.target.value);
+                        setDraft({ ...draft, amount: cleaned });
+                        setFieldErrs(p => ({ ...p, amount: undefined }));
+                      }}
+                    />
                   </Fld>
                   {fieldErrs.amount && <span className="staff-fld-err" role="alert">{fieldErrs.amount}</span>}
                 </div>
-                <Fld label="Pay mode">
-                  <StaffSelect
-                    value={draft.payMode}
-                    onChange={v => setDraft({ ...draft, payMode: v })}
-                    options={['Bank Transfer', 'UPI', 'Cash', 'Cheque']}
-                    aria-label="Pay mode"
-                  />
-                </Fld>
+                <div className="staff-field-wrap">
+                  <SalaryFld label="Pay mode" required>
+                    <StaffSelect
+                      className={fieldErrs.payMode ? 'is-invalid' : ''}
+                      value={draft.payMode}
+                      onChange={v => {
+                        setDraft({ ...draft, payMode: v });
+                        setFieldErrs(p => ({ ...p, payMode: undefined }));
+                      }}
+                      placeholder="Select pay mode"
+                      options={['Bank Transfer', 'UPI', 'Cash', 'Cheque']}
+                      aria-label="Pay mode"
+                    />
+                  </SalaryFld>
+                  {fieldErrs.payMode && <span className="staff-fld-err" role="alert">{fieldErrs.payMode}</span>}
+                </div>
                 <div className="staff-field-wrap">
                   <Fld label="Divisor">
                     <input className={fieldErrs.divisor ? 'is-invalid' : ''} type="number" min={1} value={draft.divisor} onChange={e => { setDraft({ ...draft, divisor: e.target.value }); setFieldErrs(p => ({ ...p, divisor: undefined })); }} />
@@ -401,16 +436,16 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
               <div className="staff-subsec">Bank &amp; UPI Payment Details</div>
               <div className="staff-modal-grid">
                 <div className="staff-field-wrap">
-                  <Fld label="Bank name"><input className={fieldErrs.bankName ? 'is-invalid' : ''} value={draft.bankName} onChange={e => { setDraft({ ...draft, bankName: e.target.value }); setFieldErrs(p => ({ ...p, bankName: undefined })); }} /></Fld>
+                  <SalaryFld label="Bank name" required><input className={fieldErrs.bankName ? 'is-invalid' : ''} value={draft.bankName} onChange={e => { setDraft({ ...draft, bankName: e.target.value }); setFieldErrs(p => ({ ...p, bankName: undefined })); }} /></SalaryFld>
                   {fieldErrs.bankName && <span className="staff-fld-err" role="alert">{fieldErrs.bankName}</span>}
                 </div>
                 <Fld label="Account holder name"><input value={draft.accountHolder} onChange={e => setDraft({ ...draft, accountHolder: e.target.value })} /></Fld>
                 <div className="staff-field-wrap">
-                  <Fld label="Account number"><input className={fieldErrs.accountNo ? 'is-invalid' : ''} value={draft.accountNo} onChange={e => { setDraft({ ...draft, accountNo: e.target.value.replace(/\D/g, '') }); setFieldErrs(p => ({ ...p, accountNo: undefined })); }} /></Fld>
+                  <SalaryFld label="Account number" required><input className={fieldErrs.accountNo ? 'is-invalid' : ''} value={draft.accountNo} onChange={e => { setDraft({ ...draft, accountNo: e.target.value.replace(/\D/g, '') }); setFieldErrs(p => ({ ...p, accountNo: undefined })); }} /></SalaryFld>
                   {fieldErrs.accountNo && <span className="staff-fld-err" role="alert">{fieldErrs.accountNo}</span>}
                 </div>
                 <div className="staff-field-wrap">
-                  <Fld label="IFSC"><input className={fieldErrs.ifsc ? 'is-invalid' : ''} value={draft.ifsc} onChange={e => { setDraft({ ...draft, ifsc: e.target.value.toUpperCase() }); setFieldErrs(p => ({ ...p, ifsc: undefined })); }} /></Fld>
+                  <SalaryFld label="IFSC" required><input className={fieldErrs.ifsc ? 'is-invalid' : ''} value={draft.ifsc} onChange={e => { setDraft({ ...draft, ifsc: e.target.value.toUpperCase() }); setFieldErrs(p => ({ ...p, ifsc: undefined })); }} /></SalaryFld>
                   {fieldErrs.ifsc && <span className="staff-fld-err" role="alert">{fieldErrs.ifsc}</span>}
                 </div>
                 <Fld label="Bank branch"><input value={draft.bankBranch} onChange={e => setDraft({ ...draft, bankBranch: e.target.value })} /></Fld>
