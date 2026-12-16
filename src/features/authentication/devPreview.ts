@@ -19,7 +19,7 @@
 import { isLocalhostRuntime, isProductionRuntime } from '../../app/config/apiConfig.ts';
 import type { AuthUser } from '../../types/auth.ts';
 
-export const TEMP_DEV_PREVIEW_ENABLED = true;
+export const TEMP_DEV_PREVIEW_ENABLED = false;
 
 export interface DevPreviewOrderItem {
   id: string;

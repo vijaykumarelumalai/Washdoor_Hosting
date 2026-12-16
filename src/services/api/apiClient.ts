@@ -128,7 +128,7 @@ async function doFetch(path: string, options: ApiRequestOptions = {}): Promise<u
 
 if (
   options.method?.toUpperCase() === 'POST' &&
-  csrfProtectedPaths.includes(path)
+  !import.meta.env?.DEV && csrfProtectedPaths.includes(path)
 ) {
   const csrfResponse = await fetch(buildUrl('/auth/csrf'), {
     method: 'GET',
