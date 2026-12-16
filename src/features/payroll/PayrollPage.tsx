@@ -6,8 +6,6 @@ import {
   fetchPayrollDbFromSupabase,
   syncPayrollDbToSupabase,
 } from '../../services/hrAttendancePayrollService.ts';
-import { fetchEmployees, fetchNames } from '../../services/api/payrollApi';
-import { fetchPeriods, createPeriod, finalizePeriod, reopenPeriod, fetchWorkRecords, findApiPeriodId, updateWorkRecord, importAttendance } from '../../services/api/payrollApi';
 import {
   WORK_FIELDS,
   ZA,
@@ -56,14 +54,6 @@ const RS = '\u20B9';
 const money = (n: number) => `${RS}${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const num = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const plabel = (p: Period) => `${p.start} to ${p.end}`;
-const getErrMessage = (e: unknown, fallback: string): string => {
-  if (e && typeof e === 'object') {
-    const err = e as { userMessage?: unknown; message?: unknown };
-    if (typeof err.userMessage === 'string' && err.userMessage) return err.userMessage;
-    if (typeof err.message === 'string' && err.message) return err.message;
-  }
-  return fallback;
-};
 
 const MODELS: Model[] = ['monthly', 'weekly', 'daily', 'hourly', 'garment', 'delivery', 'contract'];
 const MODEL_NAME: Record<Model, string> = { monthly: 'Monthly salary', weekly: 'Weekly salary', daily: 'Daily wage', hourly: 'Hourly rate', garment: 'Garment-based', delivery: 'Delivery-based', contract: 'Contract' };
@@ -696,88 +686,35 @@ function PPeriods({ db, act, patch, p, all, ask }: V) {
   const [ns, setNs] = useState(cs);
   const [ne, setNe] = useState(ce);
   const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const reloadPeriods = async (selectId?: string) => {
-    const list = await fetchPeriods();
-    if (list.length > 0) {
-      patch(d => ({
-        ...d,
-        periods: list.map(x => {
-          const prev = d.periods.find(old => old.id === x.id);
-          return { ...x, snapshot: prev?.snapshot };
-        }),
-        activeId: selectId ?? (list.some(x => x.id === d.activeId) ? d.activeId : list[0].id),
-      }));
-    }
-  };
-
-  const create = async () => {
+  const create = () => {
     if (!ns || !ne || ns > ne) return setErr('The start date must be on or before the end date.');
     const clash = db.periods.find(x => ns <= x.end && ne >= x.start);
     if (clash) return setErr(`These dates overlap the existing period ${plabel(clash)}.`);
     setErr('');
-    setBusy(true);
-    try {
-      const created = await createPeriod(ns, ne);
-      await reloadPeriods(created.id);
-      act('activity', `Payroll period created: ${ns} to ${ne}`, d => d);
-    } catch (e: unknown) {
-      setErr(getErrMessage(e, 'Failed to create payroll period in PostgreSQL.'));
-    } finally {
-      setBusy(false);
-    }
+    const id = uid();
+    act('activity', `Payroll period created: ${ns} to ${ne}`, d => ({ ...d, periods: [...d.periods, { id, start: ns, end: ne, status: 'Open' as const }], activeId: id }));
   };
-
   const missing = all.filter(r => !db.work[k(p.id, r.empId)]).length;
-
   const finalize = () => ask({
     title: 'Finalize this payroll?',
     text: `${plabel(p)}: ${all.length} employees, gross ${money(sumOf(all, r => r.gross))}, net payable ${money(sumOf(all, r => r.net))}. The figures will be locked and you can then record payments.`,
     yes: 'Finalize payroll',
-  }, async () => {
-    setBusy(true);
-    try {
-      await finalizePeriod(p.id);
-      const snapshot = db.employees.map(e => calcRow(db, p, e));
-      patch(d => ({
-        ...d,
-        periods: d.periods.map(x => (x.id === p.id ? { ...x, status: 'Finalized' as const, finalizedAt: new Date().toLocaleString(), snapshot } : x)),
-      }));
-      act('activity', `Payroll finalized: ${plabel(p)}`, d => d);
-    } catch (e: unknown) {
-      setErr(getErrMessage(e, 'Failed to finalize period.'));
-    } finally {
-      setBusy(false);
-    }
-  });
-
-  const reopen = (x: Period) => ask({
-    title: 'Reopen this period?',
-    text: `${plabel(x)} will be unlocked so you can edit work data, earnings and deductions again.`,
-    yes: 'Reopen',
-  }, async () => {
-    setBusy(true);
-    try {
-      await reopenPeriod(x.id);
-      await reloadPeriods(x.id);
-      act('change', `Payroll reopened: ${plabel(x)}`, d => d);
-    } catch (e: unknown) {
-      setErr(getErrMessage(e, 'Failed to reopen period.'));
-    } finally {
-      setBusy(false);
-    }
-  });
-
+  }, () => act('activity', `Payroll finalized: ${plabel(p)}`, d => {
+    const per = d.periods.find(x => x.id === p.id) as Period;
+    const snapshot = d.employees.map(e => calcRow(d, per, e));
+    return { ...d, periods: d.periods.map(x => (x.id === p.id ? { ...x, status: 'Finalized' as const, finalizedAt: new Date().toLocaleString(), snapshot } : x)) };
+  }));
+  const reopen = (x: Period) => ask({ title: 'Reopen this period?', text: `${plabel(x)} will be unlocked so you can edit work data, earnings and deductions again.`, yes: 'Reopen' },
+    () => act('change', `Payroll reopened: ${plabel(x)}`, d => ({ ...d, periods: d.periods.map(y => (y.id === x.id ? { id: y.id, start: y.start, end: y.end, status: 'Open' as const } : y)) })));
   const hasPay = (x: Period) => db.payments.some(y => y.periodId === x.id);
   return (
     <>
-      <Card title="Payroll periods (PostgreSQL)">
+      <Card title="Payroll periods">
         <Tbl head={['Start date', 'End date', 'Days', 'Status', 'Finalized on', 'Action']}
           rows={[...db.periods].sort((a, b) => b.start.localeCompare(a.start)).map(x => [x.start, x.end, dayCount(x.start, x.end), <Badge t={x.status} />, x.finalizedAt ?? '-',
             <span className="pay-btns">
               {x.id === p.id ? <Badge t="Selected" /> : <button className="mini" onClick={() => patch(d => ({ ...d, activeId: x.id }))}>Select</button>}
-              {x.status === 'Finalized' && <button className="mini" disabled={busy || hasPay(x)} title={hasPay(x) ? 'Payments are recorded, so this period stays locked' : ''} onClick={() => reopen(x)}>Reopen</button>}
+              {x.status === 'Finalized' && <button className="mini" disabled={hasPay(x)} title={hasPay(x) ? 'Payments are recorded, so this period stays locked' : ''} onClick={() => reopen(x)}>Reopen</button>}
             </span>])} />
       </Card>
       <div className="pay-grid2">
@@ -789,7 +726,7 @@ function PPeriods({ db, act, patch, p, all, ask }: V) {
           </div>
           {p.status === 'Open' && missing > 0 && <div className="pay-lock tight"><Icon n="alert" size={16} /><span>{missing} employee{missing > 1 ? 's have' : ' has'} no work data yet and will get zero base pay.</span></div>}
           <p className="pay-note">Finalizing saves the figures as they are today and locks work, earnings and deductions. Payments can then be recorded.</p>
-          <button className="primary with-ic" disabled={busy || p.status === 'Finalized' || all.length === 0} onClick={finalize}><Icon n="lock" size={16} />{p.status === 'Finalized' ? 'Already finalized' : 'Finalize payroll'}</button>
+          <button className="primary with-ic" disabled={p.status === 'Finalized' || all.length === 0} onClick={finalize}><Icon n="lock" size={16} />{p.status === 'Finalized' ? 'Already finalized' : 'Finalize payroll'}</button>
         </Card>
         <Card title="Create a new period">
           <div className="pay-form">
@@ -799,7 +736,7 @@ function PPeriods({ db, act, patch, p, all, ask }: V) {
           <div className="pay-inline">
             <button className="mini" onClick={() => { setNs(cs); setNe(ce); }}>This month</button>
             <button className="mini" onClick={() => { const [a, b] = monthRange(addDays(cs, -1)); setNs(a); setNe(b); }}>Last month</button>
-            <button className="primary with-ic push" disabled={busy} onClick={create}><Icon n="plus" size={16} />Create period</button>
+            <button className="primary with-ic push" onClick={create}><Icon n="plus" size={16} />Create period</button>
           </div>
           {err && <p className="pay-err" role="alert">{err}</p>}
         </Card>
@@ -822,24 +759,7 @@ function readStaffLite(): StaffLite[] {
   return out;
 }
 const EMP_DIR_HEAD = ['Employee', 'Department', 'Branch', 'Pay model', 'Base rate', 'Allowance', 'OT rate', 'Pay mode'];
-function PEmployees({ branch, q }: V) {
-  const [apiEmps, setApiEmps] = useState<Awaited<ReturnType<typeof fetchEmployees>> | null>(null);
-  const [branchMap, setBranchMap] = useState<Record<string, string>>({});
-  useEffect(() => {
-    Promise.all([fetchEmployees(1, 100), fetchNames('branches'), fetchNames('departments')])
-      .then(([list, b, d]) => {
-        setBranchMap(b);
-        setApiEmps(list.map((e) => ({ ...e, branch: b[e.branch] ?? '-', department: d[e.department ?? ''] ?? '-' })));
-      })
-      .catch((err) => {
-        console.error(err);
-        setApiEmps([]);
-      });
-  }, []);
-  const s = q.trim().toLowerCase();
-  const selectedBranchName = branch ? (branchMap[branch] ?? branch) : '';
-  const sourceEmps = apiEmps ?? [];
-  const emps = sourceEmps.filter(e => (!selectedBranchName || e.branch === selectedBranchName) && (!s || `${e.name} ${e.code}`.toLowerCase().includes(s)));
+function PEmployees({ emps }: V) {
   const empCols = useTableColumns('pay_employee_directory', EMP_DIR_HEAD, {
     required: ['Employee'],
   });
@@ -870,8 +790,8 @@ function PEmployees({ branch, q }: V) {
     const payMode = e.profile?.payMode || 'Bank Transfer';
     return [
       <Emp name={e.name} code={e.code} />,
-      apiEmps ? e.department : dept,
-      apiEmps ? e.branch : branch,
+      dept,
+      branch,
       MODEL_NAME[e.model],
       `${money(e.rate)}${RATE_SUFFIX[e.model]}`,
       money(e.allowance),
@@ -882,7 +802,7 @@ function PEmployees({ branch, q }: V) {
   return (
     <Card
       className="pay-breakdown-card pay-emp-card"
-      title={apiEmps ? "Employee Directory (API)" : "Employee Directory"}
+      title="Employee Directory"
       right={
         <div className="pay-breakdown-controls">
           <span className="pay-count">{rows.length} shown</span>
@@ -1009,7 +929,7 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
       const kk = k(p.id, r.empId);
       const old = d.adj[kk] ?? ZA;
       const clearNet = f !== 'netOverride' ? { netOverride: null } : {};
-      const clearStat = (f === 'baseOverride' || f === 'otHours' || f === 'bonus' || f === 'allowance') ? { statutoryOverride: null } : {};
+      const clearStat = f === 'baseOverride' ? { statutoryOverride: null } : {};
       const nextD = {
         ...d,
         adj: { ...d.adj, [kk]: { ...old, [f]: n === null || n === undefined ? null : Math.max(0, n), ...clearStat, ...clearNet } },
@@ -1169,30 +1089,11 @@ function PStructure({ db, act, p, rows, locked, go }: V) {
   );
 }
 function PWork({ db, act, p, rows, locked, ask, go }: V) {
-  const [reloadTick, setReloadTick] = useState(0);
-  const [apiWork, setApiWork] = useState<{ emp: Awaited<ReturnType<typeof fetchEmployees>>; work: Awaited<ReturnType<typeof fetchWorkRecords>> } | null>(null);
-  useEffect(() => {
-    setApiWork(null);
-    findApiPeriodId(p.start, p.end).then(id => {
-      if (!id) { console.warn('No API period with dates', p.start, p.end); return; }
-      return Promise.all([fetchEmployees(1, 100), fetchWorkRecords(id)]).then(([emp, work]) => setApiWork({ emp, work }));
-    }).catch(console.error);
-  }, [p.start, p.end, reloadTick]);
-  const apiRows = apiWork ? apiWork.work.map(w => {
-    const e = apiWork.emp.find(x => x.id === w.employeeId);
-    const over = w.present !== w.src.present || w.absent !== w.src.absent || w.paid !== w.src.paid || w.hours !== w.src.hours || w.units !== w.src.units;
-    return [<Emp name={e?.name ?? w.employeeId} code={e?.code ?? ''} />, w.present, w.absent, w.paid, num(w.hours), num(w.units), <Badge t={over ? 'Overridden' : 'Synced'} />, <button className="mini with-ic" disabled={locked} onClick={() => edit(w.employeeId)}><Icon n="edit" size={14} />Edit</button>];
-  }) : [];
   const [sel, setSel] = useState('');
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
   const [draftWork, setDraftWork] = useState<Record<string, string>>({});
-  const apiRow = apiWork && sel ? (() => {
-    const w = apiWork.work.find(x => x.employeeId === sel);
-    const e = apiWork.emp.find(x => x.id === sel);
-    return w ? { empId: sel, name: e?.name ?? sel, code: e?.code ?? '', work: w } : undefined;
-  })() : undefined;
-  const row = apiWork ? apiRow : rows.find(r => r.empId === sel);
+  const row = rows.find(r => r.empId === sel);
   const state = (empId: string) => {
     const w = db.work[k(p.id, empId)];
     if (!w) return 'No data';
@@ -1201,23 +1102,6 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
   const doImport = () => {
     const att = readAttendance();
     if (!att) return ask({ title: 'No attendance data found', text: 'Nothing was found in this browser. Open the Attendance module first, then try again.', info: true });
-    if (apiWork) {
-      const fake = { ...db, employees: apiWork.emp, work: {}, adj: {} } as Db;
-      const r = syncWorkFromAttendance(fake, p, att);
-      const items = apiWork.emp.flatMap(e => {
-        const w = r.work[k(p.id, e.id)];
-        const cur = apiWork.work.find(x => x.employeeId === e.id);
-        return w ? [{ employeeId: e.id, present: w.present, absent: w.absent, paid: w.paid, hours: w.hours, units: cur?.units ?? w.units }] : [];
-      });
-      if (!items.length) return ask({ title: 'No matching employees', text: 'No employee names match between Payroll and Attendance. The names must be spelled the same in both.', info: true });
-      return ask({ title: 'Import from Attendance?', text: `${items.length} employee${items.length > 1 ? 's match' : ' matches'}. Present, absent, paid absence and hours will be synced.`, yes: 'Import' },
-        () => {
-          findApiPeriodId(p.start, p.end)
-            .then(id => (id ? importAttendance(id, items) : Promise.reject(new Error('API period not found'))))
-            .then(() => setReloadTick(n => n + 1))
-            .catch((e: unknown) => ask({ title: 'Import failed', text: getErrMessage(e, 'Error'), info: true }));
-        });
-    }
     const res = importWork(db, p, att);
     if (!res.matched) return ask({ title: 'No matching employees', text: 'No employee names match between Payroll and Attendance. The names must be spelled the same in both.', info: true });
     ask({ title: 'Import from Attendance?', text: `${res.matched} employee${res.matched > 1 ? 's match' : ' matches'}. Present, absent, paid absence, hours and approved OT will be synced for them.`, yes: 'Import' },
@@ -1227,8 +1111,7 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
       }));
   };
   const edit = (id: string) => {
-    const aw = apiWork?.work.find(x => x.employeeId === id);
-    const target = apiWork ? (aw ? { work: aw } : undefined) : rows.find(r => r.empId === id);
+    const target = rows.find(r => r.empId === id);
     setSel(id);
     setReason('');
     setErr('');
@@ -1257,17 +1140,6 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
       hours: parseCleanNum(draftWork.hours ?? '0'),
       units: parseCleanNum(draftWork.units ?? '0'),
     };
-    if (apiWork && apiRow) {
-      const cur = apiRow.work;
-      if (!WORK_FIELDS.some(([f]) => cur[f] !== vals[f])) return setSel('');
-      if (!reason.trim()) return setErr('Enter a reason for the change.');
-      setErr('');
-      findApiPeriodId(p.start, p.end)
-        .then(id => (id ? updateWorkRecord(id, apiRow.empId, vals, reason.trim()) : Promise.reject(new Error('API period not found'))))
-        .then(() => { setSel(''); setReason(''); setReloadTick(n => n + 1); })
-        .catch((e: unknown) => setErr(getErrMessage(e, 'Save failed')));
-      return;
-    }
     const diffs = WORK_FIELDS.filter(([f]) => (old ? old[f] : 0) !== vals[f]);
     if (!diffs.length) return setSel('');
     if (old && !reason.trim()) return setErr('Enter a reason for the change.');
@@ -1281,9 +1153,9 @@ function PWork({ db, act, p, rows, locked, ask, go }: V) {
   return (
     <>
       {locked && <Locked p={p} go={go} />}
-      <Card title={`Attendance and work for ${plabel(p)}${apiWork ? ' (API)' : ''}`} right={<button className="mini with-ic" disabled={locked} onClick={doImport}><Icon n="download" size={15} />Import from Attendance</button>}>
+      <Card title={`Attendance and work for ${plabel(p)}`} right={<button className="mini with-ic" disabled={locked} onClick={doImport}><Icon n="download" size={15} />Import from Attendance</button>}>
         <Tbl head={['Employee', 'Present', 'Absent', 'Paid absence', 'Hours', 'CRM units', 'Source', 'Action']} empty="No employees match the filters."
-          rows={apiWork ? apiRows : rows.map(r => [<Emp name={r.name} code={r.code} />, r.work.present, r.work.absent, r.work.paid, num(r.work.hours), num(r.work.units), <Badge t={state(r.empId)} />,
+          rows={rows.map(r => [<Emp name={r.name} code={r.code} />, r.work.present, r.work.absent, r.work.paid, num(r.work.hours), num(r.work.units), <Badge t={state(r.empId)} />,
             <button className="mini with-ic" disabled={locked} onClick={() => edit(r.empId)}><Icon n="edit" size={14} />Edit</button>])} />
       </Card>
       {row && !locked && (
@@ -1787,57 +1659,6 @@ export default function PayrollPage() {
   const p = (db.periods.find(x => x.id === db.activeId) ?? db.periods[0]) as Period;
 
   useEffect(() => {
-    Promise.all([fetchEmployees(1, 100), fetchNames('branches'), fetchNames('departments'), fetchPeriods()])
-      .then(([emps, bMap, dMap, periods]) => {
-        const mappedEmps = emps.map(e => ({
-          ...e,
-          branch: bMap[e.branch] ?? e.branch ?? '-',
-          department: dMap[e.department ?? ''] ?? e.department,
-        }));
-        const branchNames = Object.values(bMap);
-        patch(d => ({
-          ...d,
-          branches: branchNames.length ? branchNames : d.branches,
-          employees: mappedEmps.length ? mappedEmps : d.employees,
-          periods: periods.length ? periods : d.periods,
-          activeId: periods.length ? (periods.some(x => x.id === d.activeId) ? d.activeId : periods[0].id) : d.activeId,
-        }));
-      })
-      .catch(console.error);
-  }, [patch]);
-
-  useEffect(() => {
-    if (!p?.id || p.id === 'pc' || p.id === 'pp') return;
-    fetchWorkRecords(p.id)
-      .then(list => {
-        patch(d => {
-          const nextWork = { ...d.work };
-          for (const w of list) {
-            nextWork[k(p.id, w.employeeId)] = {
-              present: w.present,
-              absent: w.absent,
-              paid: w.paid,
-              hours: w.hours,
-              units: w.units,
-              src: w.src,
-            };
-          }
-          for (const emp of d.employees) {
-            const kk = k(p.id, emp.id);
-            if (!nextWork[kk]) {
-              const defDays = emp.model === 'weekly' ? (d.rules.weekDays || 6) : (d.rules.monthDays || 26);
-              const defHours = emp.model === 'hourly' ? defDays * (d.rules.hoursPerDay || 8) : 0;
-              const vals = { present: defDays, absent: 0, paid: 0, hours: defHours, units: 0 };
-              nextWork[kk] = { ...vals, src: { ...vals } };
-            }
-          }
-          return { ...d, work: nextWork };
-        });
-      })
-      .catch(console.error);
-  }, [p?.id, patch]);
-
-  useEffect(() => {
     if (!hydrated || p.status !== 'Open') return;
     const att = readAttendance();
     const targetPeriod: Period = { id: p.id, start: p.start, end: p.end, status: p.status };
@@ -1948,3 +1769,11 @@ export default function PayrollPage() {
     </div>
   );
 }
+
+
+
+
+
+
+
+

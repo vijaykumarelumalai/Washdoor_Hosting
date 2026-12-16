@@ -74,9 +74,9 @@ export function autoComputeAbsent(
 
 /** Computes statutory deduction percentage respecting individual PF and ESI flags when available. */
 export function getStatutoryPct(e: Employee, R: Rules): number {
-  const hasPf = e.profile ? e.profile.pfApplicable === 'Yes' : (e.statutory !== false || e.model === 'monthly');
-  const hasEsi = e.profile ? e.profile.esiApplicable === 'Yes' : (e.statutory !== false || e.model === 'monthly');
-  if (!hasPf && !hasEsi) return 0;
+  const hasPf = e.profile ? e.profile.pfApplicable === 'Yes' : e.statutory;
+  const hasEsi = e.profile ? e.profile.esiApplicable === 'Yes' : e.statutory;
+  if (!hasPf && !hasEsi && !e.statutory) return 0;
   return r2((hasPf ? R.pfPct : 0) + (hasEsi ? R.esiPct : 0));
 }
 
