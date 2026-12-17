@@ -12,7 +12,7 @@ import {
   deleteDocument,
   updateDocument,
 } from '@/services/employeeDocumentService';
-import { listStores, type StoreOption } from '@/services/storeService';
+import { getSharedStores, listStores, subscribeStores, type StoreOption } from '@/services/storeService';
 import {
   resolveReferenceIds,
   toCompensationRequest,
@@ -52,10 +52,12 @@ export function useStaffHydration(): {
   const employeesHook = useEmployees();
   const departmentsHook = useDepartments();
   const designationsHook = useStaffDesignations();
-  const [stores, setStores] = useState<StoreOption[]>([]);
+  const [stores, setStores] = useState<StoreOption[]>(() => getSharedStores());
   const [details, setDetails] = useState<Record<string, EmployeeDetails>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  useEffect(() => subscribeStores(setStores), []);
 
   const baseHydration = useMemo<StaffHydration>(
     () => ({
@@ -164,29 +166,45 @@ export function useStaffHydration(): {
 
   const createStaff = useCallback(
     async (data: Omit<StaffMember, 'id'>): Promise<StaffMember> => {
+      const code = data.code.trim().toUpperCase();
+      const duplicate = staff.find(member => member.code.trim().toUpperCase() === code);
+      if (duplicate) {
+        throw new Error(`Employee code ${data.code} already exists (${duplicate.name}). Refresh and use a different code; no new employee was created.`);
+      }
       const hydration = hydrationFor('');
       const ids = resolveReferenceIds(data, hydration);
       const employee = await employeesHook.create(toCreateEmployeeRequest(data, ids));
-      const [compensation, pf, esi] = await Promise.all([
-        updateCompensation(employee.id, toCompensationRequest(data, 0)),
-        updatePfProfile(employee.id, toPfProfileRequest(data, 0)),
-        updateEsiProfile(employee.id, toEsiProfileRequest(data, 0)),
-      ]);
-      await Promise.all(
-        data.documents
-          .filter(document => Boolean(document.storedFileId))
-          .map(document => createDocument(employee.id, toDocumentRequest(document))),
-      );
-      await reload();
-      return toStaffMember(employee, {
-        ...hydration,
-        compensation,
-        pf,
-        esi,
-        documents: data.documents,
-      });
+      try {
+        const [latestComp, latestPf, latestEsi] = await Promise.all([
+          getCompensation(employee.id).catch(() => undefined),
+          getPfProfile(employee.id).catch(() => undefined),
+          getEsiProfile(employee.id).catch(() => undefined),
+        ]);
+        const [compensation, pf, esi] = await Promise.all([
+          updateCompensation(employee.id, toCompensationRequest(data, latestComp?.version ?? 0)),
+          updatePfProfile(employee.id, toPfProfileRequest(data, latestPf?.version ?? 0)),
+          updateEsiProfile(employee.id, toEsiProfileRequest(data, latestEsi?.version ?? 0)),
+        ]);
+        const createdDocs = await Promise.all(
+          data.documents
+            .filter(document => Boolean(document.storedFileId))
+            .map(document => createDocument(employee.id, toDocumentRequest(document))),
+        );
+        await reload();
+        return toStaffMember(employee, {
+          ...hydration,
+          compensation,
+          pf,
+          esi,
+          documents: createdDocs,
+        });
+      } catch (caught) {
+        const reason = staffErrorMessage(caught);
+        await reload();
+        throw new Error(`Employee ${employee.employeeCode} was created, but saving profile/documents failed: ${reason}. Open the employee to complete setup; it was not created again.`);
+      }
     },
-    [employeesHook, hydrationFor, reload],
+    [employeesHook, hydrationFor, reload, staff],
   );
 
   const updateStaff = useCallback(
@@ -199,40 +217,66 @@ export function useStaffHydration(): {
         id,
         toUpdateEmployeeRequest(merged, resolveReferenceIds(merged, hydration), current.rowVersion ?? 0),
       );
+
+      const [latestComp, latestPf, latestEsi] = await Promise.all([
+        getCompensation(id).catch(() => undefined),
+        getPfProfile(id).catch(() => undefined),
+        getEsiProfile(id).catch(() => undefined),
+      ]);
+
       const promises: Promise<unknown>[] = [];
-      if (changes.salaryType !== undefined || changes.baseSalary !== undefined || changes.bankName !== undefined) {
-        promises.push(updateCompensation(id, toCompensationRequest(merged, current.compensationVersion ?? 0)));
+      const compKeys = ['salaryType','baseSalary','payMode','divisor','otRate','allowance','bankName','accountHolder','accountNo','ifsc','bankBranch','upiApp','upiId','upiMobile'] as const;
+      const compTouched = compKeys.some(key => (merged as any)[key] !== (current as any)[key]);
+      if (compTouched) {
+        const compVersion = latestComp?.version ?? current.compensationVersion ?? 0;
+        promises.push(updateCompensation(id, toCompensationRequest(merged, compVersion)));
       }
-      if (changes.pfApplicable !== undefined || changes.pfUan !== undefined || changes.pfMemberId !== undefined) {
-        promises.push(updatePfProfile(id, toPfProfileRequest(merged, current.pfVersion ?? 0)));
+      const pfKeys = ['pfApplicable','pfUan','pfMemberId'] as const;
+      const pfTouched = pfKeys.some(key => (merged as any)[key] !== (current as any)[key]);
+      if (pfTouched) {
+        const pfVersion = latestPf?.version ?? current.pfVersion ?? 0;
+        promises.push(updatePfProfile(id, toPfProfileRequest(merged, pfVersion)));
       }
-      if (changes.esiApplicable !== undefined || changes.esiNumber !== undefined) {
-        promises.push(updateEsiProfile(id, toEsiProfileRequest(merged, current.esiVersion ?? 0)));
+      const esiKeys = ['esiApplicable','esiNumber'] as const;
+      const esiTouched = esiKeys.some(key => (merged as any)[key] !== (current as any)[key]);
+      if (esiTouched) {
+        const esiVersion = latestEsi?.version ?? current.esiVersion ?? 0;
+        promises.push(updateEsiProfile(id, toEsiProfileRequest(merged, esiVersion)));
       }
       if (changes.documents) {
         const previous = hydration.documents ?? [];
-        const nextIds = new Set(changes.documents.map(document => document.storedFileId).filter(Boolean));
+        const nextByType = new Map(changes.documents.filter(d => d.storedFileId).map(d => [d.type, d]));
         for (const document of previous) {
           if (!document.id) continue;
-          if (!nextIds.has(document.storedFileId)) {
+          const next = nextByType.get(document.documentType);
+          if (!next) {
+            promises.push(deleteDocument(id, document.id));
+            continue;
+          }
+          if (next.storedFileId && next.storedFileId !== document.storedFileId) {
             promises.push(deleteDocument(id, document.id));
           }
         }
         for (const document of changes.documents) {
           if (!document.storedFileId) continue;
-          const existing = previous.find(doc => doc.storedFileId === document.storedFileId);
-          if (existing?.id) {
-            if (existing.expiry !== document.expiry) {
-              promises.push(updateDocument(id, existing.id, { expiryDate: document.expiry }));
+          const sameId = previous.find(doc => doc.id && doc.storedFileId === document.storedFileId);
+          if (sameId?.id) {
+            if ((sameId.expiryDate?.slice(0,10) ?? '') !== (document.expiry ?? '')) {
+              promises.push(updateDocument(id, sameId.id, { expiryDate: document.expiry || undefined }));
             }
-          } else {
+            continue;
+          }
+          const sameType = previous.find(doc => doc.id && doc.documentType === document.type);
+          if (sameType?.id && sameType.storedFileId !== document.storedFileId) {
+            promises.push(createDocument(id, toDocumentRequest(document)));
+          } else if (!sameType) {
             promises.push(createDocument(id, toDocumentRequest(document)));
           }
         }
       }
       await Promise.all(promises);
       await reload();
-      return toStaffMember(employee, hydration);
+      return toStaffMember(employee, { ...hydration, compensation: latestComp ?? hydration.compensation, pf: latestPf ?? hydration.pf, esi: latestEsi ?? hydration.esi });
     },
     [staff, hydrationFor, employeesHook, reload],
   );

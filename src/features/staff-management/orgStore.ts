@@ -1,8 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { useDepartments } from '../../hooks/staff/useDepartments';
 import { useStaffDesignations } from '../../hooks/staff/useStaffDesignations';
-import { listStores, type StoreOption } from '@/services/storeService';
+import {
+  createStore as createStoreApi,
+  deleteStore as deleteStoreApi,
+  getSharedStores,
+  refreshStoresWithRetry,
+  subscribeStores,
+  updateStore as updateStoreApi,
+  type CreateStoreRequest,
+  type StoreOption,
+} from '@/services/storeService';
 
 export type CrmLevel = 'None' | 'Limited' | 'Full';
 
@@ -20,23 +29,6 @@ export interface OrgRole {
   active: boolean;
 }
 
-interface BranchManagerState {
-  branchManagers: Record<string, string>;
-}
-
-const STORAGE_KEY = 'washdoor_org_v1';
-
-function loadBranchManagers(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<BranchManagerState>;
-    return parsed.branchManagers && typeof parsed.branchManagers === 'object' ? parsed.branchManagers : {};
-  } catch {
-    return {};
-  }
-}
-
 function toCrmLevel(value: string): CrmLevel {
   return value === 'Limited' || value === 'Full' ? value : 'None';
 }
@@ -46,6 +38,42 @@ function codeFrom(name: string, prefix: string): string {
   return `${letters}-${Date.now().toString(36).toUpperCase()}`;
 }
 
+function buildStoreKey(name: string, existingStores: StoreOption[], explicitKey?: string, forceUniqueSuffix = false): string {
+  const keyBase = (explicitKey || name)
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 36) || 'BRANCH';
+  const baseUpper = keyBase.toUpperCase();
+  if (forceUniqueSuffix) {
+    return `${baseUpper.slice(0, 36)}_${Date.now().toString(36).toUpperCase()}`.slice(0, 50);
+  }
+  let candidate = baseUpper;
+  let suffix = 1;
+  const existingKeys = new Set(existingStores.map(store => (store.code || '').trim().toUpperCase()).filter(Boolean));
+  while (existingKeys.has(candidate)) {
+    suffix += 1;
+    candidate = `${baseUpper.slice(0, 42)}_${suffix}`.slice(0, 50);
+  }
+  return candidate;
+}
+
+function isStoreKeyConflict(error: unknown): boolean {
+  const status = (error as { status?: number })?.status;
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return status === 409 && /store key/i.test(msg);
+}
+
+function extractBranchManagerMap(stores: StoreOption[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const store of stores) {
+    const rawId = store.settingsJson?.branchManagerEmployeeId;
+    if (typeof rawId === 'string' && rawId.trim()) {
+      map[store.id] = rawId.trim();
+    }
+  }
+  return map;
+}
+
 export function useOrg(): {
   departments: OrgDepartment[];
   roles: OrgRole[];
@@ -53,43 +81,44 @@ export function useOrg(): {
   stores: StoreOption[];
   loading: boolean;
   error: string;
+  reloadStores: () => Promise<StoreOption[]>;
   saveDepartment: (dept: OrgDepartment) => Promise<void>;
   removeDepartment: (id: string) => Promise<void>;
   saveRole: (role: OrgRole) => Promise<void>;
   removeRole: (id: string) => Promise<void>;
-  setBranchManager: (branchId: string, staffId: string) => void;
+  createBranch: (input: { name: string; storeKey?: string; branchManagerEmployeeId?: string }) => Promise<StoreOption>;
+  updateBranch: (id: string, input: { name: string; branchManagerEmployeeId?: string }) => Promise<StoreOption>;
+  removeBranch: (id: string) => Promise<void>;
 } {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const departmentsHook = useDepartments();
   const designationsHook = useStaffDesignations();
-  const [branchManagers, setBranchManagersState] = useState<Record<string, string>>(loadBranchManagers);
-  const [stores, setStores] = useState<StoreOption[]>([]);
+  const [stores, setStores] = useState<StoreOption[]>(() => getSharedStores());
+  const [storeError, setStoreError] = useState('');
+
+  useEffect(() => subscribeStores(setStores), []);
+
+  const reloadStores = useCallback(async (): Promise<StoreOption[]> => {
+    if (authLoading || !isAuthenticated) {
+      setStores([]);
+      return [];
+    }
+    const list = await refreshStoresWithRetry();
+    setStoreError('');
+    return list;
+  }, [authLoading, isAuthenticated]);
 
   useEffect(() => {
     if (authLoading || !isAuthenticated) {
       if (!authLoading && !isAuthenticated) setStores([]);
-      return undefined;
+      return;
     }
-    let cancelled = false;
-    listStores()
-      .then(list => {
-        if (!cancelled) setStores(list);
-      })
-      .catch(() => {
-        if (!cancelled) setStores([]);
+    void refreshStoresWithRetry()
+      .then(() => setStoreError(''))
+      .catch(caught => {
+        setStoreError(caught instanceof Error ? caught.message : 'Unable to load branches.');
       });
-    return () => {
-      cancelled = true;
-    };
   }, [authLoading, isAuthenticated]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ branchManagers }));
-    } catch {
-      /* ignore */
-    }
-  }, [branchManagers]);
 
   const departments: OrgDepartment[] = departmentsHook.departments.map(department => ({
     id: department.id,
@@ -104,6 +133,8 @@ export function useOrg(): {
     crmAccess: toCrmLevel(designation.defaultCrmAccess),
     active: designation.active !== false,
   }));
+
+  const branchManagers = extractBranchManagerMap(stores);
 
   const saveDepartment = async (dept: OrgDepartment): Promise<void> => {
     const exists = departmentsHook.departments.some(d => d.id === dept.id);
@@ -149,8 +180,77 @@ export function useOrg(): {
     await designationsHook.remove(id);
   };
 
-  const setBranchManager = (branchId: string, staffId: string): void => {
-    setBranchManagersState(previous => ({ ...previous, [branchId]: staffId }));
+  const createBranch = async (input: {
+    name: string;
+    storeKey?: string;
+    branchManagerEmployeeId?: string;
+  }): Promise<StoreOption> => {
+    const name = input.name.trim();
+    if (!name) throw new Error('Branch name is required.');
+    const currentStores = getSharedStores();
+    const duplicate = currentStores.find(store => store.name.trim().toLowerCase() === name.toLowerCase());
+    if (duplicate) throw new Error(`Branch "${name}" already exists.`);
+
+    const stateCode = currentStores.find(s => s.stateCode && s.stateCode.trim().length === 2)?.stateCode;
+    const settingsJson: Record<string, unknown> = input.branchManagerEmployeeId?.trim()
+      ? { branchManagerEmployeeId: input.branchManagerEmployeeId.trim() }
+      : {};
+
+    const createPayload = (storeKey: string): CreateStoreRequest => ({
+      storeKey,
+      shopName: name,
+      storeBranch: name,
+      stateCode,
+      settingsJson,
+      active: true,
+    });
+
+    const initialKey = buildStoreKey(name, currentStores, input.storeKey, false);
+    let created: StoreOption;
+    try {
+      created = await createStoreApi(createPayload(initialKey));
+    } catch (caught) {
+      if (!input.storeKey && isStoreKeyConflict(caught)) {
+        const retryKey = buildStoreKey(name, currentStores, undefined, true);
+        created = await createStoreApi(createPayload(retryKey));
+      } else {
+        throw caught;
+      }
+    }
+
+    await refreshStoresWithRetry(created);
+    return created;
+  };
+
+  const updateBranch = async (
+    id: string,
+    input: { name: string; branchManagerEmployeeId?: string },
+  ): Promise<StoreOption> => {
+    const name = input.name.trim();
+    if (!name) throw new Error('Branch name is required.');
+    const currentStores = getSharedStores();
+    const duplicate = currentStores.find(store => store.id !== id && store.name.trim().toLowerCase() === name.toLowerCase());
+    if (duplicate) throw new Error(`Branch "${name}" already exists.`);
+    const existing = currentStores.find(store => store.id === id);
+    const nextSettings: Record<string, unknown> = { ...(existing?.settingsJson ?? {}) };
+    const managerId = input.branchManagerEmployeeId?.trim() || '';
+    if (managerId) nextSettings.branchManagerEmployeeId = managerId;
+    else delete nextSettings.branchManagerEmployeeId;
+
+    const updated = await updateStoreApi(id, {
+      shopName: name,
+      storeBranch: name,
+      stateCode: existing?.stateCode,
+      settingsJson: nextSettings,
+      rowVersion: existing?.rowVersion,
+    });
+    await refreshStoresWithRetry(updated);
+    return updated;
+  };
+
+  const removeBranch = async (id: string): Promise<void> => {
+    await deleteStoreApi(id);
+    await refreshStoresWithRetry();
   };
 
   return {
@@ -159,11 +259,14 @@ export function useOrg(): {
     branchManagers,
     stores,
     loading: departmentsHook.loading || designationsHook.loading,
-    error: departmentsHook.error || designationsHook.error,
+    error: departmentsHook.error || designationsHook.error || storeError,
+    reloadStores,
     saveDepartment,
     removeDepartment,
     saveRole,
     removeRole,
-    setBranchManager,
+    createBranch,
+    updateBranch,
+    removeBranch,
   };
 }

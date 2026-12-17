@@ -44,6 +44,26 @@ type MaybeDate = string | undefined;
 
 const asDate = (value: MaybeDate): string => (value && value.length >= 10 ? value.slice(0, 10) : '');
 const asBoolean = (value: boolean | undefined): boolean => value === true;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string | null | undefined): boolean {
+  return typeof value === 'string' && UUID_RE.test(value.trim());
+}
+
+function requireUuid(value: string, fieldLabel: string): string {
+  const trimmed = value.trim();
+  if (!isUuid(trimmed)) {
+    throw new Error(`${fieldLabel} must be a valid backend record. Please reselect it.`);
+  }
+  return trimmed;
+}
+
+function optionalUuid(value: string | undefined): string | undefined {
+  const trimmed = value?.trim() ?? '';
+  if (!trimmed) return undefined;
+  if (!isUuid(trimmed)) return undefined;
+  return trimmed;
+}
 
 export function departmentName(id: string, departments: DepartmentDto[]): string {
   return departments.find(d => d.id === id)?.name ?? '';
@@ -58,9 +78,13 @@ export function storeName(id: string, stores: StoreOption[]): string {
 }
 
 export function staffBranchLabel(branchId: string, db: AttendanceDb, stores: StoreOption[]): string {
-  const local = branchName(db, branchId);
-  if (local && local !== branchId) return local;
-  return storeName(branchId, stores) || branchId;
+  const trimmed = branchId.trim();
+  if (!trimmed) return '-';
+  const store = storeName(trimmed, stores);
+  if (store) return store;
+  const local = branchName(db, trimmed);
+  if (local && local !== trimmed) return local;
+  return isUuid(trimmed) ? trimmed : '-';
 }
 
 export function toStaffMember(employee: EmployeeDto, hydration: StaffHydration): StaffMember {
@@ -128,14 +152,27 @@ export function toStaffMember(employee: EmployeeDto, hydration: StaffHydration):
 }
 
 export function resolveReferenceIds(data: StaffEditData, hydration: StaffHydration): StaffReferenceIds {
+  const deptValue = data.dept.trim();
+  const roleValue = data.role.trim();
+  const branchValue = data.branchId.trim();
+
+  const departmentId =
+    hydration.departments.find(d => d.id === deptValue)?.id ??
+    hydration.departments.find(d => d.name.toLowerCase() === deptValue.toLowerCase())?.id ??
+    '';
+  const designationId =
+    hydration.designations.find(d => d.id === roleValue)?.id ??
+    hydration.designations.find(d => d.name.toLowerCase() === roleValue.toLowerCase())?.id ??
+    '';
+  const primaryStoreId =
+    hydration.stores.find(store => store.id === branchValue)?.id ??
+    hydration.stores.find(store => store.name.toLowerCase() === branchValue.toLowerCase())?.id ??
+    '';
+
   return {
-    departmentId:
-      hydration.departments.find(d => d.name.toLowerCase() === data.dept.trim().toLowerCase())?.id ?? data.dept,
-    designationId:
-      hydration.designations.find(d => d.name.toLowerCase() === data.role.trim().toLowerCase())?.id ?? data.role,
-    primaryStoreId:
-      hydration.stores.find(store => store.name.toLowerCase() === data.branchId.trim().toLowerCase())?.id ??
-      data.branchId,
+    departmentId: requireUuid(departmentId, 'Department'),
+    designationId: requireUuid(designationId, 'Role'),
+    primaryStoreId: requireUuid(primaryStoreId, 'Branch'),
   };
 }
 
@@ -155,7 +192,8 @@ export function toCreateEmployeeRequest(data: StaffEditData, ids: StaffReference
     departmentId: ids.departmentId,
     designationId: ids.designationId,
     primaryStoreId: ids.primaryStoreId,
-    defaultShiftId: data.shiftId || undefined,
+    userId: undefined,
+    defaultShiftId: optionalUuid(data.shiftId),
     employmentType: data.employmentType,
     employmentStatus: data.status,
     joinDate: asDate(data.joinDate),
@@ -176,7 +214,18 @@ export function toUpdateEmployeeRequest(
   };
 }
 
-export function toCompensationRequest(data: StaffEditData, rowVersion: number): UpdateCompensationRequest {
+export function isMaskedSecret(value: string | undefined | null): boolean {
+  return typeof value === 'string' && value.includes('*');
+}
+
+export function toCompensationRequest(
+  data: StaffEditData,
+  rowVersion: number,
+): UpdateCompensationRequest {
+  const accountNumber = data.accountNo.trim();
+  if (isMaskedSecret(accountNumber)) {
+    throw new Error('Bank account number is masked. Re-enter the full account number before saving.');
+  }
   return {
     salaryType: data.salaryType,
     baseSalary: Number(data.baseSalary) || 0,
@@ -186,7 +235,7 @@ export function toCompensationRequest(data: StaffEditData, rowVersion: number): 
     defaultAllowance: Math.max(0, Number(data.allowance ?? 0) || 0),
     bankName: data.bankName.trim() || undefined,
     accountHolder: data.accountHolder?.trim() || undefined,
-    accountNumber: data.accountNo.trim(),
+    accountNumber,
     ifscCode: data.ifsc.trim().toUpperCase(),
     bankBranch: data.bankBranch?.trim() || undefined,
     upiApp: data.upiApp || undefined,
@@ -197,18 +246,20 @@ export function toCompensationRequest(data: StaffEditData, rowVersion: number): 
 }
 
 export function toPfProfileRequest(data: StaffEditData, rowVersion: number): UpdatePfProfileRequest {
+  const uan = data.pfUan?.trim() || undefined;
   return {
     pfApplicable: data.pfApplicable === 'Yes',
-    pfUan: data.pfUan?.trim() || undefined,
+    pfUan: isMaskedSecret(uan) ? undefined : uan,
     pfMemberId: data.pfMemberId?.trim() || undefined,
     rowVersion,
   };
 }
 
 export function toEsiProfileRequest(data: StaffEditData, rowVersion: number): UpdateEsiProfileRequest {
+  const esiNumber = data.esiNumber?.trim() || undefined;
   return {
     esiApplicable: data.esiApplicable === 'Yes',
-    esiNumber: data.esiNumber?.trim() || undefined,
+    esiNumber: isMaskedSecret(esiNumber) ? undefined : esiNumber,
     rowVersion,
   };
 }

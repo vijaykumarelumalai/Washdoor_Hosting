@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { Badge, Card, Icon, ProgressRing, Stat, Tbl } from '../attendance/attendanceUi';
 import { branchName, dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
+import { useStaff } from './staffStore';
+import { useOrg } from './orgStore';
 import { useStaffPrefs } from './staffPrefs';
 
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
@@ -10,21 +12,20 @@ const initials = (name: string): string =>
 
 export default function StaffDashboard(): ReactNode {
   const { db } = useAttendanceDb();
+const { staff } = useStaff();
+  const { stores } = useOrg();
   const { t } = useStaffPrefs();
   const today = todayStr();
 
-  const rows = db.employees.map(e => {
-    const s = dayStatus(db, e, today);
-    return { e, label: s.label, checkIn: s.rec?.in || '-' };
-  });
+  const rows = staff?.map(e => ({ e, label: 'Not marked', checkIn: '-' })) ?? [];
 
-  const total = rows.length;
+  const total = staff?.length ?? 0;
   const present = rows.filter(r => PRESENT.includes(r.label)).length;
   const absent = rows.filter(r => r.label === 'Absent').length;
   const onLeave = rows.filter(r => r.label === 'Leave').length;
   const pct = total ? (present / total) * 100 : 0;
 
-  const depts = [...new Set(db.employees.map(e => e.dept))];
+  const depts = [...new Set(staff?.map(e => e.dept).filter(Boolean) ?? [])];
   const summary = (items: typeof rows): { total: number; present: number } => ({
     total: items.length,
     present: items.filter(r => PRESENT.includes(r.label)).length,
@@ -54,7 +55,7 @@ export default function StaffDashboard(): ReactNode {
         </Card>
 
         <Card title={t('staff_branch_summary', 'Branch-wise summary')} icon={<Icon name="branches" size={16} />}>
-          {db.branches.map(b => {
+          {stores?.map(b => {
             const s = summary(rows.filter(r => r.e.branchId === b.id));
             return (
               <div key={b.id} className="att-prog">
@@ -86,7 +87,7 @@ export default function StaffDashboard(): ReactNode {
               </div>
             </div>,
             r.e.dept,
-            branchName(db, r.e.branchId),
+            r.e.branchId ? (stores?.find(st => st.id === r.e.branchId)?.name ?? '-') : '-',
             r.checkIn,
             <Badge t={r.label} />,
           ])}

@@ -65,6 +65,14 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
   const editing = formModal.open && formModal.id ? staff.find(s => s.id === formModal.id) : undefined;
 
   const handleSave = async (data: StaffFormData): Promise<void> => {
+    const code = data.code.trim().toUpperCase();
+    const duplicate = staff.find(s => s.code.trim().toUpperCase() === code && s.id !== editing?.id);
+    if (duplicate) {
+  const message =
+    `Employee code ${data.code} already exists (${duplicate.name}). Use a different code.`;
+
+  throw new Error(message);
+}
     try {
       if (editing) {
         await updateStaff(editing.id, data);
@@ -77,10 +85,15 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
     } catch (caught) {
       const message = staffErrorMessage(caught);
       onNotify?.(message);
+      if (!editing) {
+        const existing = staff.find(s => s.code.trim().toUpperCase() === code);
+        if (existing && /was created, but saving profile\/documents failed/i.test(message)) {
+          setFormModal({ open: true, id: existing.id });
+        }
+      }
       throw caught;
     }
   };
-
   const handleRemove = async (id: string, name: string): Promise<void> => {
     try {
       await removeStaff(id);
@@ -157,11 +170,8 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
                 value={branch}
                 onChange={setBranch}
                 placeholder={t('staff_all_branches', 'All branches')}
-                  options={[
-                    ...db.branches.map(b => ({ value: b.id, label: b.name })),
-                    ...stores.map(store => ({ value: store.id, label: store.name })),
-                  ].filter((option, index, all) => all.findIndex(item => item.value === option.value) === index)}
-                  aria-label="Filter by branch"
+                options={stores.map(store => ({ value: store.id, label: store.name }))}
+                aria-label="Filter by branch"
               />
             </Fld>
             <Fld label={t('staff_salary_type', 'Salary Type')}>

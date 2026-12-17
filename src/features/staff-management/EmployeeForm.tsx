@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { MAX_DOC_BYTES } from './docUtils';
 import { uploadFile } from '@/services/fileService';
+import { StoreRefreshError } from '@/services/storeService';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import { Fld, Icon } from '../attendance/attendanceUi';
 import { useAttendanceDb } from '../attendance/attendanceEngine';
@@ -20,6 +21,9 @@ import {
 } from './staffValidation';
 import type { CrmLevel } from './orgStore';
 import type { EmploymentType, SalaryType, StaffDocument, StaffMember, StaffStatus } from './staff.types';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isUuid = (value: string): boolean => UUID_RE.test(value.trim());
 
 export type StaffFormData = Omit<StaffMember, 'id'>;
 
@@ -110,7 +114,7 @@ interface Props {
 
 export default function EmployeeForm({ initial, defaultCode, existingCodes, existingUsernames = [], onSave, onCancel }: Props): ReactNode {
   const { db, act } = useAttendanceDb();
-  const { departments, roles, stores, saveDepartment, saveRole } = useOrg();
+  const { departments, roles, stores, reloadStores, createBranch, saveDepartment, saveRole } = useOrg();
   const { currencySymbol, t } = useStaffPrefs();
   const [f, setF] = useState<StaffFormData>(() => {
     if (!initial) return makeEmpty(defaultCode);
@@ -127,6 +131,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [inlineErr, setInlineErr] = useState<{ dept?: string; role?: string; branch?: string }>({});
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
   const [addDeptOpen, setAddDeptOpen] = useState(false);
@@ -136,6 +141,8 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
   const [newRoleCrm, setNewRoleCrm] = useState<CrmLevel>('None');
   const [addBranchOpen, setAddBranchOpen] = useState(false);
   const [newBranch, setNewBranch] = useState('');
+  const [savingBranch, setSavingBranch] = useState(false);
+  const [branchRefreshRetryOnly, setBranchRefreshRetryOnly] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -171,7 +178,10 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     }
     if (key === 'dept' && !data.dept) return 'Please select a department.';
     if (key === 'role' && !data.role) return 'Please select a role.';
-    if (key === 'branchId' && !data.branchId) return 'Please select a branch.';
+    if (key === 'branchId' && !data.branchId) return 'Please select a branch.'
+    if (key === 'branchId' && data.branchId && !isUuid(data.branchId)) {
+      return 'Selected branch is not a valid backend store. Select a store from the list.';
+    };
     if (key === 'baseSalary') {
       if (salStr.trim() === '') return 'Salary amount is required.';
       if (!Number.isFinite(data.baseSalary) || data.baseSalary < 0) return 'Salary amount must be 0 or greater.';
@@ -187,22 +197,21 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     }
     if (key === 'pfUan') return validateUanNumber(data.pfUan ?? '', data.pfApplicable);
     if (key === 'esiNumber') return validateEsiNumber(data.esiNumber ?? '', data.esiApplicable);
-    if (key === 'bankName' && (data.accountNo.trim() || data.ifsc.trim()) && !data.bankName.trim()) {
-      return 'Enter bank name for the provided account details.';
+    if (key === 'bankName' && !data.bankName.trim()) {
+      return 'Bank name is required.';
     }
     if (key === 'accountNo') {
-      const fmt = validateBankAccountNo(data.accountNo);
+      const v = data.accountNo.trim();
+      if (!v) return 'Account number is required.';
+      if (v.includes('*')) return 'Enter the full bank account number (masked value cannot be saved).';
+      const fmt = validateBankAccountNo(v);
       if (fmt) return fmt;
-      if ((data.bankName.trim() || data.ifsc.trim()) && !data.accountNo.trim()) {
-        return 'Account number is required with bank details.';
-      }
     }
     if (key === 'ifsc') {
-      const fmt = validateIfscCode(data.ifsc);
+      const v = data.ifsc.trim();
+      if (!v) return 'IFSC code is required.';
+      const fmt = validateIfscCode(v);
       if (fmt) return fmt;
-      if ((data.bankName.trim() || data.accountNo.trim()) && !data.ifsc.trim()) {
-        return 'IFSC code is required with bank details.';
-      }
     }
     if (key === 'upiId') {
       const fmt = validateUpiAddress(data.upiId ?? '');
@@ -333,6 +342,52 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     set('permissions', f.permissions.includes(m) ? f.permissions.filter(p => p !== m) : [...f.permissions, m]);
   }
 
+  async function retryBranchRefresh(): Promise<void> {
+    if (savingBranch) return;
+    try {
+      setSavingBranch(true);
+      await reloadStores();
+      setBranchRefreshRetryOnly(false);
+      setNewBranch('');
+      setAddBranchOpen(false);
+      setInlineErr(p => ({ ...p, branch: undefined }));
+    } catch (caught) {
+      setInlineErr(p => ({ ...p, branch: staffErrorMessage(caught) }));
+    } finally {
+      setSavingBranch(false);
+    }
+  }
+
+  async function handleAddBranch(): Promise<void> {
+    if (savingBranch) return;
+    if (branchRefreshRetryOnly) {
+      await retryBranchRefresh();
+      return;
+    }
+    const name = newBranch.trim();
+    if (!name) { setInlineErr(p => ({ ...p, branch: 'Enter a branch name.' })); return; }
+    if (stores.some(s => s.name.trim().toLowerCase() === name.toLowerCase())) {
+      setInlineErr(p => ({ ...p, branch: `"${name}" already exists.` }));
+      return;
+    }
+    try {
+      setSavingBranch(true);
+      const created = await createBranch({ name });
+      set('branchId', created.id);
+      setNewBranch('');
+      setAddBranchOpen(false);
+      setBranchRefreshRetryOnly(false);
+      setInlineErr(p => ({ ...p, branch: undefined }));
+    } catch (caught) {
+      if (caught instanceof StoreRefreshError) {
+        set('branchId', caught.createdStore.id);
+        setBranchRefreshRetryOnly(true);
+      }
+      setInlineErr(p => ({ ...p, branch: staffErrorMessage(caught) }));
+    } finally {
+      setSavingBranch(false);
+    }
+  }
   async function handleAddDept(): Promise<void> {
     const name = newDept.trim();
     if (!name) { setInlineErr(p => ({ ...p, dept: 'Enter a department name.' })); return; }
@@ -369,22 +424,8 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     }
   }
 
-  function handleAddBranch(): void {
-    const name = newBranch.trim();
-    if (!name) { setInlineErr(p => ({ ...p, branch: 'Enter a branch name.' })); return; }
-    if (db.branches.some(b => b.name.toLowerCase() === name.toLowerCase())) {
-      setInlineErr(p => ({ ...p, branch: `"${name}" already exists.` }));
-      return;
-    }
-    const id = 'b' + Date.now().toString(36);
-    act(`Branch added: ${name}`, d => ({ ...d, branches: [...d.branches, { id, name }] }), { category: 'System' });
-    set('branchId', id);
-    setNewBranch('');
-    setInlineErr(p => ({ ...p, branch: undefined }));
-    setAddBranchOpen(false);
-  }
-
   async function handleSave(): Promise<void> {
+    if (saving) return;
     const errs = validateAll(f);
     setFieldErrors(errs);
     const errList = Object.entries(errs);
@@ -398,10 +439,13 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       return;
     }
     setError('');
+    setSaving(true);
     try {
       await onSave({ ...f, code: f.code.trim().toUpperCase(), ifsc: f.ifsc.trim().toUpperCase() });
     } catch (caught) {
       setError(staffErrorMessage(caught));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -570,25 +614,23 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                   onChange={v => set('branchId', v)}
                   onBlur={() => blurCheck('branchId')}
                   placeholder="Select branch"
-                  options={[
-                    ...db.branches.map(b => ({ value: b.id, label: b.name })),
-                    ...stores.map(store => ({ value: store.id, label: store.name })),
-                  ].filter((option, index, all) => all.findIndex(item => item.value === option.value) === index)}
+                  options={stores.map(store => ({ value: store.id, label: store.name }))}
                   aria-label="Branch"
                 />
               </StaffFld>
               {errMsg('branchId')}
+              {f.branchId && !isUuid(f.branchId) && (
+                <span className="staff-fld-err" role="alert">Current branch is not a valid backend store. Select a store.</span>
+              )}
               {addBranchOpen ? (
-                <>
-                  <div className="staff-inline-add">
-                    <input className={inlineErr.branch ? 'is-invalid' : ''} value={newBranch} onChange={e => { setNewBranch(e.target.value); setInlineErr(p => ({ ...p, branch: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddBranch(); } }} placeholder="New branch name" />
-                    <button type="button" className="mini on" onClick={handleAddBranch}>Add</button>
-                    <button type="button" className="mini cancel" onClick={() => { setAddBranchOpen(false); setInlineErr(p => ({ ...p, branch: undefined })); }}>Cancel</button>
-                  </div>
-                  {inlineErr.branch && <span className="staff-fld-err" role="alert">{inlineErr.branch}</span>}
-                </>
+                <div className="staff-addrow" style={{ flexWrap: 'wrap' }}>
+                  <input placeholder="Branch name *" value={newBranch} disabled={branchRefreshRetryOnly} onChange={e => { setNewBranch(e.target.value); setInlineErr(p => ({ ...p, branch: undefined })); }} aria-label="New branch name" />
+                  <button type="button" className="mini on" disabled={savingBranch} onClick={() => { void handleAddBranch(); }}>{savingBranch ? 'Saving...' : branchRefreshRetryOnly ? 'Retry Refresh' : 'Save Branch'}</button>
+                  <button type="button" className="mini cancel" disabled={savingBranch} onClick={() => { setAddBranchOpen(false); setNewBranch(''); setBranchRefreshRetryOnly(false); setInlineErr(p => ({ ...p, branch: undefined })); }}>Cancel</button>
+                  {inlineErr.branch && <span className="staff-fld-err" role="alert" style={{ width: '100%' }}>{inlineErr.branch}</span>}
+                </div>
               ) : (
-                <button type="button" className="mini" style={{ marginTop: 6, alignSelf: 'flex-start' }} onClick={() => setAddBranchOpen(true)}>+ Add Branch</button>
+                <button type="button" className="mini" style={{ marginTop: 6, alignSelf: 'flex-start' }} onClick={() => { setNewBranch(''); setBranchRefreshRetryOnly(false); setInlineErr(p => ({ ...p, branch: undefined })); setAddBranchOpen(true); }}>+ Add Branch</button>
               )}
             </div>
 
@@ -775,7 +817,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
           <div className="staff-subsec">Bank &amp; UPI Payment Details</div>
           <div className="staff-modal-grid">
             <div className="staff-field-wrap" data-field="bankName">
-              <StaffFld label="Bank Name">
+              <StaffFld label="Bank Name" required>
                 <input className={cls('bankName')} placeholder="Bank name" value={f.bankName} onChange={e => set('bankName', e.target.value)} onBlur={() => blurCheck('bankName')} />
               </StaffFld>
               {errMsg('bankName')}
@@ -784,13 +826,13 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
               <input placeholder="Name as per bank account" value={f.accountHolder ?? ''} onChange={e => set('accountHolder', e.target.value)} />
             </StaffFld>
             <div className="staff-field-wrap" data-field="accountNo">
-              <StaffFld label="Bank Account Number">
+              <StaffFld label="Bank Account Number" required>
                 <input className={cls('accountNo')} placeholder="Account number" value={f.accountNo} onChange={e => set('accountNo', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('accountNo')} />
               </StaffFld>
               {errMsg('accountNo')}
             </div>
             <div className="staff-field-wrap" data-field="ifsc">
-              <StaffFld label="IFSC Code">
+              <StaffFld label="IFSC Code" required>
                 <input className={cls('ifsc')} placeholder="IFSC code" value={f.ifsc} onChange={e => set('ifsc', e.target.value.toUpperCase())} onBlur={() => blurCheck('ifsc')} />
               </StaffFld>
               {errMsg('ifsc')}
@@ -853,8 +895,8 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
 
         <div className="att-modal-foot">
           <button type="button" className="cancel" onClick={onCancel}>{t('staff_cancel', 'Cancel')}</button>
-          <button type="button" className="primary" onClick={() => { void handleSave(); }}>
-            {initial ? t('staff_update_employee', 'Update Employee') : t('staff_save_employee', 'Save Employee')}
+          <button type="button" className="primary" disabled={saving} onClick={() => { void handleSave(); }}>
+            {saving ? 'Saving...' : (initial ? t('staff_update_employee', 'Update Employee') : t('staff_save_employee', 'Save Employee'))}
           </button>
         </div>
       </div>

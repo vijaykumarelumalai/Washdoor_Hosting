@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
-import { dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
+import { branchName, dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
@@ -9,6 +9,7 @@ import { useStaffPrefs } from './staffPrefs';
 import type { CrmLevel } from './orgStore';
 import type { StaffMember } from './staff.types';
 import { staffBranchLabel } from './staffApiAdapter';
+import { StoreRefreshError } from '@/services/storeService';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 
 type Kind = 'departments' | 'roles' | 'branches';
@@ -39,6 +40,8 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [savingOrg, setSavingOrg] = useState(false);
+  const [branchRefreshRetryOnly, setBranchRefreshRetryOnly] = useState(false);
   const [err, setErr] = useState('');
 
   useEffect(() => {
@@ -100,11 +103,31 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
   }
 
   function pick(k: Kind): void { setKind(k); setSelId(''); setQ(''); setOpenId(''); setDraft(null); setErr(''); }
-  function startAdd(): void { setErr(''); setDraft({ name: '', extra: kind === 'roles' ? 'None' : '', active: true }); }
-  function startEdit(g: Group): void { setErr(''); setDraft({ id: g.id, name: g.name, extra: g.raw, active: g.active }); }
+  function startAdd(): void { setErr(''); setBranchRefreshRetryOnly(false); setDraft({ name: '', extra: kind === 'roles' ? 'None' : '', active: true }); }
+  function startEdit(g: Group): void { setErr(''); setBranchRefreshRetryOnly(false); setDraft({ id: g.id, name: g.name, extra: g.raw, active: g.active }); }
+
+  async function retryBranchRefresh(): Promise<void> {
+    if (savingOrg) return;
+    try {
+      setSavingOrg(true);
+      await org.reloadStores();
+      setBranchRefreshRetryOnly(false);
+      setErr('');
+      setDraft(null);
+      onNotify?.('Branch list refreshed.');
+    } catch (caught) {
+      setErr(staffErrorMessage(caught));
+    } finally {
+      setSavingOrg(false);
+    }
+  }
 
   async function save(): Promise<void> {
-    if (!draft) return;
+    if (!draft || savingOrg) return;
+    if (branchRefreshRetryOnly) {
+      await retryBranchRefresh();
+      return;
+    }
     const name = draft.name.trim();
     if (!name) { setErr(`Enter a ${tab.one} name.`); return; }
     if (groups.some(g => g.id !== draft.id && g.name.toLowerCase() === name.toLowerCase())) { setErr(`This ${tab.one} already exists.`); return; }
@@ -112,6 +135,8 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
     const id = draft.id ?? uid(kind === 'departments' ? 'd' : kind === 'roles' ? 'r' : 'b');
 
     try {
+      setSavingOrg(true);
+      let nextSelectedId = id;
       if (kind === 'departments') {
         await org.saveDepartment({ id, name, headId: draft.extra, active: draft.active });
         if (old && old.name !== name) {
@@ -124,16 +149,24 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
           await Promise.all(staff.filter(s => s.role === old.name).map(s => updateStaff(s.id, { role: name })));
         }
       } else {
-        if (draft.id) act(`Branch renamed: ${name}`, d => ({ ...d, branches: d.branches.map(b => (b.id === id ? { ...b, name } : b)) }));
-        else act(`Branch added: ${name}`, d => ({ ...d, branches: [...d.branches, { id, name }] }));
-        org.setBranchManager(id, draft.extra);
+        const savedBranch = draft.id
+          ? await org.updateBranch(draft.id, { name, branchManagerEmployeeId: draft.extra || undefined })
+          : await org.createBranch({ name, branchManagerEmployeeId: draft.extra || undefined });
+        nextSelectedId = savedBranch.id;
       }
-      setSelId(id);
+      setSelId(nextSelectedId);
       onNotify?.(`${name} ${old ? 'updated' : 'added'}.`);
       setErr('');
+      setBranchRefreshRetryOnly(false);
       setDraft(null);
     } catch (caught) {
+      if (caught instanceof StoreRefreshError) {
+        setSelId(caught.createdStore.id);
+        setBranchRefreshRetryOnly(true);
+      }
       setErr(staffErrorMessage(caught));
+    } finally {
+      setSavingOrg(false);
     }
   }
 
@@ -143,7 +176,7 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
     try {
       if (kind === 'departments') await org.removeDepartment(g.id);
       else if (kind === 'roles') await org.removeRole(g.id);
-      else act(`Branch removed: ${g.name}`, d => ({ ...d, branches: d.branches.filter(b => b.id !== g.id) }));
+      else await org.removeBranch(g.id);
       setSelId('');
       onNotify?.(`${g.name} deleted.`);
     } catch (caught) {
@@ -173,7 +206,7 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
       ? [{ value: '', label: 'Unassigned' }, ...org.departments.filter(d => d.active).map(d => ({ value: d.name, label: d.name }))]
       : kind === 'roles'
       ? [{ value: '', label: 'Unassigned' }, ...org.roles.filter(r => r.active).map(r => ({ value: r.name, label: r.name }))]
-      : db.branches.map(b => ({ value: b.id, label: b.name }));
+      : org.stores.map(s => ({ value: s.id, label: s.name }));
 
   return (
     <>
@@ -181,7 +214,7 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
         <div className="att-inline">
           {TABS.map(tb => (
             <button key={tb.key} type="button" className={`mini${tb.key === kind ? ' on' : ''}`} onClick={() => pick(tb.key)}>
-              {t(tb.labelKey, tb.label)} ({tb.key === 'departments' ? org.departments.length : tb.key === 'roles' ? org.roles.length : db.branches.length})
+              {t(tb.labelKey, tb.label)} ({tb.key === 'departments' ? org.departments.length : tb.key === 'roles' ? org.roles.length : org.stores.length})
             </button>
           ))}
         </div>
@@ -245,7 +278,7 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
             <div className="staff-split-body">
               {kind !== 'departments' && chips(t('staff_org_depts', 'Departments'), s => s.dept)}
               {kind !== 'roles' && chips(t('staff_org_roles', 'Roles'), s => s.role)}
-              {kind !== 'branches' && chips(t('staff_org_branches', 'Branches'), s => (s.branchId ? branchName(db, s.branchId) : ''))}
+              {kind !== 'branches' && chips(t('staff_org_branches', 'Branches'), s => staffBranchLabel(s.branchId, db, org.stores))}
 
               <div className="staff-filter-top" style={{ marginBottom: 12 }}>
                 <b>{t('staff_members', 'Members')} ({shown.length})</b>
@@ -312,7 +345,7 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
                         </div>
                         <div className="staff-org-detail-item">
                           <span>{t('staff_col_branch', 'Branch')}</span>
-                          <strong>{m.branchId ? branchName(db, m.branchId) : '-'}</strong>
+                          <strong>{staffBranchLabel(m.branchId, db, org.stores)}</strong>
                         </div>
                         <div className="staff-org-detail-item">
                           <span>CRM Access</span>
@@ -399,8 +432,10 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
               {err && <div className="staff-err" role="alert">{err}</div>}
             </div>
             <div className="att-modal-foot">
-              <button type="button" className="cancel" onClick={() => { setDraft(null); setErr(''); }}>{t('staff_cancel', 'Cancel')}</button>
-              <button type="button" className="primary" onClick={save}>{t('staff_save', 'Save')}</button>
+              <button type="button" className="cancel" disabled={savingOrg} onClick={() => { setDraft(null); setErr(''); setBranchRefreshRetryOnly(false); }}>{t('staff_cancel', 'Cancel')}</button>
+              <button type="button" className="primary" disabled={savingOrg} onClick={() => { void save(); }}>
+                {savingOrg ? 'Saving...' : branchRefreshRetryOnly ? 'Retry Refresh' : t('staff_save', 'Save')}
+              </button>
             </div>
           </div>
         </div>
