@@ -1,21 +1,28 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useAuth } from '@/features/authentication/context/AuthContext';
 import { dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
 import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
 import { useStaff } from './staffStore';
-import { logAudit } from './auditStore';
+import {
+  createPerformanceReview,
+  listAllPerformanceReviews,
+  updatePerformanceReview,
+} from '@/services/employeePerformanceService';
+import { toPerformanceRequest } from './staffApiAdapter';
+import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffMember } from './staff.types';
 
 interface Review {
+  id?: string;
   staffId: string; period: string; orders: number; onTime: number;
   quality: number; punctuality: number; feedback: number; remarks: string;
 }
 interface Draft { orders: string; onTime: string; quality: string; punctuality: string; feedback: string; remarks: string }
 
-const KEY = 'washdoor_perf_v1';
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
 
 const score = (r: Review): number => (r.quality + r.punctuality + r.feedback + r.onTime / 20) / 4;
@@ -26,41 +33,16 @@ const grade = (n: number): [string, string] => {
   return rounded >= 4 ? ['Excellent', 't-present'] : rounded >= 3 ? ['Good', 't-leave'] : ['Needs improvement', 't-absent'];
 };
 
-function seed(staff: StaffMember[]): Review[] {
-  const period = new Date().toISOString().slice(0, 7);
-  const notes = ['Consistent and reliable', 'Good quality work', 'Needs faster turnaround', 'Customers praise service', 'Handles peak hours well', 'Improving steadily'];
-  const list: Review[] = staff.map((s, i) => ({
-    staffId: s.id,
-    period,
-    orders: 90 + ((i * 17) % 80),
-    onTime: 72 + ((i * 7) % 27),
-    quality: 3 + (i % 3),
-    punctuality: 3 + ((i + 1) % 3),
-    feedback: 3 + ((i + 2) % 3),
-    remarks: notes[i % notes.length],
-  }));
-  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* ignore */ }
-  return list;
-}
-
-function load(staff: StaffMember[]): Review[] {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as Review[];
-  } catch {
-    /* ignore */
-  }
-  return seed(staff);
-}
-
 export default function PerformancePage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const { db } = useAttendanceDb();
-  const { staff } = useStaff();
+  const { staff, loading, error } = useStaff();
   const { t } = useStaffPrefs();
   const today = todayStr();
   const [period, setPeriod] = useState(today.slice(0, 7));
   const [q, setQ] = useState('');
-  const [reviews, setReviews] = useState<Review[]>(() => load(staff));
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [loadError, setLoadError] = useState('');
   const [formFor, setFormFor] = useState('');
   const [d, setD] = useState<Draft | null>(null);
   const [selId, setSelId] = useState('');
@@ -75,6 +57,34 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [d]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadReviews(): Promise<void> {
+      if (authLoading || !isAuthenticated || loading) return;
+      try {
+        const list = await listAllPerformanceReviews(staff.map(member => member.id));
+        if (!cancelled) {
+          setReviews(list.map(item => ({
+            id: item.id,
+            staffId: item.employeeId,
+            period: item.period,
+            orders: item.ordersCompleted ?? 0,
+            onTime: item.onTimePercent ?? 0,
+            quality: item.qualityRating ?? 0,
+            punctuality: item.punctualityRating ?? 0,
+            feedback: item.feedbackRating ?? 0,
+            remarks: item.remarks ?? '',
+          })));
+          setLoadError('');
+        }
+      } catch (caught) {
+        if (!cancelled) setLoadError(staffErrorMessage(caught));
+      }
+    }
+    void loadReviews();
+    return () => { cancelled = true; };
+  }, [authLoading, isAuthenticated, loading, staff]);
 
   const active = staff.filter(s => s.status !== 'Inactive');
   const reviewOf = (id: string): Review | undefined => reviews.find(r => r.staffId === id && r.period === period);
@@ -112,7 +122,7 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
       : { orders: '', onTime: '', quality: '3', punctuality: '3', feedback: '3', remarks: '' });
   }
 
-  function saveReview(): void {
+  async function saveReview(): Promise<void> {
     if (!d || !person) return;
     const orders = Number(d.orders);
     const onTime = Number(d.onTime);
@@ -133,12 +143,31 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
       quality: Number(d.quality), punctuality: Number(d.punctuality), feedback: Number(d.feedback),
       remarks: d.remarks.trim(),
     };
-    const next = [...reviews.filter(x => !(x.staffId === r.staffId && x.period === period)), r];
-    setReviews(next);
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* ignore */ }
-    logAudit('Review', person.name + ' (' + person.code + ')', 'Review for ' + period + ': rating ' + score(r).toFixed(1) + ', orders ' + orders + ', on-time ' + onTime + '%');
-    onNotify?.(`${person.name} review saved.`);
-    setErr(''); setD(null); setFormFor(''); setSelId(person.id);
+    try {
+      if (r.id) {
+        await updatePerformanceReview(person.id, r.id, toPerformanceRequest(r));
+      } else {
+        await createPerformanceReview(person.id, toPerformanceRequest(r));
+      }
+      const list = await listAllPerformanceReviews(staff.map(member => member.id));
+      setReviews(list.map(item => ({
+        id: item.id,
+        staffId: item.employeeId,
+        period: item.period,
+        orders: item.ordersCompleted ?? 0,
+        onTime: item.onTimePercent ?? 0,
+        quality: item.qualityRating ?? 0,
+        punctuality: item.punctualityRating ?? 0,
+        feedback: item.feedbackRating ?? 0,
+        remarks: item.remarks ?? '',
+      })));
+      onNotify?.(`${person.name} review saved.`);
+      setErr(''); setD(null); setFormFor(''); setSelId(person.id);
+    } catch (caught) {
+      const message = staffErrorMessage(caught);
+      setErr(message);
+      onNotify?.(message);
+    }
   }
 
   const rating = (key: 'quality' | 'punctuality' | 'feedback', label: string): ReactNode =>
@@ -176,6 +205,8 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
 
   return (
     <>
+      {loading && !loadError && <div className="att-note" role="status">Loading performance reviews from the Staff API...</div>}
+      {(error || loadError) && <div className="staff-err" role="alert">{error || loadError}</div>}
       <div className="att-stats">
         <Stat label={t('staff_perf_reviews_month', 'Reviews this month')} value={`${done.length} ${t('staff_of', 'of')} ${active.length}`} icon={<Icon name="regularize" size={18} />} />
         <Stat label={t('staff_perf_avg_rating', 'Average rating')} value={done.length ? avg.toFixed(1) + ' / 5' : '-'} tone="ok" icon={<Icon name="check" size={18} />} />
@@ -361,7 +392,7 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
             </div>
             <div className="att-modal-foot">
               <button type="button" className="cancel" onClick={() => { setD(null); setFormFor(''); setErr(''); }}>{t('staff_cancel', 'Cancel')}</button>
-              <button type="button" className="primary" onClick={saveReview}>{t('staff_perf_save_btn', 'Save review')}</button>
+              <button type="button" className="primary" onClick={() => { void saveReview(); }}>{t('staff_perf_save_btn', 'Save review')}</button>
             </div>
           </div>
         </div>

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
+import { todayStr } from '../attendance/attendanceEngine';
 import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import { useStaff } from './staffStore';
-import { readDoc } from './docUtils';
+import { downloadFile, uploadFile } from '@/services/fileService';
+import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { useOrg } from './orgStore';
+import { staffBranchLabel } from './staffApiAdapter';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffDocument, StaffMember } from './staff.types';
@@ -43,12 +46,12 @@ function statusOf(doc: StaffDocument | undefined, today: string): string {
     const days = (new Date(doc.expiry).getTime() - new Date(today).getTime()) / 86400000;
     if (days <= 30) return 'Expiring soon';
   }
-  return doc.dataUrl ? 'Uploaded' : 'Record only';
+  return doc.storedFileId || doc.dataUrl ? 'Uploaded' : 'Record only';
 }
 
 export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
-  const { db } = useAttendanceDb();
-  const { staff, updateStaff } = useStaff();
+  const { staff, loading, error, updateStaff } = useStaff();
+  const { stores } = useOrg();
   const { t } = useStaffPrefs();
   const today = todayStr();
   const [q, setQ] = useState('');
@@ -71,7 +74,11 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
   useEffect(() => {
     let url = '';
     let dead = false;
-    if (viewing?.doc.dataUrl) {
+    if (viewing?.doc.storedFileId) {
+      downloadFile(viewing.doc.storedFileId)
+        .then(blob => { if (!dead) { url = URL.createObjectURL(blob); setBlobUrl(url); } })
+        .catch(() => setBlobUrl(''));
+    } else if (viewing?.doc.dataUrl) {
       fetch(viewing.doc.dataUrl)
         .then(r => r.blob())
         .then(b => { if (!dead) { url = URL.createObjectURL(b); setBlobUrl(url); } })
@@ -109,23 +116,42 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
   const expCount = count('Expiring soon') + count('Expired');
   const missCount = count('Missing');
 
-  function saveDoc(s: StaffMember, type: string, patch: Partial<StaffDocument>): void {
+  async function saveDoc(s: StaffMember, type: string, patch: Partial<StaffDocument>): Promise<void> {
     const cur = s.documents.find(d => d.type === type) ?? { type, fileName: '' };
-    updateStaff(s.id, { documents: [...s.documents.filter(d => d.type !== type), { ...cur, ...patch }] });
+    try {
+      await updateStaff(s.id, { documents: [...s.documents.filter(d => d.type !== type), { ...cur, ...patch }] });
+    } catch (caught) {
+      onNotify?.(staffErrorMessage(caught));
+    }
   }
 
   async function upload(s: StaffMember, type: string, file?: File): Promise<void> {
     if (!file) return;
-    const r = await readDoc(file);
-    if (r.error) { onNotify?.(r.error); return; }
-    saveDoc(s, type, { fileName: file.name, dataUrl: r.dataUrl });
-    onNotify?.(`${type} uploaded for ${s.name}.`);
+    try {
+      const stored = await uploadFile(file);
+      await saveDoc(s, type, {
+        fileName: stored.fileName,
+        dataUrl: '',
+        storedFileId: stored.id,
+        contentType: stored.contentType ?? file.type,
+        fileSize: stored.size ?? file.size,
+      });
+      onNotify?.(`${type} uploaded for ${s.name}.`);
+    } catch (caught) {
+      onNotify?.(staffErrorMessage(caught));
+    }
   }
 
   const dataUrl = viewing?.doc.dataUrl ?? '';
+  const previewSource = viewing?.doc.contentType ?? (dataUrl.startsWith('data:') ? dataUrl.slice(5).split(';')[0] : '');
+  const hasPreview = Boolean(viewing?.doc.storedFileId) || Boolean(dataUrl);
+  const isImage = previewSource.startsWith('image/');
+  const isPdf = previewSource === 'application/pdf';
 
   return (
     <>
+      {loading && <div className="att-note" role="status">Loading documents from the Staff API...</div>}
+      {error && !loading && <div className="staff-err" role="alert">{error}</div>}
       <div className="att-stats">
         <Stat label={t('staff_doc_uploaded', 'Files uploaded')} value={count('Uploaded')} tone="ok" icon={<Icon name="check" size={18} />} />
         <Stat label={t('staff_doc_record_only', 'Record only')} value={count('Record only')} tone="info" sub={t('staff_doc_file_name_only', 'File name only')} icon={<Icon name="regularize" size={18} />} />
@@ -166,7 +192,7 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
                 value={branch}
                 onChange={setBranch}
                 placeholder={t('staff_all_branches', 'All branches')}
-                options={db.branches.map(b => ({ value: b.id, label: b.name }))}
+                options={stores.map(store => ({ value: store.id, label: store.name }))}
                 aria-label="Filter by branch"
               />
             </Fld>
@@ -191,7 +217,7 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
               </button>
             ))}
           </div>
-          <span>{t('staff_doc_note', 'Files up to 800 KB, saved locally in this browser.')}</span>
+          <span>{t('staff_doc_note', 'Files up to 800 KB, stored securely by the Staff API.')}</span>
         </div>
       </div>
 
@@ -218,7 +244,7 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
             r.type,
             r.doc?.fileName || '-',
             r.doc?.fileName
-              ? <input type="date" value={r.doc.expiry ?? ''} onChange={e => saveDoc(r.s, r.type, { expiry: e.target.value })} aria-label="Expiry date" />
+              ? <input type="date" value={r.doc.expiry ?? ''} onChange={e => { void saveDoc(r.s, r.type, { expiry: e.target.value }); }} aria-label="Expiry date" />
               : '-',
             <span className={`att-badge ${BADGE[r.status]}`}>{t(DOC_STATUS_KEYS[r.status] || r.status, r.status)}</span>,
             <div className="att-inline">
@@ -257,25 +283,25 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
             </div>
             <div className="att-modal-body">
               <div className="staff-doc-preview">
-                {!dataUrl && (
+                {!hasPreview && (
                   <p className="att-note" style={{ textAlign: 'center', padding: 24, margin: 0 }}>
-                    Sample record with file name only.<br />Use Replace to upload a file, then View it here.
+                    Record only. Use Replace to upload a file, then View it here.
                   </p>
                 )}
-                {dataUrl && !blobUrl && <p className="att-note" style={{ margin: 0 }}>Loading...</p>}
-                {dataUrl && blobUrl && dataUrl.startsWith('data:image') && (
+                {hasPreview && !blobUrl && <p className="att-note" style={{ margin: 0 }}>Loading...</p>}
+                {hasPreview && blobUrl && isImage && (
                   <img src={blobUrl} alt={viewing.doc.fileName} style={{ maxWidth: '100%', maxHeight: '62vh' }} />
                 )}
-                {dataUrl && blobUrl && dataUrl.startsWith('data:application/pdf') && (
+                {hasPreview && blobUrl && isPdf && (
                   <iframe src={blobUrl} title={viewing.doc.fileName} style={{ width: '100%', height: '62vh', border: 0 }} />
                 )}
-                {dataUrl && blobUrl && !dataUrl.startsWith('data:image') && !dataUrl.startsWith('data:application/pdf') && (
+                {hasPreview && blobUrl && !isImage && !isPdf && (
                   <p className="att-note" style={{ padding: 20, margin: 0 }}>This file type cannot be previewed. Use Download.</p>
                 )}
               </div>
             </div>
             <div className="att-modal-foot">
-              {dataUrl && blobUrl && (
+              {hasPreview && blobUrl && (
                 <a className="mini" href={blobUrl} download={viewing.doc.fileName} style={{ textDecoration: 'none' }}>
                   <Icon name="download" size={13} /> {t('staff_download', 'Download')}
                 </a>

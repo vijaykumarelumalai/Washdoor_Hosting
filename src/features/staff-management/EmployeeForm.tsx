@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { readDoc } from './docUtils';
+import { MAX_DOC_BYTES } from './docUtils';
+import { uploadFile } from '@/services/fileService';
+import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import { Fld, Icon } from '../attendance/attendanceUi';
 import { useAttendanceDb } from '../attendance/attendanceEngine';
 import { useOrg } from './orgStore';
@@ -102,13 +104,13 @@ interface Props {
   defaultCode: string;
   existingCodes: string[];
   existingUsernames?: string[];
-  onSave: (data: StaffFormData) => void;
+  onSave: (data: StaffFormData) => void | Promise<void>;
   onCancel: () => void;
 }
 
 export default function EmployeeForm({ initial, defaultCode, existingCodes, existingUsernames = [], onSave, onCancel }: Props): ReactNode {
   const { db, act } = useAttendanceDb();
-  const { departments, roles, saveDepartment, saveRole } = useOrg();
+  const { departments, roles, stores, saveDepartment, saveRole } = useOrg();
   const { currencySymbol, t } = useStaffPrefs();
   const [f, setF] = useState<StaffFormData>(() => {
     if (!initial) return makeEmpty(defaultCode);
@@ -307,43 +309,64 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
   }
 
   async function pickFile(type: string, file?: File): Promise<void> {
-    if (!file) { setDoc(type, { fileName: '', dataUrl: '' }); return; }
-    const r = await readDoc(file);
-    if (r.error) { setError(r.error); return; }
-    setError('');
-    setDoc(type, { fileName: file.name, dataUrl: r.dataUrl });
+    if (!file) { setDoc(type, { fileName: '', dataUrl: '', storedFileId: undefined }); return; }
+    if (file.size > MAX_DOC_BYTES) {
+      setError('File is larger than 800 KB. Choose a smaller file or photo.');
+      return;
+    }
+    try {
+      const stored = await uploadFile(file);
+      setError('');
+      setDoc(type, {
+        fileName: stored.fileName || file.name,
+        dataUrl: '',
+        storedFileId: stored.id,
+        contentType: stored.contentType ?? file.type,
+        fileSize: stored.size ?? file.size,
+      });
+    } catch (caught) {
+      setError(staffErrorMessage(caught));
+    }
   }
 
   function togglePermission(m: string): void {
     set('permissions', f.permissions.includes(m) ? f.permissions.filter(p => p !== m) : [...f.permissions, m]);
   }
 
-  function handleAddDept(): void {
+  async function handleAddDept(): Promise<void> {
     const name = newDept.trim();
     if (!name) { setInlineErr(p => ({ ...p, dept: 'Enter a department name.' })); return; }
     if (departments.some(d => d.name.toLowerCase() === name.toLowerCase())) {
       setInlineErr(p => ({ ...p, dept: `"${name}" already exists.` }));
       return;
     }
-    saveDepartment({ id: 'd' + Date.now().toString(36), name, headId: '', active: true });
-    set('dept', name);
-    setNewDept('');
-    setInlineErr(p => ({ ...p, dept: undefined }));
-    setAddDeptOpen(false);
+    try {
+      await saveDepartment({ id: 'd' + Date.now().toString(36), name, headId: '', active: true });
+      set('dept', name);
+      setNewDept('');
+      setInlineErr(p => ({ ...p, dept: undefined }));
+      setAddDeptOpen(false);
+    } catch (caught) {
+      setInlineErr(p => ({ ...p, dept: staffErrorMessage(caught) }));
+    }
   }
 
-  function handleAddRole(): void {
+  async function handleAddRole(): Promise<void> {
     const name = newRole.trim();
     if (!name) { setInlineErr(p => ({ ...p, role: 'Enter a role name.' })); return; }
     if (roles.some(r => r.name.toLowerCase() === name.toLowerCase())) {
       setInlineErr(p => ({ ...p, role: `"${name}" already exists.` }));
       return;
     }
-    saveRole({ id: 'r' + Date.now().toString(36), name, crmAccess: newRoleCrm, active: true });
-    set('role', name);
-    setNewRole('');
-    setInlineErr(p => ({ ...p, role: undefined }));
-    setAddRoleOpen(false);
+    try {
+      await saveRole({ id: 'r' + Date.now().toString(36), name, crmAccess: newRoleCrm, active: true });
+      set('role', name);
+      setNewRole('');
+      setInlineErr(p => ({ ...p, role: undefined }));
+      setAddRoleOpen(false);
+    } catch (caught) {
+      setInlineErr(p => ({ ...p, role: staffErrorMessage(caught) }));
+    }
   }
 
   function handleAddBranch(): void {
@@ -361,7 +384,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     setAddBranchOpen(false);
   }
 
-  function handleSave(): void {
+  async function handleSave(): Promise<void> {
     const errs = validateAll(f);
     setFieldErrors(errs);
     const errList = Object.entries(errs);
@@ -375,7 +398,11 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       return;
     }
     setError('');
-    onSave({ ...f, code: f.code.trim().toUpperCase(), ifsc: f.ifsc.trim().toUpperCase() });
+    try {
+      await onSave({ ...f, code: f.code.trim().toUpperCase(), ifsc: f.ifsc.trim().toUpperCase() });
+    } catch (caught) {
+      setError(staffErrorMessage(caught));
+    }
   }
 
   const errMsg = (k: FieldKey): ReactNode =>
@@ -486,8 +513,8 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
               {addDeptOpen ? (
                 <>
                   <div className="staff-inline-add">
-                    <input className={inlineErr.dept ? 'is-invalid' : ''} value={newDept} onChange={e => { setNewDept(e.target.value); setInlineErr(p => ({ ...p, dept: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddDept(); } }} placeholder="New department" />
-                    <button type="button" className="mini on" onClick={handleAddDept}>Add</button>
+                    <input className={inlineErr.dept ? 'is-invalid' : ''} value={newDept} onChange={e => { setNewDept(e.target.value); setInlineErr(p => ({ ...p, dept: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleAddDept(); } }} placeholder="New department" />
+                    <button type="button" className="mini on" onClick={() => { void handleAddDept(); }}>Add</button>
                     <button type="button" className="mini cancel" onClick={() => { setAddDeptOpen(false); setInlineErr(p => ({ ...p, dept: undefined })); }}>Cancel</button>
                   </div>
                   {inlineErr.dept && <span className="staff-fld-err" role="alert">{inlineErr.dept}</span>}
@@ -513,7 +540,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
               {addRoleOpen ? (
                 <>
                   <div className="staff-inline-add">
-                    <input className={inlineErr.role ? 'is-invalid' : ''} value={newRole} onChange={e => { setNewRole(e.target.value); setInlineErr(p => ({ ...p, role: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddRole(); } }} placeholder="New role" />
+                    <input className={inlineErr.role ? 'is-invalid' : ''} value={newRole} onChange={e => { setNewRole(e.target.value); setInlineErr(p => ({ ...p, role: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleAddRole(); } }} placeholder="New role" />
                     <StaffSelect
                       size="sm"
                       value={newRoleCrm}
@@ -525,7 +552,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                       ]}
                       aria-label="Default CRM access"
                     />
-                    <button type="button" className="mini on" onClick={handleAddRole}>Add</button>
+                    <button type="button" className="mini on" onClick={() => { void handleAddRole(); }}>Add</button>
                     <button type="button" className="mini cancel" onClick={() => { setAddRoleOpen(false); setInlineErr(p => ({ ...p, role: undefined })); }}>Cancel</button>
                   </div>
                   {inlineErr.role && <span className="staff-fld-err" role="alert">{inlineErr.role}</span>}
@@ -543,7 +570,10 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                   onChange={v => set('branchId', v)}
                   onBlur={() => blurCheck('branchId')}
                   placeholder="Select branch"
-                  options={db.branches.map(b => ({ value: b.id, label: b.name }))}
+                  options={[
+                    ...db.branches.map(b => ({ value: b.id, label: b.name })),
+                    ...stores.map(store => ({ value: store.id, label: store.name })),
+                  ].filter((option, index, all) => all.findIndex(item => item.value === option.value) === index)}
                   aria-label="Branch"
                 />
               </StaffFld>
@@ -629,7 +659,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                       {doc?.fileName || 'No file chosen'}
                     </span>
                     {hasFile && (
-                      <button type="button" className="mini no" onClick={() => setDoc(d.type, { fileName: '', dataUrl: '' })} title="Remove file" aria-label={`Remove ${d.type}`}>
+                      <button type="button" className="mini no" onClick={() => setDoc(d.type, { fileName: '', dataUrl: '', storedFileId: undefined })} title="Remove file" aria-label={`Remove ${d.type}`}>
                         <Icon name="close" size={12} />
                       </button>
                     )}
@@ -643,7 +673,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             })}
           </div>
           <p className="att-note" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
-            Files are stored locally in this browser (up to 800 KB per file).
+            Files are uploaded to the Staff API and linked to this employee (up to 800 KB per file).
             {(() => {
               const missingReq = DOC_TYPES.filter(d => d.required && !f.documents.find(x => x.type === d.type)?.fileName).map(d => d.type);
               return missingReq.length > 0 ? ` Pending required: ${missingReq.join(', ')}.` : '';
@@ -823,7 +853,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
 
         <div className="att-modal-foot">
           <button type="button" className="cancel" onClick={onCancel}>{t('staff_cancel', 'Cancel')}</button>
-          <button type="button" className="primary" onClick={handleSave}>
+          <button type="button" className="primary" onClick={() => { void handleSave(); }}>
             {initial ? t('staff_update_employee', 'Update Employee') : t('staff_save_employee', 'Save Employee')}
           </button>
         </div>

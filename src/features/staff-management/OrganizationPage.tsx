@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
-import { branchName, dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
+import { dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
 import type { CrmLevel } from './orgStore';
 import type { StaffMember } from './staff.types';
+import { staffBranchLabel } from './staffApiAdapter';
+import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 
 type Kind = 'departments' | 'roles' | 'branches';
 interface Draft { id?: string; name: string; extra: string; active: boolean }
@@ -26,7 +28,7 @@ const initials = (name: string): string => name.split(' ').map(w => w[0]).join('
 
 export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { db, act } = useAttendanceDb();
-  const { staff, updateStaff } = useStaff();
+  const { staff, loading, error, updateStaff } = useStaff();
   const { formatMoney, t } = useStaffPrefs();
   const inr = (n: number): string => formatMoney(n);
   const org = useOrg();
@@ -62,10 +64,10 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
       ? org.departments.map(d => ({ id: d.id, key: d.name, name: d.name, sub: d.headId ? `${staffName(d.headId)}` : t('staff_no_head', 'No head assigned'), raw: d.headId, active: d.active }))
       : kind === 'roles'
       ? org.roles.map(r => ({ id: r.id, key: r.name, name: r.name, sub: 'CRM: ' + r.crmAccess, raw: r.crmAccess, active: r.active }))
-      : db.branches.map(b => ({
-          id: b.id, key: b.id, name: b.name,
-          sub: org.branchManagers[b.id] ? `${staffName(org.branchManagers[b.id])}` : t('staff_no_manager', 'No manager assigned'),
-          raw: org.branchManagers[b.id] ?? '', active: true,
+      : org.stores.map(store => ({
+          id: store.id, key: store.id, name: store.name,
+          sub: org.branchManagers[store.id] ? `${staffName(org.branchManagers[store.id])}` : t('staff_no_manager', 'No manager assigned'),
+          raw: org.branchManagers[store.id] ?? '', active: true,
         }));
   if (kind !== 'branches' && staff.some(s => !(kind === 'departments' ? s.dept : s.role))) {
     groups = [...groups, { id: '__none', key: '', name: t('staff_unassigned', 'Unassigned'), sub: 'Employees without a ' + tab.one, raw: '', active: true, fixed: true }];
@@ -101,7 +103,7 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
   function startAdd(): void { setErr(''); setDraft({ name: '', extra: kind === 'roles' ? 'None' : '', active: true }); }
   function startEdit(g: Group): void { setErr(''); setDraft({ id: g.id, name: g.name, extra: g.raw, active: g.active }); }
 
-  function save(): void {
+  async function save(): Promise<void> {
     if (!draft) return;
     const name = draft.name.trim();
     if (!name) { setErr(`Enter a ${tab.one} name.`); return; }
@@ -109,47 +111,61 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
     const old = groups.find(g => g.id === draft.id);
     const id = draft.id ?? uid(kind === 'departments' ? 'd' : kind === 'roles' ? 'r' : 'b');
 
-    if (kind === 'departments') {
-      org.saveDepartment({ id, name, headId: draft.extra, active: draft.active });
-      if (old && old.name !== name) {
-        staff.filter(s => s.dept === old.name).forEach(s => updateStaff(s.id, { dept: name }));
-        act(`Department renamed: ${old.name} to ${name}`, d => ({ ...d, employees: d.employees.map(e => (e.dept === old.name ? { ...e, dept: name } : e)) }));
+    try {
+      if (kind === 'departments') {
+        await org.saveDepartment({ id, name, headId: draft.extra, active: draft.active });
+        if (old && old.name !== name) {
+          await Promise.all(staff.filter(s => s.dept === old.name).map(s => updateStaff(s.id, { dept: name })));
+          act(`Department renamed: ${old.name} to ${name}`, d => ({ ...d, employees: d.employees.map(e => (e.dept === old.name ? { ...e, dept: name } : e)) }));
+        }
+      } else if (kind === 'roles') {
+        await org.saveRole({ id, name, crmAccess: draft.extra as CrmLevel, active: draft.active });
+        if (old && old.name !== name) {
+          await Promise.all(staff.filter(s => s.role === old.name).map(s => updateStaff(s.id, { role: name })));
+        }
+      } else {
+        if (draft.id) act(`Branch renamed: ${name}`, d => ({ ...d, branches: d.branches.map(b => (b.id === id ? { ...b, name } : b)) }));
+        else act(`Branch added: ${name}`, d => ({ ...d, branches: [...d.branches, { id, name }] }));
+        org.setBranchManager(id, draft.extra);
       }
-    } else if (kind === 'roles') {
-      org.saveRole({ id, name, crmAccess: draft.extra as CrmLevel, active: draft.active });
-      if (old && old.name !== name) staff.filter(s => s.role === old.name).forEach(s => updateStaff(s.id, { role: name }));
-    } else {
-      if (draft.id) act(`Branch renamed: ${name}`, d => ({ ...d, branches: d.branches.map(b => (b.id === id ? { ...b, name } : b)) }));
-      else act(`Branch added: ${name}`, d => ({ ...d, branches: [...d.branches, { id, name }] }));
-      org.setBranchManager(id, draft.extra);
+      setSelId(id);
+      onNotify?.(`${name} ${old ? 'updated' : 'added'}.`);
+      setErr('');
+      setDraft(null);
+    } catch (caught) {
+      setErr(staffErrorMessage(caught));
     }
-    setSelId(id);
-    onNotify?.(`${name} ${old ? 'updated' : 'added'}.`);
-    setErr('');
-    setDraft(null);
   }
 
-  function remove(g: Group): void {
+  async function remove(g: Group): Promise<void> {
     const used = staff.filter(s => belongs(s, g.key)).length;
     if (used > 0) { onNotify?.(`${g.name} still has ${used} employee(s). Move them first.`); return; }
-    if (kind === 'departments') org.removeDepartment(g.id);
-    else if (kind === 'roles') org.removeRole(g.id);
-    else act(`Branch removed: ${g.name}`, d => ({ ...d, branches: d.branches.filter(b => b.id !== g.id) }));
-    setSelId('');
-    onNotify?.(`${g.name} deleted.`);
+    try {
+      if (kind === 'departments') await org.removeDepartment(g.id);
+      else if (kind === 'roles') await org.removeRole(g.id);
+      else act(`Branch removed: ${g.name}`, d => ({ ...d, branches: d.branches.filter(b => b.id !== g.id) }));
+      setSelId('');
+      onNotify?.(`${g.name} deleted.`);
+    } catch (caught) {
+      onNotify?.(staffErrorMessage(caught));
+    }
   }
 
-  function move(s: StaffMember, v: string): void {
-    if (kind === 'departments') {
-      updateStaff(s.id, { dept: v });
-      act(`Department changed: ${s.name}`, d => ({ ...d, employees: d.employees.map(e => (e.id === s.id ? { ...e, dept: v } : e)) }));
-    } else if (kind === 'roles') {
-      updateStaff(s.id, { role: v });
-    } else {
-      updateStaff(s.id, { branchId: v });
-      act(`Branch changed: ${s.name}`, d => ({ ...d, employees: d.employees.map(e => (e.id === s.id ? { ...e, branchId: v } : e)) }));
+  async function move(s: StaffMember, v: string): Promise<void> {
+    try {
+      if (kind === 'departments') {
+        await updateStaff(s.id, { dept: v });
+        act(`Department changed: ${s.name}`, d => ({ ...d, employees: d.employees.map(e => (e.id === s.id ? { ...e, dept: v } : e)) }));
+      } else if (kind === 'roles') {
+        await updateStaff(s.id, { role: v });
+      } else {
+        await updateStaff(s.id, { branchId: v });
+        act(`Branch changed: ${s.name}`, d => ({ ...d, employees: d.employees.map(e => (e.id === s.id ? { ...e, branchId: v } : e)) }));
+      }
+      onNotify?.(`${s.name} moved.`);
+    } catch (caught) {
+      onNotify?.(staffErrorMessage(caught));
     }
-    onNotify?.(`${s.name} moved.`);
   }
 
   const moveOptions: { value: string; label: string }[] =

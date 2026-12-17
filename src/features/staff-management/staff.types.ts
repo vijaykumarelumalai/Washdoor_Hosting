@@ -14,6 +14,10 @@ export interface StaffDocument {
   fileName: string;    // name of the uploaded file
   expiry?: string;     // optional expiry date (YYYY-MM-DD)
   dataUrl?: string;    // file content (demo storage in the browser)
+  id?: string;
+  storedFileId?: string;
+  contentType?: string;
+  fileSize?: number;
 }
 
 export interface StaffMember {
@@ -60,4 +64,8 @@ export interface StaffMember {
   username: string;
   permissions: string[];
   documents: StaffDocument[];
+  rowVersion?: number;
+  compensationVersion?: number;
+  pfVersion?: number;
+  esiVersion?: number;
 }

@@ -16,6 +16,11 @@ import {
   validateUpiAddress,
 } from './staffValidation';
 import type { SalaryType, StaffMember } from './staff.types';
+import { useEmployeeSalaryRevisions } from '@/hooks/staff/useEmployeeSalaryRevisions';
+import { useSalaryPreview } from '@/hooks/staff/useSalaryPreview';
+import { useStatutoryRules } from '@/hooks/staff/useStatutoryRules';
+import { toSalaryRevisionRequest } from './staffApiAdapter';
+import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 
 interface Revision { name: string; oldText: string; newText: string; at: string }
 interface Draft {
@@ -24,8 +29,6 @@ interface Draft {
   bankName: string; accountHolder: string; accountNo: string; ifsc: string; bankBranch: string;
   upiApp: string; upiId: string; upiMobile: string;
 }
-
-const REV_KEY = 'washdoor_salary_rev_v1';
 
 const masked = (a: string): string => (a ? '**** ' + a.slice(-4) : '-');
 const hasBank = (s: StaffMember): boolean => Boolean((s.bankName && s.accountNo && s.ifsc) || s.upiId);
@@ -43,18 +46,8 @@ function SalaryFld({ label, required, children }: { label: string; required?: bo
   );
 }
 
-function loadRev(): Revision[] {
-  try {
-    const raw = localStorage.getItem(REV_KEY);
-    if (raw) return JSON.parse(raw) as Revision[];
-  } catch {
-    /* ignore */
-  }
-  return [];
-}
-
 export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
-  const { staff, updateStaff } = useStaff();
+  const { staff, loading, error, updateStaff } = useStaff();
   const { currencySymbol, formatMoney, t } = useStaffPrefs();
   const inr = (n: number): string => formatMoney(n);
   const money = (amt: number, st: SalaryType): string => inr(amt) + ' / ' + SALARY_UNIT[st];
@@ -77,7 +70,15 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     upiMobile?: string;
   }>({});
   const [err, setErr] = useState('');
-  const [revs, setRevs] = useState<Revision[]>(loadRev);
+  const revisionsHook = useEmployeeSalaryRevisions(editId);
+  const previewHook = useSalaryPreview(editId);
+  const rulesHook = useStatutoryRules();
+  const revs: Revision[] = revisionsHook.revisions.map(revision => ({
+    name: staff.find(s => s.id === revision.employeeId)?.name ?? revision.employeeId,
+    oldText: '',
+    newText: `${formatMoney(revision.baseSalary)} / ${revision.salaryType ?? 'Monthly'}`,
+    at: revision.effectiveFrom,
+  }));
 
   useEffect(() => {
     if (!draft) return;
@@ -125,7 +126,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     });
   }
 
-  function save(): void {
+  async function save(): Promise<void> {
     if (!draft || !editing) return;
     const amt = Number(draft.amount);
     const divisor = Number(draft.divisor);
@@ -162,17 +163,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
       setErr('Please fix the highlighted salary / PF / ESI / bank / UPI fields.');
       return;
     }
-    if (amt !== editing.baseSalary || draft.salaryType !== editing.salaryType) {
-      const next = [{
-        name: editing.name,
-        oldText: money(editing.baseSalary, editing.salaryType),
-        newText: money(amt, draft.salaryType),
-        at: new Date().toLocaleString('en-IN'),
-      }, ...revs].slice(0, 30);
-      setRevs(next);
-      try { localStorage.setItem(REV_KEY, JSON.stringify(next)); } catch { /* ignore */ }
-    }
-    updateStaff(editing.id, {
+    const changes: Partial<StaffMember> = {
       salaryType: draft.salaryType,
       baseSalary: amt,
       payMode: draft.payMode,
@@ -192,9 +183,48 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
       upiApp: draft.upiApp,
       upiId: draft.upiId.trim(),
       upiMobile: upiMob,
-    });
-    onNotify?.(`${editing.name} salary, PF/ESI, bank and UPI details saved.`);
-    setErr(''); setDraft(null); setEditId('');
+    };
+    try {
+      await updateStaff(editing.id, changes);
+      if (amt !== editing.baseSalary || draft.salaryType !== editing.salaryType) {
+        await revisionsHook.create(toSalaryRevisionRequest({ ...editing, ...changes }));
+      }
+      onNotify?.(`${editing.name} salary, PF/ESI, bank and UPI details saved.`);
+      setErr(''); setDraft(null); setEditId('');
+    } catch (caught) {
+      setErr(staffErrorMessage(caught));
+      onNotify?.(staffErrorMessage(caught));
+    }
+  }
+
+  async function calculatePreview(): Promise<void> {
+    if (!draft) return;
+    const approvedPf = rulesHook.pfRules.some(rule => rule.approvalStatus === 'Approved');
+    const approvedEsi = rulesHook.esiRules.some(rule => rule.approvalStatus === 'Approved');
+    if (draft.pfApplicable === 'Yes' && !approvedPf) {
+      setErr('An approved PF contribution rule is required before PF can be calculated.');
+      return;
+    }
+    if (draft.esiApplicable === 'Yes' && !approvedEsi) {
+      setErr('An approved ESI contribution rule is required before ESI can be calculated.');
+      return;
+    }
+    setErr('');
+    try {
+      await previewHook.calculate({
+        grossSalary: Number(draft.amount) || 0,
+        wageDate: new Date().toISOString().slice(0, 10),
+        basicWage: Number(draft.amount) || 0,
+        pfEligibleWage: Number(draft.amount) || 0,
+        esiEligibleWage: draft.esiApplicable === 'Yes' ? Number(draft.amount) || 0 : 0,
+        overtimeWage: Math.max(0, Number(draft.otRate) || 0),
+        salaryAdvance: 0,
+        otherDeductions: 0,
+        payableDays: Math.max(1, Number(draft.divisor) || 26),
+      });
+    } catch (caught) {
+      setErr(staffErrorMessage(caught));
+    }
   }
 
   const exportHead = ['Code', 'Name', 'Salary type', 'Salary', 'PF / ESI', 'Bank', 'Account ending', 'IFSC', 'UPI ID'];
@@ -214,6 +244,8 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
 
   return (
     <>
+      {loading && <div className="att-note" role="status">Loading payroll data from the Staff API...</div>}
+      {error && !loading && <div className="staff-err" role="alert">{error}</div>}
       <div className="staff-sensitive-banner" role="note">
         <div className="staff-sensitive-banner-body">
           <Icon name="lock" size={18} />
@@ -467,11 +499,30 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
                   {fieldErrs.upiMobile && <span className="staff-fld-err" role="alert">{fieldErrs.upiMobile}</span>}
                 </div>
               </div>
-              {err && <div className="staff-err" role="alert">{err}</div>}
+
+              <div className="staff-subsec">Statutory Salary Preview</div>
+              <div className="staff-modal-grid">
+                <div className="staff-field-wrap">
+                  <button type="button" className="mini" onClick={() => { void calculatePreview(); }} disabled={previewHook.loading}>
+                    {previewHook.loading ? 'Calculating...' : 'Calculate PF / ESI preview'}
+                  </button>
+                </div>
+                {previewHook.preview && (
+                  <>
+                    <div className="staff-org-detail-item"><span>Gross salary</span><strong>{inr(previewHook.preview.grossSalary)}</strong></div>
+                    <div className="staff-org-detail-item"><span>Employee PF</span><strong>{inr(previewHook.preview.employeePf)}</strong></div>
+                    <div className="staff-org-detail-item"><span>Employer PF</span><strong>{inr(previewHook.preview.employerEpf)}</strong></div>
+                    <div className="staff-org-detail-item"><span>Employee ESI</span><strong>{inr(previewHook.preview.employeeEsi)}</strong></div>
+                    <div className="staff-org-detail-item"><span>Employer ESI</span><strong>{inr(previewHook.preview.employerEsi)}</strong></div>
+                    <div className="staff-org-detail-item"><span>Estimated net salary</span><strong>{inr(previewHook.preview.estimatedNetSalary)}</strong></div>
+                  </>
+                )}
+              </div>
+              {(err || previewHook.error) && <div className="staff-err" role="alert">{err || previewHook.error}</div>}
             </div>
             <div className="att-modal-foot">
               <button type="button" className="cancel" onClick={() => { setDraft(null); setEditId(''); setErr(''); }}>{t('staff_cancel', 'Cancel')}</button>
-              <button type="button" className="primary" onClick={save}>{t('staff_sal_save_changes', 'Save changes')}</button>
+              <button type="button" className="primary" onClick={() => { void save(); }}>{t('staff_sal_save_changes', 'Save changes')}</button>
             </div>
           </div>
         </div>

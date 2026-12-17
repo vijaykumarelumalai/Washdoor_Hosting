@@ -18,7 +18,7 @@ import { getStoredSettings } from './config/businessRules';
 import { fetchStoreSettingsFromDB } from './services/storeSettingsService';
 // Temporarily commented out while Supabase header status pill is hidden
 // import { isSupabaseConfigured } from './services/supabase/supabaseClient';
-import LoginScreen, { createDevPreviewSampleOrders, isDevLoginPreviewActive, useAuth } from './features/authentication';
+import LoginScreen, { useAuth } from './features/authentication';
 import { useLanguage } from './context/LanguageContext';
 
 const SAMPLE_CURRENCIES = [
@@ -198,7 +198,6 @@ const NAV_ITEMS = [
 ];
 
 export default function App() {
-  const devPreviewActive = isDevLoginPreviewActive();
   const { isAuthenticated, loading: authLoading, logout } = useAuth();
   const [activeTab, setActiveTab] = useState(() => {
     try {
@@ -294,12 +293,8 @@ export default function App() {
   // Desktop sidebar displays full content when not collapsed (!isNavCollapsed)
   const showFullSidebarContent = isMobile ? true : !isNavCollapsed;
 
-  // Orders state with isolated dev-preview sample data or authenticated database cache
+  // Orders state loaded from authenticated backend/database cache
   const [orders, setOrders] = useState(() => {
-    /* TEMPORARY DEV-ONLY PREVIEW: Use local sample orders instead of production cache/API. */
-    if (devPreviewActive) {
-      return createDevPreviewSampleOrders();
-    }
     try {
       const cached = localStorage.getItem('washdoor_orders_cache');
       if (cached) {
@@ -358,8 +353,8 @@ export default function App() {
     window.addEventListener('washdoor_settings_updated', handleSettingsUpdated);
     window.addEventListener('storage', handleStorage);
 
-    // Fetch latest store branding from Supabase on startup (skipped in isolated dev preview)
-    if (!devPreviewActive) {
+    // Fetch latest store branding only after authentication finishes
+    if (!authLoading && isAuthenticated) {
       fetchStoreSettingsFromDB().then(({ data }) => {
         if (data) syncBrandFromSettings(data);
       });
@@ -369,7 +364,7 @@ export default function App() {
       window.removeEventListener('washdoor_settings_updated', handleSettingsUpdated);
       window.removeEventListener('storage', handleStorage);
     };
-  }, [devPreviewActive]);
+  }, [authLoading, isAuthenticated]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -459,11 +454,9 @@ export default function App() {
     }, 3500);
   }, []);
 
-  // Fetch orders from Supabase with local cache sync (skipped in isolated dev preview)
+  // Fetch orders only after authentication initialization succeeds
   const loadOrders = useCallback(async () => {
-    if (devPreviewActive) {
-      setOrders(createDevPreviewSampleOrders());
-      setLoadingOrders(false);
+    if (authLoading || !isAuthenticated) {
       return;
     }
     setLoadingOrders(true);
@@ -478,11 +471,15 @@ export default function App() {
         localStorage.setItem('washdoor_orders_cache', JSON.stringify(data));
       } catch {}
     }
-  }, [devPreviewActive]);
+  }, [authLoading, isAuthenticated]);
 
   useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
+    if (!authLoading && isAuthenticated) {
+      loadOrders();
+    } else if (!authLoading && !isAuthenticated) {
+      setOrders([]);
+    }
+  }, [authLoading, isAuthenticated, loadOrders]);
 
   const handleUpdateOrderRecord = useCallback((updatedOrder) => {
     if (!updatedOrder) return;
@@ -491,16 +488,14 @@ export default function App() {
         (o.id === updatedOrder.id || o.order_number === updatedOrder.order_number) ? updatedOrder : o
       );
       try {
-        if (!devPreviewActive) {
-          localStorage.setItem('washdoor_orders_cache', JSON.stringify(next));
-        }
+        localStorage.setItem('washdoor_orders_cache', JSON.stringify(next));
       } catch {}
       return next;
     });
 
-    // Dedicated backend update service: persist change to Supabase customer_works (skipped in isolated dev preview)
+    // Dedicated backend update service: persist change to Supabase customer_works
     const orderKey = updatedOrder.order_number || updatedOrder.id || updatedOrder.work_number;
-    if (!devPreviewActive && orderKey) {
+    if (orderKey) {
       updateOrderInSupabase(orderKey, {
         status: updatedOrder.order_status || updatedOrder.status,
         customerName: updatedOrder.customer_name || updatedOrder.customer?.customer_name,
@@ -526,28 +521,24 @@ export default function App() {
         items: updatedOrder.items,
       }).catch((err) => console.warn('Background Supabase order update note:', err));
     }
-  }, [devPreviewActive]);
+  }, []);
 
   const handleDeleteOrderRecord = useCallback(async (orderId) => {
     if (!orderId) return;
     setOrders((prev) => {
       const next = prev.filter((o) => o.id !== orderId && o.order_number !== orderId && o.work_number !== orderId);
       try {
-        if (!devPreviewActive) {
-          localStorage.setItem('washdoor_orders_cache', JSON.stringify(next));
-        }
+        localStorage.setItem('washdoor_orders_cache', JSON.stringify(next));
       } catch {}
       return next;
     });
-
-    if (devPreviewActive) return;
 
     try {
       await deleteOrderFromSupabase(orderId);
     } catch (err) {
       console.warn('Supabase delete order note:', err);
     }
-  }, [devPreviewActive]);
+  }, []);
 
   // Keyboard shortcut: Press 'N' or 'n' to open Create Order
   // Keyboard shortcuts: 'N' for new order, 'Ctrl+K' / 'Cmd+K' for global search
@@ -612,10 +603,6 @@ export default function App() {
   const handleLogout = useCallback(async () => {
     setActiveDropdown(null);
     setSidebarOpen(false);
-    if (devPreviewActive) {
-      showToast('Development preview active — restore LoginScreen in App.tsx to test sign out');
-      return;
-    }
     try {
       await logout();
     } catch (error) {
@@ -623,30 +610,9 @@ export default function App() {
     }
     showToast(t('toast_signed_out', 'Signed out of counter session'));
     setActiveTab('dashboard');
-  }, [devPreviewActive, logout, showToast, t]);
+  }, [logout, showToast, t]);
 
-  /* ============================================================================
-   * TEMPORARY DEV-ONLY PREVIEW: Complete Login page rendering commented out below.
-   * Production builds (`!devPreviewActive`) still enforce `authLoading` and `<LoginScreen />`
-   * so production authentication and session checks are never bypassed.
-   *
-   * TO RESTORE NORMAL LOGIN RENDERING:
-   * Remove this comment wrapper + `!devPreviewActive &&` checks below, and set
-   * `TEMP_DEV_PREVIEW_ENABLED = false` in `src/features/authentication/devPreview.ts`.
-   * ----------------------------------------------------------------------------
-   * if (authLoading) {
-   *   return (
-   *     <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f4f8ff', color: '#1e3a5f', fontFamily: 'Inter, sans-serif' }}>
-   *       <div>Loading session...</div>
-   *     </div>
-   *   );
-   * }
-   *
-   * if (!isAuthenticated) {
-   *   return <LoginScreen />;
-   * }
-   * ============================================================================ */
-  if (!devPreviewActive && authLoading) {
+  if (authLoading) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f4f8ff', color: '#1e3a5f', fontFamily: 'Inter, sans-serif' }}>
         <div>Loading session...</div>
@@ -654,7 +620,7 @@ export default function App() {
     );
   }
 
-  if (!devPreviewActive && !isAuthenticated) {
+  if (!isAuthenticated) {
     return <LoginScreen />;
   }
 

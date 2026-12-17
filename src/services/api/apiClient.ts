@@ -98,13 +98,18 @@ function getErrorMessage(data: unknown, status: number): string {
   return `Request failed (${status})`;
 }
 
-function toUserMessage(error: ApiError): string {
+function toUserMessage(error: ApiError, requestPath = ''): string {
   if (error instanceof TypeError || /Failed to fetch/i.test(String(error?.message || ''))) {
     return 'Unable to connect to the Washdoor API. Please ensure the backend is running and try again.';
   }
   const status = error?.status;
-  if (status === 401) return 'Invalid email or password.';
-  if (status === 403) return 'You do not have permission to access this account.';
+  if (status === 401) {
+    if (String(requestPath).includes('/auth/login')) {
+      return 'Invalid email or password.';
+    }
+    return error?.message || 'Authentication is required. Please sign in again.';
+  }
+  if (status === 403) return 'You do not have permission to access this resource.';
   if (status !== undefined && status >= 500) return 'The server encountered an error. Please try again shortly.';
   return error?.message || 'Request failed. Please try again.';
 }
@@ -128,7 +133,7 @@ async function doFetch(path: string, options: ApiRequestOptions = {}): Promise<u
 
 if (
   options.method?.toUpperCase() === 'POST' &&
-  csrfProtectedPaths.includes(path)
+  csrfProtectedPaths.some((protectedPath) => path === protectedPath || path.endsWith(protectedPath))
 ) {
   const csrfResponse = await fetch(buildUrl('/auth/csrf'), {
     method: 'GET',
@@ -207,9 +212,50 @@ export async function apiRequest(path: string, options: ApiRequestOptions = {}):
       }
       if (unauthorizedHandler) unauthorizedHandler(error);
     }
-    error.userMessage = toUserMessage(error);
+    error.userMessage = toUserMessage(error, path);
     throw error;
   }
+}
+
+export async function apiRequestBlob(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
+  if (!isApiBaseUrlUsable()) {
+    const message = 'Washdoor API is not configured for production. Set VITE_API_BASE_URL to the deployed backend URL, including /api/v1.';
+    throw createApiError(message, 0, null);
+  }
+  const runDownload = async (): Promise<Response> => {
+    const headers: Record<string, string> = { ...(options.headers ?? {}) };
+    if (options.auth !== false && accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    return fetch(buildUrl(path), {
+      method: options.method ?? 'GET',
+      headers,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+  };
+  let response = await runDownload();
+  if (response.status === 401 && options.auth !== false && !options._retry && refreshHandler) {
+    try {
+      refreshPromise = refreshPromise || Promise.resolve(refreshHandler());
+      const refreshed = await refreshPromise;
+      refreshPromise = null;
+      if (refreshed) {
+        response = await runDownload();
+      }
+    } catch {
+      refreshPromise = null;
+    }
+    if (response.status === 401 && unauthorizedHandler) {
+      unauthorizedHandler(createApiError(`Download failed (${response.status})`, response.status, null));
+    }
+  }
+  if (!response.ok) {
+    const error = createApiError(`Download failed (${response.status})`, response.status, null);
+    error.userMessage = toUserMessage(error, path);
+    throw error;
+  }
+  return response.blob();
 }
 
 export const apiClient = {

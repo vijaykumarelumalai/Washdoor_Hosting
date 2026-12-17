@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
-import { branchName, useAttendanceDb } from '../attendance/attendanceEngine';
+import { useAttendanceDb } from '../attendance/attendanceEngine';
 import { nextStaffCode, useStaff } from './staffStore';
 import EmployeeForm from './EmployeeForm';
 import EmployeeViewProfile from './EmployeeViewProfile';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
+import { useOrg } from './orgStore';
+import { staffBranchLabel } from './staffApiAdapter';
+import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import type { StaffFormData } from './EmployeeForm';
 import type { SalaryType, StaffMember, StaffStatus } from './staff.types';
 
@@ -34,7 +37,8 @@ type FormModalState = { open: false } | { open: true; id?: string };
 
 export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { db } = useAttendanceDb();
-  const { staff, addStaff, updateStaff } = useStaff();
+  const { staff, loading, error, addStaff, updateStaff, removeStaff } = useStaff();
+  const { stores } = useOrg();
   const { formatMoney, t } = useStaffPrefs();
   const [formModal, setFormModal] = useState<FormModalState>({ open: false });
   const [viewId, setViewId] = useState('');
@@ -60,15 +64,39 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
 
   const editing = formModal.open && formModal.id ? staff.find(s => s.id === formModal.id) : undefined;
 
-  const handleSave = (data: StaffFormData): void => {
-    if (editing) {
-      updateStaff(editing.id, data);
-      onNotify?.(`${data.name} updated.`);
-    } else {
-      const created = addStaff(data);
-      onNotify?.(`${created.name} added (${created.code}).`);
+  const handleSave = async (data: StaffFormData): Promise<void> => {
+    try {
+      if (editing) {
+        await updateStaff(editing.id, data);
+        onNotify?.(`${data.name} updated.`);
+      } else {
+        const created = await addStaff(data);
+        onNotify?.(`${created.name} added (${created.code}).`);
+      }
+      setFormModal({ open: false });
+    } catch (caught) {
+      const message = staffErrorMessage(caught);
+      onNotify?.(message);
+      throw caught;
     }
-    setFormModal({ open: false });
+  };
+
+  const handleRemove = async (id: string, name: string): Promise<void> => {
+    try {
+      await removeStaff(id);
+      onNotify?.(`${name} deleted.`);
+    } catch (caught) {
+      onNotify?.(staffErrorMessage(caught));
+    }
+  };
+
+  const handleStatus = async (id: string, status: StaffStatus): Promise<void> => {
+    try {
+      await updateStaff(id, { status });
+      onNotify?.(`Status changed to ${status}.`);
+    } catch (caught) {
+      onNotify?.(staffErrorMessage(caught));
+    }
   };
 
   const list = staff.filter(s =>
@@ -82,7 +110,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
   const exportRows: (string | number)[][] = list.map((s: StaffMember) => [
     s.code,
     s.name,
-    branchName(db, s.branchId),
+    staffBranchLabel(s.branchId, db, stores),
     s.role,
     s.dept,
     s.salaryType,
@@ -99,6 +127,8 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
 
   return (
     <>
+      {loading && <div className="att-note" role="status">Loading employees from the Staff API...</div>}
+      {error && !loading && <div className="staff-err" role="alert">{error}</div>}
       <div className="att-stats">
         <Stat label={t('staff_all_employees', 'All employees')} value={staff.length} sub={t('staff_registered_team', 'Registered team')} icon={<Icon name="daily" size={18} />} />
         <Stat label={t('staff_active', 'Active')} value={staff.filter(s => s.status === 'Active').length} tone="ok" sub={t('staff_active_employment', 'Active employment')} icon={<Icon name="check" size={18} />} />
@@ -127,8 +157,11 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
                 value={branch}
                 onChange={setBranch}
                 placeholder={t('staff_all_branches', 'All branches')}
-                options={db.branches.map(b => ({ value: b.id, label: b.name }))}
-                aria-label="Filter by branch"
+                  options={[
+                    ...db.branches.map(b => ({ value: b.id, label: b.name })),
+                    ...stores.map(store => ({ value: store.id, label: store.name })),
+                  ].filter((option, index, all) => all.findIndex(item => item.value === option.value) === index)}
+                  aria-label="Filter by branch"
               />
             </Fld>
             <Fld label={t('staff_salary_type', 'Salary Type')}>
@@ -186,7 +219,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
                 <small>{s.code}</small>
               </div>
             </div>,
-            branchName(db, s.branchId),
+            staffBranchLabel(s.branchId, db, stores),
             s.role || '-',
             s.dept || '-',
             <div className="staff-emp-meta">
@@ -200,6 +233,9 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
               </button>
               <button type="button" className="mini" onClick={() => setFormModal({ open: true, id: s.id })}>
                 <Icon name="edit" size={13} /> {t('staff_edit', 'Edit')}
+              </button>
+              <button type="button" className="mini no" onClick={() => { void handleRemove(s.id, s.name); }}>
+                <Icon name="close" size={13} /> {t('staff_delete', 'Delete')}
               </button>
             </div>,
           ])}
@@ -239,11 +275,20 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
             <div className="att-modal-body staff-vp-modal-body">
               <EmployeeViewProfile
                 employee={viewed}
-                branch={branchName(db, viewed.branchId)}
+                branch={staffBranchLabel(viewed.branchId, db, stores)}
                 shiftLabel={viewedShift}
               />
             </div>
             <div className="att-modal-foot">
+              <Fld label={t('staff_col_status', 'Status')}>
+                <StaffSelect
+                  size="sm"
+                  value={viewed.status}
+                  onChange={value => { void handleStatus(viewed.id, value as StaffStatus); }}
+                  options={STATUS_OPTIONS}
+                  aria-label="Change employee status"
+                />
+              </Fld>
               <button type="button" className="cancel" onClick={() => setViewId('')}>{t('staff_close', 'Close')}</button>
               <button
                 type="button"

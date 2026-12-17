@@ -17,9 +17,16 @@
  */
 
 import { isLocalhostRuntime, isProductionRuntime } from '../../app/config/apiConfig.ts';
-import type { AuthUser } from '../../types/auth.ts';
 
-export const TEMP_DEV_PREVIEW_ENABLED = true;
+export const TEMP_DEV_PREVIEW_ENABLED = false;
+
+function isDemoPreviewFlagEnabled(): boolean {
+  const viteFlag = typeof import.meta !== 'undefined'
+    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_DEMO_PREVIEW
+    : undefined;
+  const nodeFlag = typeof process !== 'undefined' ? process.env?.VITE_ENABLE_DEMO_PREVIEW : undefined;
+  return String(viteFlag ?? nodeFlag ?? 'false').trim().toLowerCase() === 'true';
+}
 
 export interface DevPreviewOrderItem {
   id: string;
@@ -97,23 +104,12 @@ export interface DevPreviewOrder {
 }
 
 /**
- * Synthetic user profile used ONLY during isolated local development preview.
- * Never persists tokens or credentials to storage or apiClient.
- */
-export const DEV_PREVIEW_USER: AuthUser = {
-  id: 'dev-preview-admin',
-  username: 'Dev Preview Admin',
-  email: 'preview@washdoor.local',
-  roles: ['ADMIN', 'STORE_OWNER'],
-  permissions: ['ATTENDANCE_VIEW', 'ATTENDANCE_MARK', 'ATTENDANCE_APPROVE'],
-};
-
-/**
- * Returns `true` strictly in local Vite development mode (`DEV === true`, `PROD !== true`,
- * `!isProductionRuntime()`, and localhost hostname). Always `false` in production builds.
+ * Returns `true` only when temporary preview is explicitly enabled via
+ * `TEMP_DEV_PREVIEW_ENABLED = true` AND `VITE_ENABLE_DEMO_PREVIEW=true`
+ * on localhost development runtime. Always `false` when disabled or in production.
  */
 export function isDevLoginPreviewActive(): boolean {
-  if (!TEMP_DEV_PREVIEW_ENABLED) return false;
+  if (!TEMP_DEV_PREVIEW_ENABLED || !isDemoPreviewFlagEnabled()) return false;
   const isViteDev = typeof import.meta !== 'undefined' && import.meta.env?.DEV === true;
   const isViteProd = typeof import.meta !== 'undefined' && import.meta.env?.PROD === true;
   if (!isViteDev || isViteProd) return false;

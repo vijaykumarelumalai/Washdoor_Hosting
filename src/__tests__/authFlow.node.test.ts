@@ -283,3 +283,60 @@ test('dev preview bypass never activates in production mode or non-Vite runtimes
     restoreEnv();
   }
 });
+
+test('localhost with VITE_ENABLE_DEMO_PREVIEW=false keeps preview bypass disabled and clears obsolete preview keys only', async () => {
+  const values = installLocalStorage();
+  const prevDemoFlag = process.env.VITE_ENABLE_DEMO_PREVIEW;
+  try {
+    setHostname('localhost');
+    setAuthEnv({ mode: 'development', baseUrl: 'https://staff-update---washdoor-api-gfjfwip3pa-el.a.run.app/api/v1' });
+    process.env.VITE_ENABLE_DEMO_PREVIEW = 'false';
+
+    assert.equal(devPreview.isDevLoginPreviewActive(), false);
+    assert.equal('DEV_PREVIEW_USER' in devPreview, false);
+
+    values.set('washdoor_dev_local_session', '{"fake":true}');
+    values.set('washdoor_dev_preview', '1');
+    values.set('washdoor_demo_preview', '1');
+    values.set('washdoor_orders_cache', '[]');
+    values.set('washdoor_theme', 'dark');
+
+    const payload = Buffer.from(JSON.stringify({
+      tenant_id: 'washdoor-tn-01',
+      permission: ['Permissions.Employees.Read', 'Permissions.Departments.Create'],
+    })).toString('base64url');
+    const sampleJwt = `hdr.${payload}.sig`;
+
+    let authHeaderSent = '';
+    globalThis.fetch = (async (input, requestInit) => {
+      const url = String(input);
+      if (url.endsWith('/auth/csrf')) {
+        return jsonResponse({ token: 'csrf-local-1' });
+      }
+      if (url.endsWith('/auth/login')) {
+        return jsonResponse(apiSuccess({ token: sampleJwt }));
+      }
+      const hdrs = requestInit?.headers as Record<string, string> | undefined;
+      authHeaderSent = hdrs?.Authorization || '';
+      return jsonResponse({ items: [], totalPages: 1 });
+    }) as typeof fetch;
+
+    const { user } = await authService.login({ email: 'admin@washdoor.com', password: 'live-password' });
+
+    assert.equal(user?.tenantId, 'washdoor-tn-01');
+    assert.ok(user?.permissions.includes('Permissions.Employees.Read'));
+    assert.ok(user?.permissions.includes('Permissions.Departments.Create'));
+    assert.equal(values.has('washdoor_dev_local_session'), false);
+    assert.equal(values.has('washdoor_dev_preview'), false);
+    assert.equal(values.has('washdoor_demo_preview'), false);
+    assert.equal(values.get('washdoor_orders_cache'), '[]');
+    assert.equal(values.get('washdoor_theme'), 'dark');
+
+    await (await import('../services/api/apiClient.ts')).apiClient.get('/employees');
+    assert.equal(authHeaderSent, `Bearer ${sampleJwt}`);
+  } finally {
+    if (prevDemoFlag === undefined) delete process.env.VITE_ENABLE_DEMO_PREVIEW;
+    else process.env.VITE_ENABLE_DEMO_PREVIEW = prevDemoFlag;
+    restoreEnv();
+  }
+});
