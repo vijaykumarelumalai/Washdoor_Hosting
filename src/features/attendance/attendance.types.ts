@@ -47,8 +47,8 @@ export interface AttendanceRecord {
   breakMin: number;
   breakStart?: string;
   breakEnd?: string;
-  source: 'Device' | 'Manual';
-  statusOverride?: 'Present' | 'Absent' | 'Half-day';
+  source: 'Device' | 'Manual' | 'Biometric' | 'Mobile';
+  statusOverride?: 'Present' | 'Late' | 'Absent' | 'Half-day';
   halfDayPart?: HalfDayPart;
   remarks?: string;
   reviewed?: boolean;
@@ -233,6 +233,8 @@ export interface ViewProps {
   db: AttendanceDb;
   act: ActFn;
   onNotify?: (msg: string) => void;
+  reload?: (monthOrMonths?: string | string[]) => Promise<void>;
+  mergeRecords?: (records: AttendanceRecord[]) => void;
 }
 
 export type TabKey =

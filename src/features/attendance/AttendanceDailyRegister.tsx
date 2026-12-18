@@ -1,17 +1,25 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/features/authentication';
+import {
+  createLeave,
+  createOvertimeRequest,
+  decideOvertimeRequest,
+  decideRecordOvertime,
+  mapRecordDtoToRecord,
+  sendAttendanceReport,
+  updateDayClosure,
+  upsertAttendanceRecord,
+} from '@/services/attendanceApiService';
 import type {
   AttendanceDb,
   DayStatusResult,
   DecisionStatus,
   Employee,
   HalfDayPart,
-  LeaveRecord,
   ViewProps,
 } from './attendance.types';
 import {
-  addDays,
   branchName,
   calc,
   dayClosureKey,
@@ -29,16 +37,12 @@ import {
   money,
   parseOtHours,
   performanceFor,
-  removeOvertimeRequest,
+  persistAttendanceAction,
   requiredShiftMinutes,
   resolveEmployeeDateOvertime,
   resolveRegisterRowStatus,
-  setStatus,
   shiftOf,
   todayStr,
-  uid,
-  upsertOvertimeRequest,
-  upsertRec,
   type EmployeeDateOvertimeInfo,
   type RegisterRowStatus,
 } from './attendanceEngine';
@@ -184,37 +188,13 @@ function quickCode(s: DayStatusResult): string {
   return '-';
 }
 
-function excludeLeaveDate(leaves: LeaveRecord[], empId: string, date: string): LeaveRecord[] {
-  const next: LeaveRecord[] = [];
-  for (const leave of leaves) {
-    const overlaps = leave.empId === empId && leave.status === 'Approved' && date >= leave.from && date <= leave.to;
-    if (!overlaps) {
-      next.push(leave);
-      continue;
-    }
-    if (leave.from === leave.to) continue;
-    if (leave.from === date) {
-      next.push({ ...leave, from: addDays(date, 1) });
-      continue;
-    }
-    if (leave.to === date) {
-      next.push({ ...leave, to: addDays(date, -1) });
-      continue;
-    }
-    next.push({ ...leave, to: addDays(date, -1) });
-    next.push({ ...leave, id: uid(), from: addDays(date, 1) });
-  }
-  return next;
-}
-
-export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
+export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps): ReactNode {
   const { user } = useAuth();
   const roles = (user?.roles ?? []).map(r => r.toLowerCase());
   // Preserve existing behavior (empty roles => allowed) while explicitly recognizing admin/super-user.
   const canEditAttendance = roles.length === 0 || roles.some(role => ['admin', 'owner', 'manager', 'supervisor', 'super_user', 'superuser', 'super-admin', 'superadmin']);
   const isAdminLike = roles.some(role => ['admin', 'owner', 'super_user', 'superuser', 'super-admin', 'superadmin']);
   const canCloseAttendance = isAdminLike; // Close/Reopen restricted to Admin/Super User as requested
-  const actorName = user?.name || user?.email || 'Admin';
 
   const [draft, setDraft] = useState<RegisterFilters>(initialFilters);
   const [applied, setApplied] = useState<RegisterFilters>(initialFilters);
@@ -228,6 +208,10 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
   const [inlineEdit, setInlineEdit] = useState<{ empId: string; field: 'in' | 'out'; value: string } | null>(null);
   const [tipEmpId, setTipEmpId] = useState('');
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
+  const [savingEmpId, setSavingEmpId] = useState<string>('');
+  const [savingMark, setSavingMark] = useState(false);
+  const [savingInline, setSavingInline] = useState(false);
+  const [savingClosure, setSavingClosure] = useState(false);
 
   const monthLocked = isMonthLocked(db, applied.date);
   const closureScopeBranch = applied.branch || ''; // '' means all branches (explicitly shown in UI)
@@ -304,6 +288,7 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       return;
     }
     setApplied(draft);
+    void reload?.([draft.date.slice(0, 7)]);
   };
 
   const resetFilters = (): void => {
@@ -311,6 +296,7 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     setDraft(next);
     setApplied(next);
     setSearch('');
+    void reload?.([next.date.slice(0, 7)]);
   };
 
   const applyLeave = (emp: Employee, date: string, remarks: string): void => {
@@ -324,32 +310,25 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       onNotify?.('No leave type is configured. Add one in Leave Management first.');
       return;
     }
-    act(
+    void persistAttendanceAction(
+      () =>
+        createLeave({
+          employeeId: emp.id,
+          leaveTypeId: typeId,
+          fromDate: date,
+          toDate: date,
+          status: 'Approved',
+          reason: remarks.trim() || 'Marked from Daily Attendance Register',
+        }).then(() => undefined),
+      reload,
+      onNotify,
       `Leave marked: ${emp.name} (${date})`,
-      d => {
-        const cleaned = removeOvertimeRequest(d, emp.id, date);
-        return {
-          ...cleaned,
-          leaves: [
-            {
-              id: uid(),
-              empId: emp.id,
-              typeId,
-              from: date,
-              to: date,
-              reason: remarks.trim() || 'Marked from Daily Attendance Register',
-              status: 'Approved',
-              decidedAt: new Date().toLocaleString(),
-            },
-            ...cleaned.leaves,
-          ],
-        };
-      },
-      { category: 'Leave', actor: 'Admin', newValue: 'Approved' }
+      'Failed to mark leave.',
     );
   };
 
   const quickMark = (emp: Employee, date: string, kind: QuickKind): void => {
+    if (savingEmpId === emp.id) return;
     if (!canEditAttendance) {
       onNotify?.('You are not authorized to mark attendance.');
       return;
@@ -388,24 +367,27 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       halfDayPart = 'First-half';
     }
 
-    act(
-      `Quick marked ${kind}: ${emp.name} (${date})`,
-      d => {
-        const leaves = excludeLeaveDate(d.leaves, emp.id, date);
-        return upsertRec({ ...d, leaves }, {
-          empId: emp.id,
-          date,
-          in: inT,
-          out: outT,
-          breakMin,
-          source: 'Manual',
-          statusOverride,
+    setSavingEmpId(emp.id);
+    void persistAttendanceAction(
+      async () => {
+        const saved = await upsertAttendanceRecord(emp.id, date, {
+          status: statusOverride,
           halfDayPart,
+          checkIn: inT,
+          checkOut: outT,
+          breakMin,
           remarks: `Quick marked ${kind} from Daily Attendance Register`,
         });
+        mergeRecords?.([mapRecordDtoToRecord(saved)]);
       },
-      { category: 'Manual Entry', actor: 'Admin', newValue: kind }
-    );
+      () => reload?.([date.slice(0, 7)]),
+      onNotify,
+      `Quick marked ${kind}: ${emp.name} (${date})`,
+      'Failed to save attendance mark.',
+      `quick:${emp.id}:${date}`,
+    ).finally(() => {
+      setSavingEmpId(cur => (cur === emp.id ? '' : cur));
+    });
   };
 
   const openMark = (empId?: string): void => {
@@ -498,6 +480,7 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       : '';
 
   const saveMark = (): void => {
+    if (savingMark) return;
     if (!canEditAttendance) {
       onNotify?.('You are not authorized to mark attendance.');
       return;
@@ -547,49 +530,65 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
 
     const otLabel = otValidation.minutes > 0 ? ` • OT ${formatMinutesToHHMM(otValidation.minutes)}` : '';
     const verb = markMode === 'edit' ? 'Updated' : 'Marked';
-    act(
-      `${verb} ${markForm.status}: ${emp.name} (${markForm.date})${otLabel}`,
-      d => {
-        const leaves = excludeLeaveDate(d.leaves, emp.id, markForm.date);
-        const withRec = upsertRec({ ...d, leaves }, {
-          empId: emp.id,
-          date: markForm.date,
-          in: inT,
-          out: outT,
-          breakMin,
-          source: markForm.method,
-          statusOverride,
+    setSavingMark(true);
+    void persistAttendanceAction(
+      async () => {
+        const saved = await upsertAttendanceRecord(emp.id, markForm.date, {
+          status: statusOverride,
           halfDayPart,
+          checkIn: inT,
+          checkOut: outT,
+          breakMin,
+          otMinutes: otValidation.minutes > 0 ? otValidation.minutes : 0,
+          otReason: otValidation.minutes > 0 ? markForm.otReason.trim() : undefined,
           remarks: markForm.remarks.trim() || `${verb} ${markForm.status} from Daily Attendance Register`,
         });
+        mergeRecords?.([mapRecordDtoToRecord(saved)]);
         if (otValidation.minutes > 0) {
-          return upsertOvertimeRequest(withRec, {
-            empId: emp.id,
-            date: markForm.date,
+          const createdOt = await createOvertimeRequest({
+            employeeId: emp.id,
+            workDate: markForm.date,
             minutes: otValidation.minutes,
-            reason: markForm.otReason,
-            status: markForm.otStatus,
+            reason: markForm.otReason.trim(),
           });
+          if (markForm.otStatus !== 'Pending' && createdOt.id) {
+            await decideOvertimeRequest(createdOt.id, {
+              status: markForm.otStatus,
+              reason: markForm.otStatus === 'Approved' ? 'Approved' : 'Rejected from register',
+            });
+          }
+        } else if (markForm.otStatus !== 'Pending' && saved.id && markForm.status !== 'Absent') {
+          const savedRecCalc = calc(
+            {
+              id: saved.id,
+              empId: emp.id,
+              date: markForm.date,
+              in: inT,
+              out: outT,
+              breakMin,
+              source: 'Manual',
+              statusOverride,
+            },
+            sh,
+            db.settings,
+          );
+          if (savedRecCalc.ot > 0) {
+            await decideRecordOvertime(saved.id, {
+              status: markForm.otStatus,
+              reason: markForm.otStatus === 'Approved' ? 'Approved' : 'Rejected from register',
+            });
+          }
         }
-        const cleaned = removeOvertimeRequest(withRec, emp.id, markForm.date);
-        const savedRec = cleaned.records.find(r => r.empId === emp.id && r.date === markForm.date);
-        if (!savedRec || markForm.status === 'Absent') return cleaned;
-        const savedCalc = calc(savedRec, sh, cleaned.settings);
-        if (savedCalc.ot <= 0) return cleaned;
-        const nextOtStatus = { ...cleaned.otStatus, [savedRec.id]: markForm.otStatus };
-        const nextOtReasons = { ...cleaned.otReasons };
-        if (markForm.otStatus === 'Pending') delete nextOtReasons[savedRec.id];
-        else nextOtReasons[savedRec.id] = markForm.otStatus === 'Approved' ? 'Approved' : 'Rejected from register';
-        return { ...cleaned, otStatus: nextOtStatus, otReasons: nextOtReasons };
       },
-      {
-        category: otValidation.minutes > 0 ? 'Overtime' : (markMode === 'edit' ? 'Correction' : 'Manual Entry'),
-        actor: 'Admin',
-        newValue: `${markForm.status}${otLabel}`,
-        reason: otValidation.minutes > 0 ? markForm.otReason.trim() : undefined,
-      }
-    );
-    setMarkOpen(false);
+      () => reload?.([markForm.date.slice(0, 7)]),
+      onNotify,
+      `${verb} ${markForm.status}: ${emp.name} (${markForm.date})${otLabel}`,
+      'Failed to save attendance record.',
+      `modal:${emp.id}:${markForm.date}`,
+    ).then(ok => {
+      setSavingMark(false);
+      if (ok) setMarkOpen(false);
+    });
   };
 
   const approveOvertime = (empName: string, ot: EmployeeDateOvertimeInfo): void => {
@@ -602,23 +601,17 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       return;
     }
     if (dayClosed) { onNotify?.(`Attendance is closed for ${applied.date}. Reopen to make changes.`); return; }
-    if (ot.kind === 'rec') {
-      act(
-        `Overtime approved: ${empName}`,
-        d => ({
-          ...d,
-          otStatus: { ...d.otStatus, [ot.id]: 'Approved' },
-          otReasons: { ...d.otReasons, [ot.id]: 'Approved' },
-        }),
-        { category: 'Overtime', actor: 'Admin', oldValue: 'Pending', newValue: 'Approved' }
-      );
-    } else {
-      act(
-        `Overtime request approved: ${empName}`,
-        d => ({ ...d, otRequests: setStatus(d.otRequests, ot.id, 'Approved', 'Approved') }),
-        { category: 'Overtime', actor: 'Admin', oldValue: 'Pending', newValue: 'Approved' }
-      );
-    }
+    void persistAttendanceAction(
+      () =>
+        (ot.kind === 'rec'
+          ? decideRecordOvertime(ot.id, { status: 'Approved', reason: 'Approved' })
+          : decideOvertimeRequest(ot.id, { status: 'Approved', reason: 'Approved' })
+        ).then(() => undefined),
+      reload,
+      onNotify,
+      ot.kind === 'rec' ? `Overtime approved: ${empName}` : `Overtime request approved: ${empName}`,
+      'Failed to approve overtime.',
+    );
   };
 
   const startRejectOvertime = (empId: string, empName: string, ot: EmployeeDateOvertimeInfo): void => {
@@ -640,25 +633,23 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     if (dayClosed) { onNotify?.(`Attendance is closed for ${applied.date}. Reopen to make changes.`); return; }
     const reason = rejectReason.trim();
     if (!reason) return;
-    if (rejectTarget.ot.kind === 'rec') {
-      act(
-        `Overtime rejected: ${rejectTarget.empName}`,
-        d => ({
-          ...d,
-          otStatus: { ...d.otStatus, [rejectTarget.ot.id]: 'Rejected' },
-          otReasons: { ...d.otReasons, [rejectTarget.ot.id]: reason },
-        }),
-        { category: 'Overtime', actor: 'Admin', oldValue: 'Pending', newValue: 'Rejected', reason }
-      );
-    } else {
-      act(
-        `Overtime request rejected: ${rejectTarget.empName}`,
-        d => ({ ...d, otRequests: setStatus(d.otRequests, rejectTarget.ot.id, 'Rejected', reason) }),
-        { category: 'Overtime', actor: 'Admin', oldValue: 'Pending', newValue: 'Rejected', reason }
-      );
-    }
-    setRejectTarget(null);
-    setRejectReason('');
+    const target = rejectTarget;
+    void persistAttendanceAction(
+      () =>
+        (target.ot.kind === 'rec'
+          ? decideRecordOvertime(target.ot.id, { status: 'Rejected', reason })
+          : decideOvertimeRequest(target.ot.id, { status: 'Rejected', reason })
+        ).then(() => undefined),
+      reload,
+      onNotify,
+      target.ot.kind === 'rec' ? `Overtime rejected: ${target.empName}` : `Overtime request rejected: ${target.empName}`,
+      'Failed to reject overtime.',
+    ).then(ok => {
+      if (ok) {
+        setRejectTarget(null);
+        setRejectReason('');
+      }
+    });
   };
 
   const closureScopeLabel = closureScopeBranch ? branchName(db, closureScopeBranch) : 'All branches';
@@ -694,7 +685,7 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
   const cancelInlineTimeEdit = (): void => { setInlineEdit(null); };
 
   const saveInlineTimeEdit = (emp: Employee): void => {
-    if (!inlineEdit || inlineEdit.empId !== emp.id) return;
+    if (savingInline || !inlineEdit || inlineEdit.empId !== emp.id) return;
     if (!canEditAttendance) { onNotify?.('You are not authorized to edit attendance.'); return; }
     if (isRowLocked(emp)) { onNotify?.(dayClosed ? `Attendance is closed for ${applied.date}. Reopen to make changes.` : `Month ${monthKey} is locked.`); return; }
 
@@ -713,7 +704,6 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     const sh = shiftOf(db, emp);
     const breakMin = prev.rec?.breakMin ?? (inT && outT ? sh.breakMin : 0);
     const workedMin = (inT && outT) ? Math.max(0, mins(outT) - mins(inT) - breakMin) : 0;
-    const lateMin = inT ? Math.max(0, mins(inT) - mins(sh.start) - db.settings.graceMin) : 0;
     const halfByHours = workedMin > 0 && workedMin >= db.settings.halfDayHours * 60 && workedMin < db.settings.fullDayHours * 60;
 
     // Determine status from actual times (independent of overtime). Late is still Present-family.
@@ -721,68 +711,76 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
     if (!inT && !outT) statusOverride = 'Absent';
     else if (halfByHours) statusOverride = 'Half-day';
     else statusOverride = 'Present';
-    const labelAfter = statusOverride === 'Half-day' ? 'Half-day' : (lateMin > 0 ? 'Late' : 'Present');
-
-    act(
-      `Inline time edit: ${emp.name} (${applied.date})`,
-      d => upsertRec(d, {
-        empId: emp.id,
-        date: applied.date,
-        in: inT,
-        out: outT,
-        breakMin,
-        source: prev.rec?.source ?? 'Manual',
-        statusOverride,
-        halfDayPart: statusOverride === 'Half-day' ? (prev.rec?.halfDayPart ?? 'First-half') : undefined,
-        remarks: prev.rec?.remarks ?? '',
-      }),
-      {
-        category: 'Correction',
-        actor: actorName,
-        oldValue: `${prev.rec?.in || '-'} - ${prev.rec?.out || '-'}`,
-        newValue: `${inT || '-'} - ${outT || '-'} (${labelAfter})`,
-      }
-    );
-    setInlineEdit(null);
-    onNotify?.(`Attendance updated for ${emp.name}. Working hours recalculated.`);
+    setSavingInline(true);
+    void persistAttendanceAction(
+      async () => {
+        const saved = await upsertAttendanceRecord(emp.id, applied.date, {
+          status: statusOverride,
+          halfDayPart: statusOverride === 'Half-day' ? (prev.rec?.halfDayPart ?? 'First-half') : undefined,
+          checkIn: inT,
+          checkOut: outT,
+          breakMin,
+          remarks: prev.rec?.remarks ?? '',
+        });
+        mergeRecords?.([mapRecordDtoToRecord(saved)]);
+      },
+      () => reload?.([applied.date.slice(0, 7)]),
+      onNotify,
+      `Attendance updated for ${emp.name}. Working hours recalculated.`,
+      'Failed to save inline attendance edit.',
+      `inline:${emp.id}:${applied.date}`,
+    ).then(ok => {
+      setSavingInline(false);
+      if (ok) setInlineEdit(null);
+    });
   };
 
   const confirmCloseDay = (): void => {
+    if (savingClosure) return;
     if (!canCloseAttendance) { onNotify?.('Only Admin/Super User can close attendance.'); return; }
     if (monthLocked) { onNotify?.(`Month ${monthKey} is locked.`); return; }
     const key = dayClosureKey(applied.date, closureScopeBranch);
     if (db.dayClosures?.[key]?.closed) { onNotify?.('Attendance is already closed for this date/branch.'); setCloseDialogOpen(false); return; }
-    act(
-      `Attendance closed: ${applied.date} (${closureScopeLabel})`,
-      d => ({
-        ...d,
-        dayClosures: {
-          ...(d.dayClosures ?? {}),
-          [key]: { closed: true, closedAt: new Date().toLocaleString(), closedBy: actorName, branchId: closureScopeBranch, date: applied.date, reason: 'Daily attendance closed' },
-        },
-      }),
-      { category: 'System', actor: actorName, newValue: `Closed ${applied.date} ${closureScopeLabel}` }
-    );
-    setCloseDialogOpen(false);
-    onNotify?.(`Attendance closed for ${applied.date} (${closureScopeLabel}).`);
+    setSavingClosure(true);
+    void persistAttendanceAction(
+      () =>
+        updateDayClosure(applied.date, {
+          branchId: closureScopeBranch || undefined,
+          closed: true,
+          reason: 'Daily attendance closed',
+        }).then(() => undefined),
+      reload,
+      onNotify,
+      `Attendance closed for ${applied.date} (${closureScopeLabel}).`,
+      'Failed to close attendance.',
+      `close:${applied.date}:${closureScopeBranch}`,
+    ).then(ok => {
+      setSavingClosure(false);
+      if (ok) setCloseDialogOpen(false);
+    });
   };
 
   const reopenDay = (): void => {
+    if (savingClosure) return;
     if (!canCloseAttendance) { onNotify?.('Only Admin/Super User can reopen attendance.'); return; }
     const key = dayClosureKey(applied.date, closureScopeBranch);
     if (!db.dayClosures?.[key]?.closed) { onNotify?.('Attendance is not closed for this date/branch.'); return; }
-    act(
-      `Attendance reopened: ${applied.date} (${closureScopeLabel})`,
-      d => ({
-        ...d,
-        dayClosures: {
-          ...(d.dayClosures ?? {}),
-          [key]: { ...(d.dayClosures?.[key] ?? { closed: false, closedAt: '', closedBy: '', branchId: closureScopeBranch, date: applied.date }), closed: false, closedAt: '', closedBy: actorName, reason: 'Reopened' },
-        },
-      }),
-      { category: 'System', actor: actorName, oldValue: `Closed ${applied.date} ${closureScopeLabel}`, newValue: 'Reopened' }
-    );
-    onNotify?.(`Attendance reopened for ${applied.date} (${closureScopeLabel}).`);
+    setSavingClosure(true);
+    void persistAttendanceAction(
+      () =>
+        updateDayClosure(applied.date, {
+          branchId: closureScopeBranch || undefined,
+          closed: false,
+          reason: 'Reopened',
+        }).then(() => undefined),
+      reload,
+      onNotify,
+      `Attendance reopened for ${applied.date} (${closureScopeLabel}).`,
+      'Failed to reopen attendance.',
+      `reopen:${applied.date}:${closureScopeBranch}`,
+    ).finally(() => {
+      setSavingClosure(false);
+    });
   };
 
   const exportRegister = (): void => {
@@ -827,36 +825,12 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
       onNotify?.('There is no attendance data to report.');
       return;
     }
-    const count = (label: string): number => rows.filter(x => x.s.label === label).length;
-    const presentLike = count('Present') + count('Worked on Holiday');
-    const scope = [
-      applied.branch ? branchName(db, applied.branch) : 'All branches',
-      applied.dept || 'All departments',
-      applied.status || 'All statuses',
-    ].join(', ');
-    const message =
-      `Daily Attendance Register (${applied.date}) [${scope}]: ` +
-      `${rows.length} employee(s) - ${presentLike} present, ${count('Late')} late, ` +
-      `${count('Absent')} absent, ${count('Half-day')} half-day, ${count('Leave')} on leave.`;
-    act(
+    void persistAttendanceAction(
+      () => sendAttendanceReport({ date: applied.date, branchId: applied.branch || undefined }).then(() => undefined),
+      reload,
+      onNotify,
       'Daily Attendance Register report sent to Admin',
-      d => ({
-        ...d,
-        notificationLogs: [
-          {
-            id: uid(),
-            at: new Date().toLocaleString(),
-            event: 'Daily Attendance Register Report',
-            channel: 'Email',
-            recipient: 'Admin',
-            target: 'Admin (Email)',
-            message,
-            status: 'Sent',
-          },
-          ...d.notificationLogs,
-        ],
-      }),
-      { category: 'System', actor: 'Admin', newValue: 'Admin via Email' }
+      'Failed to send Daily Attendance Register report.',
     );
   };
 
@@ -1097,12 +1071,12 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
                   ['A', 'Absent', 'a'],
                   ['HD', 'Half-day', 'hd'],
                 ] as const).map(([code, kind, cls]) => (
-                  <button
+                    <button
                     key={kind}
                     type="button"
                     className={`${cls}${active === kind ? ' on' : ''}`}
                     onClick={() => quickMark(e, applied.date, kind)}
-                    disabled={disabled}
+                    disabled={disabled || savingEmpId === e.id}
                     aria-pressed={active === kind}
                     aria-label={`Mark ${e.name} as ${kind} on ${applied.date}`}
                     title={`Mark ${kind}`}
@@ -1358,8 +1332,8 @@ export function DailyRegister({ db, act, onNotify }: ViewProps): ReactNode {
             </div>
             <div className="att-modal-foot">
               <button type="button" className="mini" onClick={() => setMarkOpen(false)}>Cancel</button>
-              <button type="button" className="primary" onClick={saveMark} disabled={!canEditAttendance || Boolean(markOtError)}>
-                Save Attendance
+              <button type="button" className="primary" onClick={saveMark} disabled={savingMark || !canEditAttendance || Boolean(markOtError)}>
+                {savingMark ? 'Saving...' : 'Save Attendance'}
               </button>
             </div>
           </div>

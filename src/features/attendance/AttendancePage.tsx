@@ -52,11 +52,11 @@ const VISIBLE_NAV_GROUPS = NAV_GROUPS
   .filter(g => g.keys.length > 0);
 
 export default function AttendancePage(): ReactNode {
-  const { db, act, toast, notify } = useAttendanceDb();
+  const { db, act, toast, notify, loading, error, reload, mergeRecords } = useAttendanceDb();
   const [tab, setTab] = useState<TabKey>('dashboard');
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
 
-  const p = { db, act, onNotify: notify };
+  const p = { db, act, onNotify: notify, reload, mergeRecords };
   const views: Record<TabKey, ReactNode> = {
     dashboard: <Dashboard {...p} />,
     register: <DailyRegister {...p} />,
@@ -133,7 +133,15 @@ export default function AttendancePage(): ReactNode {
           <div><h2>{title}</h2><p>{desc}</p></div>
           <span>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span>
         </header>
-        {views[tab]}
+        {error && (
+          <div className="att-lock" role="alert">
+            <span>{error}</span>
+            <button type="button" className="mini" onClick={() => { void reload(); }}>Retry</button>
+          </div>
+        )}
+        {loading && db.employees.length === 0 ? (
+          <div className="att-card"><p className="att-note">Loading attendance data...</p></div>
+        ) : views[tab]}
       </main>
       {toast && <div className="att-toast no-print" role="status">{toast}</div>}
     </div>

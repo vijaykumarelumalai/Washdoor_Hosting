@@ -1,10 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
-import {
-  fetchAttendanceDbFromSupabase,
-  syncAttendanceDbToSupabase,
-} from '../../services/hrAttendancePayrollService.ts';
 import type {
   ActivityCategory,
   ActivityLog,
@@ -43,29 +39,6 @@ export function saveAttendanceDbToStorage(db: AttendanceDb): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
   } catch {
     /* ignore quota errors */
-  }
-}
-
-function syncPayrollShiftAssignmentsFromAttendance(db: AttendanceDb): void {
-  try {
-    const raw = localStorage.getItem('washdoor_payroll_v1');
-    if (!raw) return;
-    const payroll = JSON.parse(raw) as { employees?: Array<{ code?: string; name?: string; shift?: string }> };
-    if (!Array.isArray(payroll.employees)) return;
-    let changed = false;
-    const nextEmployees = payroll.employees.map(emp => {
-      const match = db.employees.find(e => e.code === emp.code)
-        ?? db.employees.find(e => e.name.trim().toLowerCase() === String(emp.name ?? '').trim().toLowerCase());
-      if (!match) return emp;
-      const shiftId = match.shiftId ?? '';
-      if ((emp.shift ?? '') === shiftId) return emp;
-      changed = true;
-      return { ...emp, shift: shiftId };
-    });
-    if (!changed) return;
-    localStorage.setItem('washdoor_payroll_v1', JSON.stringify({ ...payroll, employees: nextEmployees }));
-  } catch {
-    /* ignore */
   }
 }
 
@@ -354,61 +327,143 @@ function normalizeDb(raw: Partial<AttendanceDb>): AttendanceDb {
   };
 }
 
+export function createEmptyAttendanceDb(): AttendanceDb {
+  return {
+    branches: [],
+    shifts: [],
+    employees: [],
+    records: [],
+    leaveTypes: [],
+    leaves: [],
+    holidays: [],
+    compOffs: [],
+    regs: [],
+    otRequests: [],
+    shiftChanges: [],
+    branchTransfers: [],
+    otStatus: {},
+    otReasons: {},
+    monthLocks: {},
+    dayClosures: {},
+    payroll: {},
+    templates: [],
+    notificationLogs: [],
+    settings: {
+      workHours: 8,
+      graceMin: 10,
+      fullDayHours: 8,
+      halfDayHours: 4,
+      otRate: 1.5,
+      minOtMin: 15,
+      weeklyOff: [0],
+      defaultExport: 'csv',
+      printHeader: 'Washdoor Attendance Register',
+    },
+    logs: [],
+  };
+}
+
+export function extractAttendanceError(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object') {
+    const apiErr = err as { userMessage?: string; message?: string };
+    if (apiErr.userMessage) return apiErr.userMessage;
+    if (apiErr.message) return apiErr.message;
+  }
+  return fallback;
+}
+
+const inFlightAttendanceActions = new Set<string>();
+
+export async function persistAttendanceAction(
+  run: () => Promise<void>,
+  reload: (() => Promise<void>) | undefined,
+  onNotify: ((msg: string) => void) | undefined,
+  successMsg: string,
+  fallbackErr: string,
+  actionKey?: string,
+): Promise<boolean> {
+  if (actionKey && inFlightAttendanceActions.has(actionKey)) {
+    return false;
+  }
+  if (actionKey) inFlightAttendanceActions.add(actionKey);
+  try {
+    await run();
+    await reload?.();
+    onNotify?.(successMsg);
+    return true;
+  } catch (err) {
+    onNotify?.(extractAttendanceError(err, fallbackErr));
+    return false;
+  } finally {
+    if (actionKey) inFlightAttendanceActions.delete(actionKey);
+  }
+}
+
 export function useAttendanceDb(): {
   db: AttendanceDb;
   act: (text: string, fn: (d: AttendanceDb) => AttendanceDb, meta?: AuditMeta) => void;
   toast: string;
   notify: (msg: string) => void;
+  loading: boolean;
+  error: string;
+  reload: (monthOrMonths?: string | string[]) => Promise<void>;
+  mergeRecords: (records: AttendanceRecord[]) => void;
 } {
   const [toast, setToast] = useState('');
-  const [db, setDb] = useState<AttendanceDb>(() => {
+  const [db, setDb] = useState<AttendanceDb>(() => createEmptyAttendanceDb());
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string>('');
+  const activeMonthsRef = useRef<Set<string>>(new Set([todayStr().slice(0, 7)]));
+  const reloadSeqRef = useRef<number>(0);
+
+  const reload = useCallback(async (monthOrMonths?: string | string[]): Promise<void> => {
+    const incoming = Array.isArray(monthOrMonths)
+      ? monthOrMonths
+      : monthOrMonths
+        ? [monthOrMonths]
+        : [];
+    incoming
+      .map(m => m.trim().slice(0, 7))
+      .filter(m => /^\d{4}-\d{2}$/.test(m))
+      .forEach(m => activeMonthsRef.current.add(m));
+
+    const seq = ++reloadSeqRef.current;
+    setLoading(true);
+    setError('');
     try {
-      const s = localStorage.getItem(STORAGE_KEY);
-      if (s) return normalizeDb(JSON.parse(s) as Partial<AttendanceDb>);
-    } catch {
-      /* fallback to seed */
-    }
-    return seed();
-  });
-
-  const hydratedRef = useRef(false);
-  const lastSyncedRef = useRef<AttendanceDb>(db);
-  const dirtyBeforeHydrateRef = useRef(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchAttendanceDbFromSupabase(lastSyncedRef.current).then(res => {
-      if (cancelled || !res.synced) return;
-      hydratedRef.current = true;
-      if (dirtyBeforeHydrateRef.current) {
-        const current = lastSyncedRef.current;
-        void syncAttendanceDbToSupabase(res.db, current);
-        return;
+      const { fetchAttendanceDbFromApi } = await import('../../services/attendanceApiService.ts');
+      const res = await fetchAttendanceDbFromApi({ months: Array.from(activeMonthsRef.current) });
+      if (seq === reloadSeqRef.current) {
+        setDb(res.db);
       }
-      lastSyncedRef.current = res.db;
-      setDb(res.db);
+    } catch (err) {
+      if (seq === reloadSeqRef.current) {
+        setError(extractAttendanceError(err, 'Failed to load Attendance data from backend.'));
+      }
+    } finally {
+      if (seq === reloadSeqRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  const mergeRecords = useCallback((incoming: AttendanceRecord[]): void => {
+    if (!incoming.length) return;
+    setDb(prev => {
+      const nextMap = new Map<string, AttendanceRecord>();
+      prev.records.forEach(r => {
+        nextMap.set(`${r.empId.toLowerCase()}::${r.date}`, r);
+      });
+      incoming.forEach(r => {
+        nextMap.set(`${r.empId.toLowerCase()}::${r.date}`, r);
+      });
+      return { ...prev, records: Array.from(nextMap.values()) };
     });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-    } catch {
-      /* ignore quota errors */
-    }
-    syncPayrollShiftAssignmentsFromAttendance(db);
-    if (!hydratedRef.current) {
-      if (dirtyBeforeHydrateRef.current) lastSyncedRef.current = db;
-      return;
-    }
-    const prev = lastSyncedRef.current;
-    if (prev === db) return;
-    lastSyncedRef.current = db;
-    void syncAttendanceDbToSupabase(prev, db);
-  }, [db]);
+    void reload();
+  }, [reload]);
 
   useEffect(() => {
     if (!toast) return;
@@ -417,7 +472,6 @@ export function useAttendanceDb(): {
   }, [toast]);
 
   const act = (text: string, fn: (d: AttendanceDb) => AttendanceDb, meta?: AuditMeta): void => {
-    if (!hydratedRef.current) dirtyBeforeHydrateRef.current = true;
     setToast(text);
     setDb(d => {
       const next = fn(d);
@@ -435,11 +489,20 @@ export function useAttendanceDb(): {
     });
   };
 
-  return { db, act, toast, notify: setToast };
+  return { db, act, toast, notify: setToast, loading, error, reload, mergeRecords };
 }
 
-export const shiftOf = (db: AttendanceDb, e: Employee): Shift =>
-  (db.shifts.find(s => s.id === e.shiftId) ?? db.shifts[0]) as Shift;
+const DEFAULT_SHIFT: Shift = {
+  id: 'default',
+  name: 'General Shift',
+  start: '09:00',
+  end: '18:00',
+  breakMin: 60,
+  breakEnd: '14:00',
+};
+
+export const shiftOf = (db: AttendanceDb, e?: Employee): Shift =>
+  (e ? db.shifts.find(s => s.id === e.shiftId) : undefined) ?? db.shifts[0] ?? DEFAULT_SHIFT;
 
 export const empOf = (db: AttendanceDb, id: Id): Employee | undefined =>
   db.employees.find(e => e.id === id);
@@ -566,6 +629,7 @@ export function dayStatus(db: AttendanceDb, e: Employee, date: string): DayStatu
     if (rec.statusOverride === 'Absent') return { label: 'Absent', rec };
     const c = calc(rec, shiftOf(db, e), db.settings);
     if (rec.statusOverride === 'Half-day') return { label: 'Half-day', rec };
+    if (rec.statusOverride === 'Late') return { label: 'Late', rec };
     // Explicit Present override means the user marked Present/Late; keep that intent
     // even if late-arrival minutes reduce computed hours into the half-day range.
     if (rec.statusOverride === 'Present') return { label: c.late > 0 ? 'Late' : 'Present', rec };
@@ -588,7 +652,7 @@ export function resolveRegisterRowStatus(s: DayStatusResult): RegisterRowStatus 
   if (!s.rec) return 'Unmarked';
   if (s.rec.statusOverride === 'Absent' || s.label === 'Absent') return 'Absent';
   if (s.rec.statusOverride === 'Half-day' || s.label === 'Half-day') return 'Half-day';
-  if (s.label === 'Late') return 'Late';
+  if (s.rec.statusOverride === 'Late' || s.label === 'Late') return 'Late';
   if (s.label === 'Present' || s.label === 'Worked on Holiday') return 'Present';
   // Fallback for any other recorded-but-unclassified state: treat as Present-marked.
   return 'Present';

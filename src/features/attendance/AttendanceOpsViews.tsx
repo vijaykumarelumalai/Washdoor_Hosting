@@ -1,6 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useAuth } from '@/features/authentication';
+import {
+  bulkMarkAttendance,
+  createLeave,
+  createLeaveType,
+  createShiftChange,
+  decideLeave,
+  decideOvertimeRequest,
+  decideRegularization,
+  getAttendanceDashboard,
+  mapRecordDtoToRecord,
+  updateMonthLock,
+  upsertAttendanceRecord,
+  type DashboardSummaryDto,
+} from '@/services/attendanceApiService';
 import type {
   Employee,
   HalfDayPart,
@@ -16,46 +30,68 @@ import {
   dayStatus,
   dow,
   empOf,
-  fmt,
   fmtDur,
   formatDateDDMMYYYY,
   formatMatrixDateHeader,
   getMatrixCellStatus,
   hm,
   isMonthLocked,
-  mins,
   monthRange,
   nameOf,
   performanceFor,
+  persistAttendanceAction,
   range,
   requiredShiftMinutes,
-  setStatus,
+  resolveEmployeeDateOvertime,
   shiftOf,
   summary,
   todayStr,
-  uid,
-  upsertRec,
   type HoverCardRect,
 } from './attendanceEngine';
 import { Approve, Badge, Card, EmpSelect, Fld, Icon, LockedBanner, ProgressRing, Stat, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
 
 /* ---------- 1. dashboard ---------- */
-export function Dashboard({ db, act }: ViewProps): ReactNode {
+export function Dashboard({ db, onNotify, reload }: ViewProps): ReactNode {
   const today = todayStr();
   const [branch, setBranch] = useState('');
   const [dept, setDept] = useState('');
+  const [apiSummary, setApiSummary] = useState<DashboardSummaryDto | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getAttendanceDashboard(today)
+      .then(res => {
+        if (active) setApiSummary(res);
+      })
+      .catch(() => {
+        /* fallback display uses loaded employee/record counts below if dashboard fails */
+      });
+    return () => {
+      active = false;
+    };
+  }, [today, db.records, db.leaves, db.regs, db.otRequests]);
 
   const depts = [...new Set(db.employees.map(e => e.dept))];
   const filteredEmps = db.employees.filter(e => (!branch || e.branchId === branch) && (!dept || e.dept === dept));
   const st = filteredEmps.map(e => ({ e, s: dayStatus(db, e, today) }));
   const count = (...l: string[]): number => st.filter(x => l.includes(x.s.label)).length;
 
-  const presentCount = count('Present', 'Late', 'Worked on Holiday');
+  const hasSyncedRoster = db.employees.length > 0;
+  const isUnfiltered = !branch && !dept;
+  const presentCount = hasSyncedRoster || !(isUnfiltered && apiSummary)
+    ? count('Present', 'Late', 'Worked on Holiday')
+    : apiSummary.presentCount;
   const halfDayCount = count('Half-day');
-  const absentCount = count('Absent');
-  const lateCount = count('Late');
-  const onLeaveCount = count('Leave');
+  const absentCount = hasSyncedRoster || !(isUnfiltered && apiSummary)
+    ? count('Absent')
+    : apiSummary.absentCount;
+  const lateCount = hasSyncedRoster || !(isUnfiltered && apiSummary)
+    ? count('Late')
+    : apiSummary.lateCount;
+  const onLeaveCount = hasSyncedRoster || !(isUnfiltered && apiSummary)
+    ? count('Leave')
+    : apiSummary.onLeaveCount;
   const totalHeadcount = filteredEmps.length;
   const pct = totalHeadcount ? ((presentCount + halfDayCount * 0.5) / totalHeadcount) * 100 : 0;
 
@@ -89,16 +125,12 @@ export function Dashboard({ db, act }: ViewProps): ReactNode {
   const pendingCount = pendingLeaves.length + pendingRegs.length + pendingOtReqs.length;
 
   const unlockMonth = (monthKey: string, reason: string): void => {
-    act(
+    void persistAttendanceAction(
+      () => updateMonthLock(monthKey, { month: monthKey, locked: false, reason }).then(() => undefined),
+      reload,
+      onNotify,
       `Attendance period unlocked: ${monthKey}`,
-      d => ({
-        ...d,
-        monthLocks: {
-          ...d.monthLocks,
-          [monthKey]: { locked: false, reason, updatedAt: new Date().toLocaleString(), updatedBy: 'Admin' },
-        },
-      }),
-      { category: 'System', actor: 'Admin', oldValue: 'Locked', newValue: 'Reopened', reason }
+      'Failed to unlock attendance period.',
     );
   };
 
@@ -202,8 +234,24 @@ export function Dashboard({ db, act }: ViewProps): ReactNode {
                   <i />
                   <span className="att-note-text">Leave: {nameOf(db, l.empId)} ({l.from} to {l.to})</span>
                   <Approve
-                    onOk={() => act(`Leave approved: ${nameOf(db, l.empId)}`, d => ({ ...d, leaves: setStatus(d.leaves, l.id, 'Approved') }), { category: 'Leave' })}
-                    onNo={() => act(`Leave rejected: ${nameOf(db, l.empId)}`, d => ({ ...d, leaves: setStatus(d.leaves, l.id, 'Rejected', 'Rejected from dashboard') }), { category: 'Leave' })}
+                    onOk={() => {
+                      void persistAttendanceAction(
+                        () => decideLeave(l.id, { status: 'Approved', reason: 'Approved from dashboard' }).then(() => undefined),
+                        reload,
+                        onNotify,
+                        `Leave approved: ${nameOf(db, l.empId)}`,
+                        'Failed to approve leave request.',
+                      );
+                    }}
+                    onNo={() => {
+                      void persistAttendanceAction(
+                        () => decideLeave(l.id, { status: 'Rejected', reason: 'Rejected from dashboard' }).then(() => undefined),
+                        reload,
+                        onNotify,
+                        `Leave rejected: ${nameOf(db, l.empId)}`,
+                        'Failed to reject leave request.',
+                      );
+                    }}
                   />
                 </li>
               ))}
@@ -212,14 +260,24 @@ export function Dashboard({ db, act }: ViewProps): ReactNode {
                   <i />
                   <span className="att-note-text">{r.type}: {nameOf(db, r.empId)} ({r.date})</span>
                   <Approve
-                    onOk={() => act(`Regularization approved: ${nameOf(db, r.empId)}`, d => {
-                      const e = empOf(d, r.empId);
-                      return {
-                        ...upsertRec(d, { empId: r.empId, date: r.date, in: r.in, out: r.out, breakMin: e ? shiftOf(d, e).breakMin : 60, source: 'Manual', remarks: r.reason }),
-                        regs: setStatus(d.regs, r.id, 'Approved'),
-                      };
-                    }, { category: 'Correction' })}
-                    onNo={() => act(`Regularization rejected: ${nameOf(db, r.empId)}`, d => ({ ...d, regs: setStatus(d.regs, r.id, 'Rejected', 'Rejected from dashboard') }), { category: 'Correction' })}
+                    onOk={() => {
+                      void persistAttendanceAction(
+                        () => decideRegularization(r.id, { status: 'Approved', reason: 'Approved from dashboard' }).then(() => undefined),
+                        reload,
+                        onNotify,
+                        `Regularization approved: ${nameOf(db, r.empId)}`,
+                        'Failed to approve regularization.',
+                      );
+                    }}
+                    onNo={() => {
+                      void persistAttendanceAction(
+                        () => decideRegularization(r.id, { status: 'Rejected', reason: 'Rejected from dashboard' }).then(() => undefined),
+                        reload,
+                        onNotify,
+                        `Regularization rejected: ${nameOf(db, r.empId)}`,
+                        'Failed to reject regularization.',
+                      );
+                    }}
                   />
                 </li>
               ))}
@@ -228,8 +286,24 @@ export function Dashboard({ db, act }: ViewProps): ReactNode {
                   <i />
                   <span className="att-note-text">Overtime: {nameOf(db, o.empId)} ({hm(o.minutes)})</span>
                   <Approve
-                    onOk={() => act(`Overtime approved: ${nameOf(db, o.empId)}`, d => ({ ...d, otRequests: setStatus(d.otRequests, o.id, 'Approved') }), { category: 'Overtime' })}
-                    onNo={() => act(`Overtime rejected: ${nameOf(db, o.empId)}`, d => ({ ...d, otRequests: setStatus(d.otRequests, o.id, 'Rejected', 'Rejected from dashboard') }), { category: 'Overtime' })}
+                    onOk={() => {
+                      void persistAttendanceAction(
+                        () => decideOvertimeRequest(o.id, { status: 'Approved', reason: 'Approved from dashboard' }).then(() => undefined),
+                        reload,
+                        onNotify,
+                        `Overtime approved: ${nameOf(db, o.empId)}`,
+                        'Failed to approve overtime request.',
+                      );
+                    }}
+                    onNo={() => {
+                      void persistAttendanceAction(
+                        () => decideOvertimeRequest(o.id, { status: 'Rejected', reason: 'Rejected from dashboard' }).then(() => undefined),
+                        reload,
+                        onNotify,
+                        `Overtime rejected: ${nameOf(db, o.empId)}`,
+                        'Failed to reject overtime request.',
+                      );
+                    }}
                   />
                 </li>
               ))}
@@ -291,7 +365,7 @@ function defaultMatrixFilters(): MatrixFilterState {
   return { month: today.slice(0, 7), from, to, branch: '', status: '', search: '' };
 }
 
-export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
+export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactNode {
   const { user } = useAuth();
   const normalizeClaim = (v: string): string => v.trim().toUpperCase().replace(/[\s-]+/g, '_');
   const roleTokens = (user?.roles ?? []).map(normalizeClaim);
@@ -338,6 +412,8 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
   const lastPointerTypeRef = useRef<string>('mouse');
   const hoverHideTimerRef = useRef<number | null>(null);
   const hoverCardRef = useRef<HTMLDivElement | null>(null);
+  const [savingCell, setSavingCell] = useState(false);
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [editForm, setEditForm] = useState<{
     in: string; out: string; breakMin: number; statusOverride: 'Present' | 'Absent' | 'Half-day';
     halfDayPart: HalfDayPart; remarks: string; reason: string;
@@ -426,6 +502,7 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
     ev.preventDefault();
     const safeTo = draft.to < draft.from ? draft.from : draft.to;
     setApplied({ ...draft, to: safeTo });
+    void reload?.([draft.month, draft.from.slice(0, 7), safeTo.slice(0, 7)]);
   };
 
   const handleResetFilters = (): void => {
@@ -433,9 +510,11 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
     setDraft(def);
     setApplied(def);
     setResetCount(c => c + 1);
+    void reload?.([def.month]);
   };
 
   const handleBulkMark = (targetStatus: 'Present' | 'Absent' | 'Half-day', part?: HalfDayPart): void => {
+    if (bulkSaving) return;
     if (!canBulkMark) {
       onNotify?.('You are not authorized for bulk attendance marking.');
       return;
@@ -444,32 +523,32 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
       onNotify?.(`Month ${bulkDate.slice(0, 7)} is locked.`);
       return;
     }
-    if (!activeSelected.length) return;
-    act(
-      `Bulk marked ${activeSelected.length} employee(s) as ${targetStatus} on ${bulkDate}`,
-      d => {
-        let next = d;
-        activeSelected.forEach(id => {
-          const emp = empOf(next, id);
-          if (!emp || !canMarkEmp(emp)) return;
-          const sh = shiftOf(next, emp);
-          next = upsertRec(next, {
-            empId: id,
-            date: bulkDate,
-            in: targetStatus === 'Absent' ? '' : sh.start,
-            out: targetStatus === 'Absent' ? '' : targetStatus === 'Half-day' ? fmt(mins(sh.start) + next.settings.halfDayHours * 60) : sh.end,
-            breakMin: targetStatus === 'Present' ? sh.breakMin : 0,
-            source: 'Manual',
-            statusOverride: targetStatus,
-            halfDayPart: targetStatus === 'Half-day' ? (part ?? 'First-half') : undefined,
-            remarks: `Bulk marked ${targetStatus}`,
-          });
-        });
-        return next;
-      },
-      { category: 'Manual Entry', newValue: `${activeSelected.length}x ${targetStatus}` }
-    );
-    setSelected([]);
+    const eligibleIds = activeSelected.filter(id => {
+      const emp = empOf(db, id);
+      return Boolean(emp && canMarkEmp(emp));
+    });
+    if (!eligibleIds.length) return;
+    const resolvedPart = targetStatus === 'Half-day' ? (part ?? 'First-half') : undefined;
+    const labelSuffix = resolvedPart ? ` (${resolvedPart})` : '';
+    setBulkSaving(true);
+    void persistAttendanceAction(
+      () =>
+        bulkMarkAttendance({
+          date: bulkDate,
+          employeeIds: eligibleIds,
+          status: targetStatus,
+          halfDayPart: resolvedPart,
+          remarks: `Bulk marked ${targetStatus}${labelSuffix}`,
+        }).then(() => undefined),
+      () => reload?.([bulkDate.slice(0, 7)]),
+      onNotify,
+      `Bulk marked ${eligibleIds.length} employee(s) as ${targetStatus}${labelSuffix} on ${bulkDate}`,
+      'Failed to save bulk attendance.',
+      `bulk:${bulkDate}:${targetStatus}:${resolvedPart ?? ''}`,
+    ).then(ok => {
+      setBulkSaving(false);
+      if (ok) setSelected([]);
+    });
   };
 
   const openCellDetail = (empId: string, cellDate: string): void => {
@@ -518,7 +597,7 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
   useEffect(() => () => clearHoverHideTimer(), []);
 
   const saveCellCorrection = (): void => {
-    if (!activeCell || !canEditAttendance) return;
+    if (!activeCell || !canEditAttendance || savingCell) return;
     const emp = empOf(db, activeCell.empId);
     if (!emp || !canMarkEmp(emp)) return;
     if (isMonthLocked(db, activeCell.date)) {
@@ -528,30 +607,30 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
     const prev = dayStatus(db, emp, activeCell.date);
     const reason = editForm.reason.trim();
     if (prev.rec && !reason) return;
-    const oldVal = `${prev.label} (${prev.rec?.in || '-'} - ${prev.rec?.out || '-'})`;
-    const newVal = `${editForm.statusOverride} (${editForm.in || '-'} - ${editForm.out || '-'})`;
-    act(
-      `Attendance updated: ${emp.name} (${formatDateDDMMYYYY(activeCell.date)})`,
-      d => upsertRec(d, {
-        empId: emp.id,
-        date: activeCell.date,
-        in: editForm.statusOverride === 'Absent' ? '' : editForm.in,
-        out: editForm.statusOverride === 'Absent' ? '' : editForm.out,
-        breakMin: editForm.breakMin,
-        source: 'Manual',
-        statusOverride: editForm.statusOverride,
-        halfDayPart: editForm.statusOverride === 'Half-day' ? editForm.halfDayPart : undefined,
-        remarks: editForm.remarks.trim(),
-      }),
-      {
-        category: prev.rec ? 'Correction' : 'Manual Entry',
-        actor: 'Admin',
-        oldValue: oldVal,
-        newValue: newVal,
-        reason: reason || 'Manual attendance entry',
-      }
-    );
-    setActiveCell(null);
+    const targetDate = activeCell.date;
+    setSavingCell(true);
+    void persistAttendanceAction(
+      async () => {
+        const saved = await upsertAttendanceRecord(emp.id, targetDate, {
+          status: editForm.statusOverride,
+          halfDayPart: editForm.statusOverride === 'Half-day' ? editForm.halfDayPart : undefined,
+          checkIn: editForm.statusOverride === 'Absent' ? '' : editForm.in,
+          checkOut: editForm.statusOverride === 'Absent' ? '' : editForm.out,
+          breakMin: editForm.statusOverride === 'Absent' ? 0 : editForm.breakMin,
+          remarks: editForm.remarks.trim() || reason || 'Manual attendance entry',
+          otReason: reason || undefined,
+        });
+        mergeRecords?.([mapRecordDtoToRecord(saved)]);
+      },
+      () => reload?.([targetDate.slice(0, 7)]),
+      onNotify,
+      `Attendance updated: ${emp.name} (${formatDateDDMMYYYY(targetDate)})`,
+      'Failed to update attendance record.',
+      `upsert:${emp.id}:${targetDate}`,
+    ).then(ok => {
+      setSavingCell(false);
+      if (ok) setActiveCell(null);
+    });
   };
 
   const inspectedEmp = activeCell ? empOf(db, activeCell.empId) : undefined;
@@ -567,6 +646,7 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
   const hoverMatrixCell = hoverCell && hoverEmp ? getMatrixCellStatus(db, hoverEmp, hoverCell.date, today) : null;
   const hoverShift = hoverEmp ? shiftOf(db, hoverEmp) : null;
   const hoverRec = hoverMatrixCell?.detail.rec;
+  const hoverOt = hoverCell && hoverEmp ? resolveEmployeeDateOvertime(db, hoverEmp, hoverCell.date) : null;
   const hoverHasPunch = Boolean(hoverRec?.in && hoverRec?.out);
   const hoverWorkedMin = hoverHasPunch && hoverRec && hoverShift
     ? calc(hoverRec, hoverShift, db.settings).worked
@@ -600,17 +680,15 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
       {isMonthLocked(db, activeMonthKey) && (
         <LockedBanner
           month={activeMonthKey}
-          onUnlock={reason => act(
-            `Attendance period unlocked: ${activeMonthKey}`,
-            d => ({
-              ...d,
-              monthLocks: {
-                ...d.monthLocks,
-                [activeMonthKey]: { locked: false, reason, updatedAt: new Date().toLocaleString(), updatedBy: 'Admin' },
-              },
-            }),
-            { category: 'System', actor: 'Admin', oldValue: 'Locked', newValue: 'Reopened', reason }
-          )}
+          onUnlock={reason => {
+            void persistAttendanceAction(
+              () => updateMonthLock(activeMonthKey, { month: activeMonthKey, locked: false, reason }).then(() => undefined),
+              reload,
+              onNotify,
+              `Attendance period unlocked: ${activeMonthKey}`,
+              'Failed to unlock attendance period.',
+            );
+          }}
         />
       )}
 
@@ -723,10 +801,10 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
                 <span>Date</span>
                 <input type="date" value={bulkDate} onChange={e => setBulkDate(e.target.value)} aria-label="Bulk attendance date" />
               </label>
-              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked} onClick={() => handleBulkMark('Present')}>Mark Present</button>
-              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked} onClick={() => handleBulkMark('Absent')}>Mark Absent</button>
-              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked} onClick={() => handleBulkMark('Half-day', 'First-half')}>First Half</button>
-              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked} onClick={() => handleBulkMark('Half-day', 'Second-half')}>Second Half</button>
+              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked || bulkSaving} onClick={() => handleBulkMark('Present')}>Mark Present</button>
+              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked || bulkSaving} onClick={() => handleBulkMark('Absent')}>Mark Absent</button>
+              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked || bulkSaving} onClick={() => handleBulkMark('Half-day', 'First-half')}>First Half</button>
+              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked || bulkSaving} onClick={() => handleBulkMark('Half-day', 'Second-half')}>Second Half</button>
             </div>
           </div>
         )}
@@ -917,6 +995,15 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
             </div>
           </div>
 
+          <div className="att-mhover-shift">
+            <span className="att-mhover-shift-lbl"><Icon name="overtime" size={11} /> Overtime:</span>
+            <strong>
+              {hoverOt && hoverOt.minutes > 0
+                ? `${hm(hoverOt.minutes)} (${hoverOt.status}${hoverOt.kind === 'req' && hoverOt.requestReason ? ` • ${hoverOt.requestReason}` : ''})`
+                : (hoverPerf.extraMin > 0 ? `+${fmtDur(hoverPerf.extraMin)}` : '0m')}
+            </strong>
+          </div>
+
           {hoverCell.touchPreview && (
             <div className="att-mhover-foot">
               <button
@@ -1003,10 +1090,10 @@ export function Daily({ db, act, onNotify }: ViewProps): ReactNode {
                 <button
                   type="button"
                   className="primary"
-                  disabled={activeCellLocked || Boolean(inspectedStatus.rec && !editForm.reason.trim())}
+                  disabled={savingCell || activeCellLocked || Boolean(inspectedStatus.rec && !editForm.reason.trim())}
                   onClick={saveCellCorrection}
                 >
-                  Save Attendance
+                  {savingCell ? 'Saving...' : 'Save Attendance'}
                 </button>
               )}
             </div>
@@ -1104,7 +1191,7 @@ export function Tracking({ db }: ViewProps): ReactNode {
 }
 
 /* ---------- 4. shifts (assignment only; configuration lives in Payroll) ---------- */
-export function Shifts({ db, act }: ViewProps): ReactNode {
+export function Shifts({ db, onNotify, reload }: ViewProps): ReactNode {
   const [effDate, setEffDate] = useState(todayStr());
   const assignHead = ['Employee', 'Department', 'Branch', 'Current shift', 'Change to'];
   const assignCols = useTableColumns('shifts-assign', assignHead);
@@ -1127,7 +1214,7 @@ export function Shifts({ db, act }: ViewProps): ReactNode {
             e.name,
             e.dept,
             branchName(db, e.branchId),
-            shiftOf(db, e).name,
+            shiftOf(db, e)?.name ?? '-',
             <select
               key={e.id}
               value={e.shiftId}
@@ -1136,17 +1223,12 @@ export function Shifts({ db, act }: ViewProps): ReactNode {
                 if (nextId === e.shiftId) return;
                 const oldSh = shiftOf(db, e);
                 const newSh = db.shifts.find(s => s.id === nextId);
-                act(
-                  `Shift changed: ${e.name} (${oldSh.name} -> ${newSh?.name ?? ''}, eff. ${effDate})`,
-                  d => ({
-                    ...d,
-                    employees: d.employees.map(x => (x.id === e.id ? { ...x, shiftId: nextId } : x)),
-                    shiftChanges: [
-                      { id: uid(), empId: e.id, fromShiftId: oldSh.id, toShiftId: nextId, effectiveDate: effDate, at: new Date().toLocaleString() },
-                      ...d.shiftChanges,
-                    ],
-                  }),
-                  { category: 'System', oldValue: oldSh.name, newValue: newSh?.name }
+                void persistAttendanceAction(
+                  () => createShiftChange({ employeeId: e.id, toShiftId: nextId, effectiveDate: effDate }).then(() => undefined),
+                  reload,
+                  onNotify,
+                  `Shift changed: ${e.name} (${oldSh?.name ?? '-'} -> ${newSh?.name ?? ''}, eff. ${effDate})`,
+                  'Failed to update shift assignment.',
                 );
               }}
             >
@@ -1160,17 +1242,18 @@ export function Shifts({ db, act }: ViewProps): ReactNode {
 }
 
 /* ---------- 5. leave ---------- */
-export function Leaves({ db, act }: ViewProps): ReactNode {
+export function Leaves({ db, onNotify, reload }: ViewProps): ReactNode {
   const t = todayStr();
-  const [f, setF] = useState({ empId: db.employees[0]?.id ?? '', typeId: db.leaveTypes[0]?.id ?? '', from: t, to: t, reason: '' });
+  const [f, setF] = useState({ empId: '', typeId: '', from: t, to: t, reason: '' });
   const [statusFilter, setStatusFilter] = useState('');
   const [rejectId, setRejectId] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [lt, setLt] = useState({ name: '', days: 10, isPaid: true, carryForward: 2 });
+  const selectedEmpId = f.empId || db.employees[0]?.id || '';
+  const selectedTypeId = f.typeId || db.leaveTypes[0]?.id || '';
 
   const used = (empId: string, typeId: string): number =>
     db.leaves.filter(l => l.empId === empId && l.typeId === typeId && l.status === 'Approved').reduce((a, l) => a + dayCount(l.from, l.to), 0);
-  const typeName = (id: string): string => db.leaveTypes.find(x => x.id === id)?.name ?? '-';
   const filteredLeaves = db.leaves.filter(l => !statusFilter || l.status === statusFilter);
   const leaveAppsHead = ['Employee', 'Type', 'Payroll', 'Dates', 'Days', 'Reason', 'Status', 'Decision Note', 'Action'];
   const leaveAppsCols = useTableColumns('leaves-history', leaveAppsHead);
@@ -1183,9 +1266,9 @@ export function Leaves({ db, act }: ViewProps): ReactNode {
     <>
       <Card title="Apply for leave">
         <div className="att-form">
-          <Fld label="Employee"><EmpSelect db={db} value={f.empId} onChange={v => setF({ ...f, empId: v })} /></Fld>
+          <Fld label="Employee"><EmpSelect db={db} value={selectedEmpId} onChange={v => setF({ ...f, empId: v })} /></Fld>
           <Fld label="Leave type">
-            <select value={f.typeId} onChange={e => setF({ ...f, typeId: e.target.value })}>
+            <select value={selectedTypeId} onChange={e => setF({ ...f, typeId: e.target.value })}>
               {db.leaveTypes.map(x => <option key={x.id} value={x.id}>{x.name} ({x.isPaid ? 'Paid' : 'Unpaid'})</option>)}
             </select>
           </Fld>
@@ -1195,14 +1278,24 @@ export function Leaves({ db, act }: ViewProps): ReactNode {
           <button
             type="button"
             className="primary"
-            disabled={f.to < f.from}
+            disabled={!selectedEmpId || !selectedTypeId || f.to < f.from}
             onClick={() => {
-              act(
-                `Leave applied: ${nameOf(db, f.empId)} (${f.from} to ${f.to})`,
-                d => ({ ...d, leaves: [{ id: uid(), ...f, status: 'Pending' }, ...d.leaves] }),
-                { category: 'Leave', newValue: `${typeName(f.typeId)} ${f.from}..${f.to}` }
-              );
-              setF({ ...f, reason: '' });
+              void persistAttendanceAction(
+                () =>
+                  createLeave({
+                    employeeId: selectedEmpId,
+                    leaveTypeId: selectedTypeId,
+                    fromDate: f.from,
+                    toDate: f.to,
+                    reason: f.reason.trim(),
+                  }).then(() => undefined),
+                reload,
+                onNotify,
+                `Leave applied: ${nameOf(db, selectedEmpId)} (${f.from} to ${f.to})`,
+                'Failed to submit leave request.',
+              ).then(ok => {
+                if (ok) setF({ ...f, reason: '' });
+              });
             }}
           >
             Submit request
@@ -1220,13 +1313,18 @@ export function Leaves({ db, act }: ViewProps): ReactNode {
               disabled={!rejectReason.trim()}
               onClick={() => {
                 const lv = db.leaves.find(l => l.id === rejectId);
-                act(
+                void persistAttendanceAction(
+                  () => decideLeave(rejectId, { status: 'Rejected', reason: rejectReason.trim() }).then(() => undefined),
+                  reload,
+                  onNotify,
                   `Leave rejected: ${nameOf(db, lv?.empId ?? '')}`,
-                  d => ({ ...d, leaves: setStatus(d.leaves, rejectId, 'Rejected', rejectReason.trim()) }),
-                  { category: 'Leave', oldValue: 'Pending', newValue: 'Rejected', reason: rejectReason.trim() }
-                );
-                setRejectId('');
-                setRejectReason('');
+                  'Failed to reject leave request.',
+                ).then(ok => {
+                  if (ok) {
+                    setRejectId('');
+                    setRejectReason('');
+                  }
+                });
               }}
             >
               Confirm Rejection
@@ -1265,11 +1363,15 @@ export function Leaves({ db, act }: ViewProps): ReactNode {
               l.decisionReason || (l.decidedAt ? `Decided ${l.decidedAt}` : '-'),
               l.status === 'Pending' ? (
                 <Approve
-                  onOk={() => act(
-                    `Leave approved: ${nameOf(db, l.empId)}`,
-                    d => ({ ...d, leaves: setStatus(d.leaves, l.id, 'Approved', 'Approved by manager') }),
-                    { category: 'Leave', oldValue: 'Pending', newValue: 'Approved' }
-                  )}
+                  onOk={() => {
+                    void persistAttendanceAction(
+                      () => decideLeave(l.id, { status: 'Approved', reason: 'Approved by manager' }).then(() => undefined),
+                      reload,
+                      onNotify,
+                      `Leave approved: ${nameOf(db, l.empId)}`,
+                      'Failed to approve leave request.',
+                    );
+                  }}
                   onNo={() => { setRejectId(l.id); setRejectReason(''); }}
                 />
               ) : '-',
@@ -1302,12 +1404,21 @@ export function Leaves({ db, act }: ViewProps): ReactNode {
             className="primary"
             disabled={!lt.name.trim()}
             onClick={() => {
-              act(
+              void persistAttendanceAction(
+                () =>
+                  createLeaveType({
+                    name: lt.name.trim(),
+                    annualDays: lt.days,
+                    isPaid: lt.isPaid,
+                    carryForwardDays: lt.carryForward,
+                  }).then(() => undefined),
+                reload,
+                onNotify,
                 `Leave type added: ${lt.name.trim()}`,
-                d => ({ ...d, leaveTypes: [...d.leaveTypes, { id: uid(), name: lt.name.trim(), days: lt.days, isPaid: lt.isPaid, carryForward: lt.carryForward }] }),
-                { category: 'System' }
-              );
-              setLt({ name: '', days: 10, isPaid: true, carryForward: 2 });
+                'Failed to add leave type.',
+              ).then(ok => {
+                if (ok) setLt({ name: '', days: 10, isPaid: true, carryForward: 2 });
+              });
             }}
           >
             Add leave type
@@ -1321,7 +1432,7 @@ export function Leaves({ db, act }: ViewProps): ReactNode {
             <Badge t={x.isPaid ? 'Paid' : 'Unpaid'} />,
             x.days,
             `${x.carryForward} days`,
-            <button type="button" className="mini no" disabled={db.leaveTypes.length < 2} onClick={() => act(`Leave type removed: ${x.name}`, d => ({ ...d, leaveTypes: d.leaveTypes.filter(y => y.id !== x.id) }), { category: 'System' })}>Remove</button>,
+            '-',
           ])}
         />
       </Card>

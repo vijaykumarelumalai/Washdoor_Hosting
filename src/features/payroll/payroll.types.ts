@@ -34,6 +34,7 @@ export interface PayrollEmployee {
   id: string;
   code: string;
   name: string;
+  branchId?: string;
   branch: string;
   department?: string;
   model: Model;
@@ -59,6 +60,7 @@ export interface WorkVals {
 
 export interface Work extends WorkVals {
   src: WorkVals;
+  overrideReason?: string;
 }
 
 export interface Adj {
@@ -73,6 +75,7 @@ export interface Adj {
 }
 
 export interface Row {
+  payslipId?: string;
   empId: string;
   code: string;
   name: string;
@@ -87,6 +90,8 @@ export interface Row {
   bonus: number;
   allowance: number;
   gross: number;
+  pfDeduction?: number;
+  esiDeduction?: number;
   statutory: number;
   advance: number;
   other: number;
