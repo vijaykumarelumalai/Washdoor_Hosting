@@ -1,26 +1,81 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useAuth } from '@/features/authentication/context/AuthContext';
+import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { listAllStaffAuditLogs } from '@/services/employeeService';
 import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
-import { loadAudit } from './auditStore';
+import { mapStaffAuditDtoToEntry, type AuditEntry } from './auditStore';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
-import type { AuditEntry } from './auditStore';
 
 const BADGE: Record<string, string> = {
   Added: 't-present', Updated: 't-leave', Salary: 't-pending', Document: 't-leave', Review: 't-present', Deleted: 't-absent',
 };
 
+const KNOWN_ACTIONS = ['Added', 'Updated', 'Deleted', 'Salary', 'Document', 'Review'];
+
+function toLocalDateKey(value: Date): string {
+  if (Number.isNaN(value.getTime())) return '';
+  const y = value.getFullYear();
+  const m = String(value.getMonth() + 1).padStart(2, '0');
+  const d = String(value.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export default function AuditPage(): ReactNode {
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const { dateLocale, t } = useStaffPrefs();
-  const [list, setList] = useState<AuditEntry[]>(loadAudit);
+  const [list, setList] = useState<AuditEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [act, setAct] = useState('');
-  const when = (iso: string): string => new Date(iso).toLocaleString(dateLocale, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-  const actions = [...new Set(list.map(e => e.action))];
-  const shown = list.filter(e => (!act || e.action === act) && (!q || (e.target + ' ' + e.detail).toLowerCase().includes(q.toLowerCase())));
-  const todayKey = new Date().toISOString().slice(0, 10);
+  const loadEvents = useCallback(async (): Promise<void> => {
+    if (authLoading || !isAuthenticated) {
+      if (!authLoading && !isAuthenticated) {
+        setList([]);
+        setLoading(false);
+      }
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const rows = await listAllStaffAuditLogs({ sortBy: 'timestamp', sortDescending: true });
+      const seen = new Set<string>();
+      const mapped: AuditEntry[] = [];
+      for (const row of rows) {
+        if (!row?.id || seen.has(row.id)) continue;
+        seen.add(row.id);
+        mapped.push(mapStaffAuditDtoToEntry(row));
+      }
+      setList(mapped);
+    } catch (caught) {
+      setError(staffErrorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [authLoading, isAuthenticated]);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
+
+  const when = (iso: string): string => {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso || '-';
+    return dt.toLocaleString(dateLocale, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  };
+
+  const actions = [...new Set([...KNOWN_ACTIONS, ...list.map(e => e.action)])];
+  const needle = q.trim().toLowerCase();
+  const shown = list.filter(e =>
+    (!act || e.action === act) &&
+    (!needle || [e.target, e.detail, e.who, e.action, e.employeeCode ?? ''].join(' ').toLowerCase().includes(needle)),
+  );
+  const todayKey = toLocalDateKey(new Date());
 
   const exportHead = ['Time', 'Action', 'Target', 'Detail', 'By'];
   const exportRows: (string | number)[][] = shown.map(e => [
@@ -29,9 +84,19 @@ export default function AuditPage(): ReactNode {
 
   return (
     <>
+      {loading && <div className="att-note" role="status">Loading staff audit history from the server...</div>}
+      {error && !loading && (
+        <div className="staff-err" role="alert">
+          {error}{' '}
+          <button type="button" className="mini" onClick={() => void loadEvents()}>
+            {t('staff_refresh', 'Refresh')}
+          </button>
+        </div>
+      )}
+
       <div className="att-stats">
         <Stat label={t('staff_aud_total', 'Total events')} value={list.length} icon={<Icon name="activity" size={18} />} />
-        <Stat label={t('staff_aud_today', 'Today')} value={list.filter(e => e.at.slice(0, 10) === todayKey).length} tone="info" icon={<Icon name="shifts" size={18} />} />
+        <Stat label={t('staff_aud_today', 'Today')} value={list.filter(e => toLocalDateKey(new Date(e.at)) === todayKey).length} tone="info" icon={<Icon name="shifts" size={18} />} />
         <Stat label={t('staff_aud_salary_chg', 'Salary & bank changes')} value={list.filter(e => e.action === 'Salary').length} tone="warn" icon={<Icon name="payroll" size={18} />} />
         <Stat label={t('staff_aud_profile_edits', 'Profile edits')} value={list.filter(e => e.action === 'Updated').length} tone="ok" icon={<Icon name="edit" size={18} />} />
       </div>
@@ -63,7 +128,7 @@ export default function AuditPage(): ReactNode {
                 <Icon name="close" size={12} /> {t('staff_clear', 'Clear')}
               </button>
             )}
-            <button type="button" className="mini" onClick={() => setList(loadAudit())}>
+            <button type="button" className="mini" disabled={loading} onClick={() => void loadEvents()}>
               <Icon name="reset" size={13} /> {t('staff_refresh', 'Refresh')}
             </button>
           </div>
@@ -84,7 +149,7 @@ export default function AuditPage(): ReactNode {
             t('staff_aud_by', 'By'),
           ]}
           defaultPageSize={10}
-          empty={t('staff_aud_empty', 'No activity found.')}
+          empty={loading ? 'Loading audit history...' : t('staff_aud_empty', 'No activity found.')}
           rows={shown.map(e => [
             when(e.at),
             <span className={`att-badge ${BADGE[e.action] ?? 't-leave'}`}>{e.action}</span>,

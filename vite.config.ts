@@ -4,13 +4,13 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
- const apiProxy = {
-  '/api': {
-    target: 'https://washdoor-api-430364703237.asia-south1.run.app',
-    changeOrigin: true,
-    secure: true,
-  },
-};
+  const apiProxy = {
+    '/api': {
+      target: 'https://washdoor-api-430364703237.asia-south1.run.app',
+      changeOrigin: true,
+      secure: true,
+    },
+  };
   return {
     plugins: [react()],
     resolve: {

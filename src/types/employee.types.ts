@@ -1,4 +1,4 @@
-import type { PagedRequest, PagedResponse } from './api.types';
+import type { PagedRequest, PagedResponse } from './api.types.ts';
 
 export interface EmployeeDto {
   id: string;
@@ -104,6 +104,38 @@ export function toEmployeeFilterQuery(filters: EmployeeListFilters): string {
   if (filters.storeId) params.set('storeId', filters.storeId);
   if (filters.employmentStatus) params.set('employmentStatus', filters.employmentStatus);
   if (filters.employmentType) params.set('employmentType', filters.employmentType);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+export interface StaffAuditDto {
+  id: string;
+  at: string;
+  action: string;
+  target: string;
+  detail: string;
+  who: string;
+  entityName?: string;
+  entityId?: string;
+  employeeId?: string | null;
+  employeeName?: string | null;
+  employeeCode?: string | null;
+}
+
+export interface StaffAuditListFilters extends PagedRequest {
+  action?: string;
+}
+
+export type StaffAuditPage = PagedResponse<StaffAuditDto>;
+
+export function toStaffAuditFilterQuery(filters: StaffAuditListFilters): string {
+  const params = new URLSearchParams();
+  if (filters.pageNumber !== undefined) params.set('pageNumber', String(filters.pageNumber));
+  if (filters.pageSize !== undefined) params.set('pageSize', String(filters.pageSize));
+  if (filters.search) params.set('search', filters.search);
+  if (filters.sortBy) params.set('sortBy', filters.sortBy);
+  if (filters.sortDescending !== undefined) params.set('sortDescending', String(filters.sortDescending));
+  if (filters.action) params.set('action', filters.action);
   const query = params.toString();
   return query ? `?${query}` : '';
 }

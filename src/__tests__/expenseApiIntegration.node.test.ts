@@ -1,0 +1,465 @@
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { apiClient } from '../services/api/apiClient.ts';
+import {
+  createCategory,
+  createExpense,
+  createSubcategory,
+  deleteCategory,
+  deleteExpense,
+  deleteExpenseAttachment,
+  deleteSubcategory,
+  finalizePeriod,
+  getClosingAudit,
+  getClosingSummary,
+  getExpense,
+  getExpenseAttachmentMetadata,
+  getExpenseDashboard,
+  getExpenseReportSummary,
+  getPaymentMethods,
+  listAdvanceEmployees,
+  listCategories,
+  listExpenseActivity,
+  listExpenseAttachments,
+  listExpenses,
+  listPeriods,
+  listSubcategories,
+  lockClosing,
+  reopenPeriod,
+  syncExpenseToPayroll,
+  syncPeriodExpensesToPayroll,
+  unlockClosing,
+  updateCategory,
+  updateExpense,
+  updateSubcategory,
+  uploadExpenseAttachment,
+  type AdvanceEmployeeDto,
+  type ExpenseActivityDto,
+  type ExpenseCategoryDto,
+  type ExpenseDto,
+  type ExpenseSubcategoryDto,
+} from '../services/expenseApiService.ts';
+import {
+  buildExpenseRequest,
+  BUSINESS_SCOPE_ID,
+  computeExpenseStats,
+  deriveActivityAction,
+  deriveActivityModule,
+  extractExpenseApiError,
+  getExpensePermissionsFromAuth,
+  mapActivityDtoToViewModel,
+  mapExpenseDtoToViewModel,
+  validateAttachmentFile,
+} from '../features/expenses/expenseMappers.ts';
+
+test('expenseApiService targets exact Spring Boot REST endpoints and query params', async t => {
+  const calls: { method: string; url: string; body?: unknown }[] = [];
+
+  t.mock.method(apiClient, 'get', async (url: string) => {
+    calls.push({ method: 'GET', url });
+    if (url.includes('/payment-methods')) return ['Cash', 'UPI'];
+    if (url.includes('/activity')) {
+      return { items: [], pageNumber: 0, pageSize: 20, totalCount: 0, totalPages: 0 };
+    }
+    if (url.includes('/closings?')) return { date: '2026-12-21', locked: false, count: 0 };
+    if (url.includes('/dashboard')) return { date: '2026-12-21', totalExpenses: 0 };
+    if (url.includes('/reports/summary')) return { totalAmount: 0, byCategory: [], byPaymentMethod: [], byBranch: [] };
+    if (url.includes('/attachment/metadata')) return { id: 'att-1', expenseId: 'exp-1', fileName: 'receipt.pdf' };
+    if (url.endsWith('/expenses/exp-1')) return { id: 'exp-1', version: 2 };
+    return [];
+  });
+
+  t.mock.method(apiClient, 'post', async (url: string, body?: unknown) => {
+    calls.push({ method: 'POST', url, body });
+    if (url.includes('/expenses/payroll-sync?')) return [];
+    return { id: 'created-1', version: 0 };
+  });
+
+  t.mock.method(apiClient, 'put', async (url: string, body?: unknown) => {
+    calls.push({ method: 'PUT', url, body });
+    return { id: 'exp-1', version: 3 };
+  });
+
+  t.mock.method(apiClient, 'delete', async (url: string) => {
+    calls.push({ method: 'DELETE', url });
+    return undefined;
+  });
+
+  await listExpenses({
+    from: '2026-12-01',
+    to: '2026-12-21',
+    branchId: 'branch-1',
+    scope: 'Store',
+    categoryId: 'cat-1',
+    subcategoryId: 'sub-1',
+    paidVia: 'Cash',
+    status: 'Submitted',
+    q: 'soap',
+  });
+  await getExpense('exp-1');
+  await getPaymentMethods();
+  await createExpense({
+    expenseDate: '2026-12-21',
+    scope: 'Business',
+    branchId: null,
+    categoryId: 'cat-1',
+    subcategoryId: 'sub-1',
+    employeeId: null,
+    paidVia: 'Cash',
+    paymentAccount: 'Main Bank',
+    amount: 450,
+    comments: 'Detergent',
+    status: 'Submitted',
+  });
+  await updateExpense('exp-1', {
+    expenseDate: '2026-12-21',
+    scope: 'Store',
+    branchId: 'branch-1',
+    categoryId: 'cat-1',
+    subcategoryId: 'sub-1',
+    employeeId: null,
+    paidVia: 'UPI',
+    paymentAccount: null,
+    amount: 500,
+    comments: 'Updated',
+    status: 'Submitted',
+    version: 2,
+  });
+  await deleteExpense('exp-1', 'Duplicate entry');
+  await listAdvanceEmployees('branch-1');
+  const progressEvents: number[] = [];
+  await uploadExpenseAttachment('exp-1', new File(['%PDF-1.4'], 'receipt.pdf', { type: 'application/pdf' }), p => {
+    progressEvents.push(p);
+  });
+  await listExpenseAttachments();
+  await getExpenseAttachmentMetadata('exp-1');
+  await deleteExpenseAttachment('exp-1');
+  await syncExpenseToPayroll('exp-1');
+  await syncPeriodExpensesToPayroll('period-1');
+
+  await listCategories(true);
+  await createCategory({ name: 'Utilities', code: 'UTL', active: true, advance: false });
+  await updateCategory('cat-1', { name: 'Utilities Updated', active: true, advance: false });
+  await deleteCategory('cat-1');
+
+  await listSubcategories({ categoryId: 'cat-1', active: true });
+  await createSubcategory({ categoryId: 'cat-1', name: 'Electricity', active: true, capital: false });
+  await updateSubcategory('sub-1', { categoryId: 'cat-1', name: 'Power', active: true, capital: false });
+  await deleteSubcategory('sub-1');
+
+  await getClosingSummary({ branchId: 'branch-1', date: '2026-12-21' });
+  await lockClosing({ branchId: null, date: '2026-12-21', reason: 'EOD' });
+  await unlockClosing({ branchId: null, date: '2026-12-21', reason: 'Fix typo' });
+  await getClosingAudit('closing-1');
+
+  await listPeriods('branch-1');
+  await finalizePeriod({ branchId: 'branch-1', periodFrom: '2026-12-01', periodTo: '2026-12-15' });
+  await reopenPeriod('period-1', 'Audit adjustment');
+
+  await getExpenseDashboard({ date: '2026-12-21', branchId: 'branch-1' });
+  await getExpenseReportSummary({ from: '2026-12-01', to: '2026-12-21', branchId: 'branch-1' });
+  await listExpenseActivity({ kind: 'Expense', page: 0, size: 20, q: 'created' });
+
+  const findCall = (method: string, prefix: string) =>
+    calls.find(c => c.method === method && c.url.startsWith(prefix));
+
+  assert.ok(findCall('GET', '/expenses/expenses?from=2026-12-01&to=2026-12-21&branchId=branch-1'));
+  assert.ok(findCall('GET', '/expenses/expenses/exp-1'));
+  assert.ok(findCall('GET', '/expenses/expenses/payment-methods'));
+  assert.ok(findCall('POST', '/expenses/expenses'));
+  const putCall = findCall('PUT', '/expenses/expenses/exp-1');
+  assert.ok(putCall);
+  assert.equal((putCall.body as { version: number }).version, 2);
+  assert.ok(findCall('DELETE', '/expenses/expenses/exp-1?reason=Duplicate+entry'));
+  assert.ok(findCall('GET', '/expenses/expenses/advance-employees?branchId=branch-1'));
+  const uploadCall = findCall('POST', '/expenses/expenses/exp-1/attachment');
+  assert.ok(uploadCall);
+  assert.ok(uploadCall.body instanceof FormData);
+  assert.deepEqual(progressEvents, [100]);
+  assert.ok(findCall('GET', '/expenses/expenses/attachments'));
+  assert.ok(findCall('GET', '/expenses/expenses/exp-1/attachment/metadata'));
+  assert.ok(findCall('DELETE', '/expenses/expenses/exp-1/attachment'));
+  assert.ok(findCall('POST', '/expenses/expenses/exp-1/payroll-sync'));
+  assert.ok(findCall('POST', '/expenses/expenses/payroll-sync?periodId=period-1'));
+  assert.ok(findCall('GET', '/expenses/categories?active=true'));
+  assert.ok(findCall('POST', '/expenses/categories'));
+  assert.ok(findCall('PUT', '/expenses/categories/cat-1'));
+  assert.ok(findCall('DELETE', '/expenses/categories/cat-1'));
+  assert.ok(findCall('GET', '/expenses/subcategories?categoryId=cat-1&active=true'));
+  assert.ok(findCall('POST', '/expenses/subcategories'));
+  assert.ok(findCall('PUT', '/expenses/subcategories/sub-1'));
+  assert.ok(findCall('DELETE', '/expenses/subcategories/sub-1'));
+  assert.ok(findCall('GET', '/expenses/closings?branchId=branch-1&date=2026-12-21'));
+  assert.ok(findCall('POST', '/expenses/closings/lock'));
+  assert.ok(findCall('POST', '/expenses/closings/unlock'));
+  assert.ok(findCall('GET', '/expenses/closings/closing-1/audit'));
+  assert.ok(findCall('GET', '/expenses/periods?branchId=branch-1'));
+  assert.ok(findCall('POST', '/expenses/periods/finalize'));
+  assert.ok(findCall('POST', '/expenses/periods/period-1/reopen'));
+  assert.ok(findCall('GET', '/expenses/dashboard?date=2026-12-21&branchId=branch-1'));
+  assert.ok(findCall('GET', '/expenses/reports/summary?from=2026-12-01&to=2026-12-21&branchId=branch-1'));
+  assert.ok(findCall('GET', '/expenses/activity?kind=Expense&page=0&size=20&q=created'));
+  mock.restoreAll();
+});
+
+test('getExpensePermissionsFromAuth enforces Spring Boot Permissions.Expenses.* and store scopes', () => {
+  const unauth = getExpensePermissionsFromAuth(null);
+  assert.equal(unauth.canRead, false);
+  assert.equal(unauth.canCreate, false);
+
+  const readerOnly = getExpensePermissionsFromAuth({
+    id: 'u1',
+    username: 'viewer',
+    roles: ['STAFF'],
+    permissions: ['Permissions.Expenses.Read'],
+    authorizedStoreIds: ['store-1'],
+  });
+  assert.equal(readerOnly.canRead, true);
+  assert.equal(readerOnly.canCreate, false);
+  assert.equal(readerOnly.canUpdate, false);
+  assert.equal(readerOnly.canDelete, false);
+  assert.equal(readerOnly.canLock, false);
+  assert.equal(readerOnly.canExport, true);
+  assert.deepEqual(readerOnly.allowedStoreIds, ['store-1']);
+
+  const updater = getExpensePermissionsFromAuth({
+    id: 'u2',
+    username: 'manager',
+    roles: ['MANAGER'],
+    permissions: ['Permissions.Expenses.Read', 'Permissions.Expenses.Create', 'Permissions.Expenses.Update'],
+    authorizedStoreIds: ['store-1'],
+  });
+  assert.equal(updater.canCreate, true);
+  assert.equal(updater.canUpdate, true);
+  assert.equal(updater.canDelete, false);
+  assert.equal(updater.canLock, true);
+  assert.equal(updater.canUnlock, true);
+  assert.equal(updater.canCreateBusiness, false);
+
+  const admin = getExpensePermissionsFromAuth({
+    id: 'u3',
+    username: 'owner',
+    roles: ['ADMIN'],
+    permissions: ['Permissions.All'],
+  });
+  assert.equal(admin.isAdmin, true);
+  assert.equal(admin.canCreateBusiness, true);
+  assert.equal(admin.canDelete, true);
+  assert.equal(admin.canFinalize, true);
+});
+
+test('buildExpenseRequest & mapExpenseDtoToViewModel validate Business/Store, Salary Advance, and optimistic version', () => {
+  const catNormal: ExpenseCategoryDto = { id: 'cat-op', code: 'OP', name: 'Supplies', active: true, advance: false };
+  const catAdv: ExpenseCategoryDto = { id: 'cat-adv', code: 'ADV', name: 'Salary Advance', active: true, advance: true };
+  const subNormal: ExpenseSubcategoryDto = { id: 'sub-det', categoryId: 'cat-op', code: 'DET', name: 'Detergent', active: true, capital: false, employeeId: null };
+  const emp: AdvanceEmployeeDto = { id: 'emp-1', code: 'EMP01', name: 'Ravi', branchId: 'branch-1', status: 'Active' };
+
+  const cats = new Map([catNormal, catAdv].map(c => [c.id, c]));
+  const subs = new Map([[subNormal.id, subNormal]]);
+  const emps = new Map([[emp.id, emp]]);
+
+  const badStore = buildExpenseRequest(
+    {
+      expenseDate: '2026-12-21',
+      scope: 'Store',
+      branchId: BUSINESS_SCOPE_ID,
+      categoryId: catNormal.id,
+      subcategoryId: subNormal.id,
+      employeeId: '',
+      paidVia: 'Cash',
+      paymentAccount: '',
+      amount: '100',
+      comments: '',
+      status: 'Submitted',
+    },
+    cats,
+    subs,
+  );
+  assert.ok(badStore.error);
+
+  const validBusiness = buildExpenseRequest(
+    {
+      expenseDate: '2026-12-21',
+      scope: 'Business',
+      branchId: '',
+      categoryId: catAdv.id,
+      subcategoryId: '',
+      employeeId: emp.id,
+      paidVia: 'UPI',
+      paymentAccount: 'Corp HDFC',
+      amount: '2500.567',
+      comments: 'Festival advance',
+      status: 'Draft',
+      version: 4,
+    },
+    cats,
+    subs,
+    { isEdit: true },
+  );
+  assert.equal(validBusiness.error, undefined);
+  assert.equal(validBusiness.payload?.branchId, null);
+  assert.equal(validBusiness.payload?.subcategoryId, null);
+  assert.equal(validBusiness.payload?.employeeId, emp.id);
+  assert.equal(validBusiness.payload?.amount, 2500.57);
+  assert.equal(validBusiness.payload?.version, 4);
+
+  const dto: ExpenseDto = {
+    id: 'e-1',
+    expenseDate: '2026-12-21',
+    scope: 'Business',
+    branchId: null,
+    categoryId: catAdv.id,
+    subcategoryId: null,
+    employeeId: emp.id,
+    paidVia: 'Cash',
+    paymentAccount: 'Owner Cash',
+    amount: 1500,
+    comments: 'Advance note',
+    status: 'Submitted',
+    locked: true,
+    payrollPending: true,
+    payrollSyncStatus: 'Pending',
+    version: 2,
+  };
+  const vm = mapExpenseDtoToViewModel(dto, {
+    storesById: new Map(),
+    categoriesById: cats,
+    subcategoriesById: subs,
+    employeesById: emps,
+  });
+  assert.equal(vm.storeName, 'Business / Owner');
+  assert.equal(vm.subcategoryName, 'Ravi (EMP01)');
+  assert.equal(vm.status, 'Locked');
+  assert.equal(vm.advance, true);
+  assert.equal(vm.version, 2);
+
+  const stats = computeExpenseStats([
+    vm,
+    {
+      ...vm,
+      id: 'e-2',
+      advance: false,
+      capital: false,
+      scope: 'Store',
+      paidVia: 'Bank Transfer',
+      amount: 700,
+    },
+  ]);
+  assert.equal(stats.salaryAdvance, 1500);
+  assert.equal(stats.operating, 700);
+  assert.equal(stats.cashOut, 1500);
+  assert.equal(stats.bankOut, 700);
+});
+
+test('extractExpenseApiError distinguishes 409 closing lock, 409 version conflict, and 400 field errors', () => {
+  const lockedErr = extractExpenseApiError(
+    {
+      status: 409,
+      data: {
+        status: 409,
+        title: 'Conflict',
+        detail: 'Expense cannot be modified because the daily closing is locked.',
+      },
+    },
+    'fallback',
+  );
+  assert.equal(lockedErr.isConflict, true);
+  assert.equal(lockedErr.isClosingLocked, true);
+  assert.equal(lockedErr.isVersionConflict, false);
+
+  const versionErr = extractExpenseApiError(
+    {
+      status: 409,
+      data: {
+        status: 409,
+        title: 'Optimistic Lock Conflict',
+        detail: 'Stale expense version supplied; record was modified by another user.',
+      },
+    },
+    'fallback',
+  );
+  assert.equal(versionErr.isConflict, true);
+  assert.equal(versionErr.isVersionConflict, true);
+  assert.equal(versionErr.isClosingLocked, false);
+
+  const valErr = extractExpenseApiError(
+    {
+      status: 400,
+      data: {
+        status: 400,
+        title: 'Validation Error',
+        detail: 'Subcategory not found',
+        errors: {
+          subcategoryId: ['No active non-deleted subcategory found'],
+        },
+      },
+    },
+    'fallback',
+  );
+  assert.match(valErr.message, /Subcategory not found/);
+  assert.match(valErr.message, /subcategoryId/);
+});
+
+test('validateAttachmentFile enforces allowed types and 5 MB limit', () => {
+  const okPdf = new File(['%PDF-1.4'], 'bill.pdf', { type: 'application/pdf' });
+  assert.equal(validateAttachmentFile(okPdf), null);
+
+  const badExt = new File(['<script/>'], 'bad.html', { type: 'text/html' });
+  assert.ok(validateAttachmentFile(badExt));
+
+  const empty = new File([], 'empty.png', { type: 'image/png' });
+  assert.ok(validateAttachmentFile(empty));
+});
+
+test('mapActivityDtoToViewModel formats actor, action, module, store, description, date, time and reason', () => {
+  const storesById = new Map([
+    ['store-1', { id: 'store-1', name: 'Main Branch', active: true }],
+  ]);
+
+  const dto: ExpenseActivityDto = {
+    id: 'act-1',
+    kind: 'DailyClosing',
+    text: 'Unlocked DailyClosing (2026-12-21)',
+    branchId: 'store-1',
+    logDate: '2026-12-21',
+    expenseId: null,
+    reason: 'Audit correction',
+    createdAt: '2026-12-21T08:15:30Z',
+    createdBy: 'admin@cleancode.com',
+  };
+
+  const vm = mapActivityDtoToViewModel(dto, storesById);
+  assert.equal(vm.actor, 'admin@cleancode.com');
+  assert.equal(vm.action, 'Unlocked');
+  assert.equal(vm.moduleLabel, 'Daily Closing');
+  assert.equal(vm.category, 'DailyClosing');
+  assert.equal(vm.storeName, 'Main Branch');
+  assert.equal(vm.isoDate, '2026-12-21');
+  assert.equal(vm.dateLabel, '21/12/2026');
+  assert.notEqual(vm.timeLabel, '-');
+  assert.equal(vm.text, 'Unlocked DailyClosing (2026-12-21)');
+  assert.equal(vm.reason, 'Audit correction');
+
+  const fallbackVm = mapActivityDtoToViewModel(
+    {
+      id: 'act-2',
+      kind: 'ExpenseAttachment',
+      text: 'Uploaded ExpenseAttachment (receipt.pdf)',
+      branchId: null,
+      logDate: null,
+      expenseId: 'exp-1',
+      reason: null,
+      createdAt: '2026-12-21T09:00:00Z',
+      createdBy: '',
+    },
+    storesById,
+  );
+  assert.equal(fallbackVm.actor, 'System');
+  assert.equal(fallbackVm.action, 'Uploaded');
+  assert.equal(fallbackVm.moduleLabel, 'Attachment');
+  assert.equal(fallbackVm.storeName, 'Business / Global');
+  assert.match(fallbackVm.dateLabel, /\d{2}\/\d{2}\/2026/);
+  assert.equal(deriveActivityAction('Reopened ExpensePeriod'), 'Reopened');
+  assert.equal(deriveActivityAction('Finalized ExpensePeriod'), 'Finalized');
+  assert.equal(deriveActivityModule('ExpensePayrollSync'), 'Payroll Sync');
+});

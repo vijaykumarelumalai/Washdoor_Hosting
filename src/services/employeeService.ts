@@ -1,15 +1,18 @@
-import { apiClient } from './api/apiClient';
-import { apiObject } from './api/apiResponse';
-import { staffApiPath } from '../app/config/staffApiConfig';
+import { apiClient } from './api/apiClient.ts';
+import { apiObject } from './api/apiResponse.ts';
+import { staffApiPath } from '../app/config/staffApiConfig.ts';
 import type {
   CreateEmployeeRequest,
   EmployeeDto,
   EmployeeListFilters,
   EmployeePage,
+  StaffAuditDto,
+  StaffAuditListFilters,
+  StaffAuditPage,
   UpdateEmployeeRequest,
   UpdateEmployeeStatusRequest,
-} from '../types/employee.types';
-import { toEmployeeFilterQuery } from '../types/employee.types';
+} from '../types/employee.types.ts';
+import { toEmployeeFilterQuery, toStaffAuditFilterQuery } from '../types/employee.types.ts';
 
 export async function listEmployees(filters: EmployeeListFilters = {}): Promise<EmployeePage> {
   const response = await apiClient.get(staffApiPath(`/employees${toEmployeeFilterQuery(filters)}`));
@@ -49,4 +52,20 @@ export async function deleteEmployee(id: string): Promise<void> {
 export async function updateEmployeeStatus(id: string, body: UpdateEmployeeStatusRequest): Promise<EmployeeDto> {
   const response = await apiClient.patch(staffApiPath(`/employees/${encodeURIComponent(id)}/status`), body);
   return apiObject<EmployeeDto>(response);
+}
+
+export async function listStaffAuditLogs(filters: StaffAuditListFilters = {}): Promise<StaffAuditPage> {
+  const response = await apiClient.get(staffApiPath(`/employees/audit${toStaffAuditFilterQuery(filters)}`));
+  return apiObject<StaffAuditPage>(response);
+}
+
+export async function listAllStaffAuditLogs(filters: StaffAuditListFilters = {}): Promise<StaffAuditDto[]> {
+  const pageSize = Math.min(Math.max(filters.pageSize ?? 100, 1), 100);
+  const first = await listStaffAuditLogs({ ...filters, pageNumber: 1, pageSize });
+  const items = [...first.items];
+  for (let page = 2; page <= first.totalPages; page += 1) {
+    const next = await listStaffAuditLogs({ ...filters, pageNumber: page, pageSize });
+    items.push(...next.items);
+  }
+  return items;
 }

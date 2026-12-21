@@ -1,45 +1,53 @@
-export interface AuditEntry { id: string; at: string; who: string; action: string; target: string; detail: string }
+import type { StaffAuditDto } from '@/types/employee.types';
 
-const KEY = 'washdoor_audit_v1';
-
-function seedAudit(): AuditEntry[] {
-  const rows: [string, string, string][] = [
-    ['Added', 'Staff Management', 'Employee records imported from Attendance'],
-    ['Updated', 'Organization', 'Default departments and roles created'],
-    ['Salary', 'Salary & Payroll', 'Salary and bank details filled for all employees'],
-    ['Document', 'Documents', 'Sample document records created'],
-    ['Review', 'Performance', 'Monthly performance reviews recorded'],
-  ];
-  const list = rows.map((r, i) => ({
-    id: 'seed' + i,
-    at: new Date(Date.now() - (i + 1) * 3600000).toISOString(),
-    who: 'Admin',
-    action: r[0],
-    target: r[1],
-    detail: r[2],
-  }));
-  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* ignore */ }
-  return list;
+export interface AuditEntry {
+  id: string;
+  at: string;
+  who: string;
+  action: string;
+  target: string;
+  detail: string;
+  entityName?: string;
+  entityId?: string;
+  employeeId?: string | null;
+  employeeName?: string | null;
+  employeeCode?: string | null;
 }
 
-export function loadAudit(): AuditEntry[] {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as AuditEntry[];
-  } catch {
-    /* ignore */
-  }
-  return seedAudit();
+const DELETE_ACTIONS = new Set([
+  'deleted',
+  'softdeleted',
+  'harddeleted',
+  'permanentdeleted',
+  'permanentlydeleted',
+  'removed',
+]);
+
+export function normalizeStaffAuditAction(rawAction: string | null | undefined): string {
+  const trimmed = (rawAction ?? '').trim();
+  const lower = trimmed.toLowerCase();
+  if (!lower) return 'Updated';
+  if (DELETE_ACTIONS.has(lower)) return 'Deleted';
+  if (lower === 'added' || lower === 'created') return 'Added';
+  if (lower === 'modified' || lower === 'updated') return 'Updated';
+  return trimmed;
 }
 
-export function logAudit(action: string, target: string, detail: string): void {
-  const entry: AuditEntry = {
-    id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-    at: new Date().toISOString(),
-    who: 'Admin',
-    action,
-    target,
-    detail,
+export function mapStaffAuditDtoToEntry(dto: StaffAuditDto): AuditEntry {
+  const name = (dto.employeeName ?? '').trim();
+  const code = (dto.employeeCode ?? '').trim();
+  const fallbackTarget = name && code ? `${name} (${code})` : name || code || dto.entityId || dto.entityName || '-';
+  return {
+    id: dto.id,
+    at: dto.at,
+    who: (dto.who ?? '').trim() || 'System',
+    action: normalizeStaffAuditAction(dto.action),
+    target: (dto.target ?? '').trim() || fallbackTarget,
+    detail: (dto.detail ?? '').trim() || normalizeStaffAuditAction(dto.action),
+    entityName: dto.entityName,
+    entityId: dto.entityId,
+    employeeId: dto.employeeId ?? null,
+    employeeName: dto.employeeName ?? null,
+    employeeCode: dto.employeeCode ?? null,
   };
-  try { localStorage.setItem(KEY, JSON.stringify([entry, ...loadAudit()].slice(0, 500))); } catch { /* ignore */ }
 }

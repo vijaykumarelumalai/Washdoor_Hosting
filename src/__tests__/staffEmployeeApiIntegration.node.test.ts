@@ -170,3 +170,85 @@ test('branch creation sends required stateCode, shares store state across entry 
     else process.env.VITE_API_BASE_URL = originalBaseUrl;
   }
 });
+
+test('Staff Audit History maps backend Added/Modified/SoftDeleted/PermanentDeleted events without mock localStorage data', async t => {
+  const { mapStaffAuditDtoToEntry, normalizeStaffAuditAction } = await import('../features/staff-management/auditStore.ts');
+  const { listAllStaffAuditLogs } = await import('../services/employeeService.ts');
+  const { apiClient } = await import('../services/api/apiClient.ts');
+
+  assert.equal(normalizeStaffAuditAction('Added'), 'Added');
+  assert.equal(normalizeStaffAuditAction('Modified'), 'Updated');
+  assert.equal(normalizeStaffAuditAction('SoftDeleted'), 'Deleted');
+  assert.equal(normalizeStaffAuditAction('Deleted'), 'Deleted');
+  assert.equal(normalizeStaffAuditAction('PermanentDeleted'), 'Deleted');
+  assert.equal(normalizeStaffAuditAction('HardDeleted'), 'Deleted');
+
+  const softDeletedEntry = mapStaffAuditDtoToEntry({
+    id: 'aud-del-1',
+    at: '2026-12-21T11:42:32Z',
+    action: 'SoftDeleted',
+    target: 'Vijaykumar focuslogic (EMP-141125)',
+    detail: 'Employee deleted (EMP-141125)',
+    who: 'admin',
+    entityName: 'Employee',
+    entityId: 'd17405f8-14f5-49cd-80d0-81c395398ef5',
+    employeeId: 'd17405f8-14f5-49cd-80d0-81c395398ef5',
+    employeeName: 'Vijaykumar focuslogic',
+    employeeCode: 'EMP-141125',
+  });
+  assert.equal(softDeletedEntry.action, 'Deleted');
+  assert.equal(softDeletedEntry.target, 'Vijaykumar focuslogic (EMP-141125)');
+  assert.equal(softDeletedEntry.who, 'admin');
+  assert.equal(softDeletedEntry.detail, 'Employee deleted (EMP-141125)');
+
+  const calledUrls: string[] = [];
+  t.mock.method(apiClient, 'get', async (url: string) => {
+    calledUrls.push(url);
+    return {
+      items: [
+        {
+          id: 'aud-1',
+          at: '2026-12-21T11:42:32Z',
+          action: 'Deleted',
+          target: 'Vijaykumar focuslogic (EMP-141125)',
+          detail: 'Employee deleted (EMP-141125)',
+          who: 'admin',
+        },
+        {
+          id: 'aud-2',
+          at: '2026-12-21T11:41:42Z',
+          action: 'Updated',
+          target: 'Vijaykumar focuslogic (EMP-141125)',
+          detail: 'Address: Walaja pet to Walaja pettai',
+          who: 'admin',
+        },
+        {
+          id: 'aud-3',
+          at: '2026-12-21T11:41:16Z',
+          action: 'Added',
+          target: 'Vijaykumar focuslogic (EMP-141125)',
+          detail: 'New employee added to Washing and Processing',
+          who: 'admin',
+        },
+      ],
+      pageNumber: 1,
+      pageSize: 100,
+      totalCount: 3,
+      totalPages: 1,
+    };
+  });
+
+  const logs = await listAllStaffAuditLogs({ sortBy: 'timestamp', sortDescending: true });
+  assert.equal(calledUrls.length, 1);
+  assert.match(calledUrls[0], /\/employees\/audit\?pageNumber=1&pageSize=100&sortBy=timestamp&sortDescending=true/);
+  assert.equal(logs.length, 3);
+  assert.deepEqual(logs.map(x => x.action), ['Deleted', 'Updated', 'Added']);
+
+  const auditPageSrc = read('src/features/staff-management/AuditPage.tsx');
+  assert.match(auditPageSrc, /listAllStaffAuditLogs/);
+  assert.match(auditPageSrc, /Deleted:\s*'t-absent'/);
+  assert.doesNotMatch(auditPageSrc, /loadAudit/);
+  const auditStoreSrc = read('src/features/staff-management/auditStore.ts');
+  assert.doesNotMatch(auditStoreSrc, /localStorage/);
+  assert.doesNotMatch(auditStoreSrc, /seedAudit/);
+});

@@ -7,17 +7,26 @@ import { validDate } from './expenseEngine';
 export interface StoreOption { id: string; name: string; }
 
 // Preview role adapter only. Server must supply authoritative assignments in production.
-export function getActorFromAuth(user: { username?: string; email?: string; roles?: string[]; permissions?: string[]; assignedStoreIds?: string[]; storeId?: string } | null): ExpenseActor {
+export function getActorFromAuth(user: { username?: string; email?: string; roles?: string[]; permissions?: string[]; assignedStoreIds?: string[]; authorizedStoreIds?: string[]; storeId?: string } | null): ExpenseActor {
   const roles = (Array.isArray(user?.roles) ? user.roles : []).map(r => String(r).toUpperCase().replace(/^ROLE_/, '').replace(/[\s-]+/g, '_'));
   const permissions = (Array.isArray(user?.permissions) ? user.permissions : []).map(r => String(r).toUpperCase().replace(/[\s-]+/g, '_'));
   const ownerRoles = new Set(['STORE_OWNER', 'ADMIN', 'OWNER', 'SUPER_ADMIN', 'BUSINESS_OWNER']);
   const unlockRoles = new Set(['STORE_OWNER', 'ADMIN', 'OWNER', 'SUPER_ADMIN', 'BUSINESS_OWNER']);
-  const isOwner = roles.some(r => ownerRoles.has(r));
-  const canUnlock = roles.some(r => unlockRoles.has(r)) || permissions.includes('EXPENSE_UNLOCK');
-  const assignedStoreIds = [...new Set([...(Array.isArray(user?.assignedStoreIds) ? user.assignedStoreIds : []), ...(user?.storeId ? [user.storeId] : [])].filter(x => typeof x === 'string' && x))];
-  const canCreate = !!user && (isOwner || (assignedStoreIds.length > 0 && permissions.includes('EXPENSE_CREATE')));
-  const canView = !!user && (isOwner || (assignedStoreIds.length > 0 && (canCreate || permissions.includes('EXPENSE_VIEW'))));
-  return { name: user?.username || user?.email || 'User', isOwner, canView, canCreate, canUnlock, canFinalize: canUnlock || (isOwner && permissions.includes('EXPENSE_FINALIZE')), canLock: canView && (isOwner || permissions.includes('EXPENSE_LOCK')), canExport: canView && (isOwner || permissions.includes('EXPENSE_EXPORT')), canEditLocked: false, storeId: isOwner ? '' : assignedStoreIds[0] || '', storeName: isOwner ? 'All Stores' : 'Assigned Store', assignedStoreIds };
+  const hasAllPerms = permissions.includes('PERMISSIONS.ALL') || permissions.includes('*');
+  const springRead = hasAllPerms || permissions.includes('PERMISSIONS.EXPENSES.READ');
+  const springCreate = hasAllPerms || permissions.includes('PERMISSIONS.EXPENSES.CREATE');
+  const springUpdate = hasAllPerms || permissions.includes('PERMISSIONS.EXPENSES.UPDATE');
+  const springDelete = hasAllPerms || permissions.includes('PERMISSIONS.EXPENSES.DELETE');
+  const isOwner = roles.some(r => ownerRoles.has(r)) || hasAllPerms;
+  const canUnlock = roles.some(r => unlockRoles.has(r)) || springUpdate || permissions.includes('EXPENSE_UNLOCK');
+  const assignedStoreIds = [...new Set([
+    ...(Array.isArray(user?.assignedStoreIds) ? user.assignedStoreIds : []),
+    ...(Array.isArray(user?.authorizedStoreIds) ? user.authorizedStoreIds : []),
+    ...(user?.storeId ? [user.storeId] : []),
+  ].filter(x => typeof x === 'string' && x))];
+  const canCreate = !!user && (isOwner || springCreate || (assignedStoreIds.length > 0 && permissions.includes('EXPENSE_CREATE')));
+  const canView = !!user && (isOwner || springRead || springCreate || springUpdate || springDelete || (assignedStoreIds.length > 0 && (permissions.includes('EXPENSE_CREATE') || permissions.includes('EXPENSE_VIEW'))));
+  return { name: user?.username || user?.email || 'User', isOwner, canView, canCreate, canUnlock, canFinalize: canUnlock || (isOwner && permissions.includes('EXPENSE_FINALIZE')), canLock: canView && (isOwner || springUpdate || permissions.includes('EXPENSE_LOCK')), canExport: canView && (isOwner || springRead || permissions.includes('EXPENSE_EXPORT')), canEditLocked: false, storeId: isOwner ? '' : assignedStoreIds[0] || '', storeName: isOwner ? 'All Stores' : 'Assigned Store', assignedStoreIds };
 }
 
 function idOf(name: string): string { return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'store'; }
