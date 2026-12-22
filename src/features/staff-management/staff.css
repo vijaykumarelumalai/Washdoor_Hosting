@@ -1778,6 +1778,14 @@
   gap: 10px;
 }
 
+.att.staff-root .att-filter-bar .att-inline {
+  flex-wrap: wrap;
+}
+
+.att.staff-root .att-filter-bar .att-fld {
+  min-width: 190px;
+}
+
 .att.staff-root .att-tbl-wrap .att-scroll {
   margin: 0;
   padding: 0;
@@ -1813,6 +1821,10 @@
 
 .att.staff-root .att-tbl-wrap thead th:last-child {
   border-right: 0;
+}
+
+.att.staff-root .att-tbl-wrap .att-scroll.is-resizable thead th {
+  padding-right: 18px;
 }
 
 .att.staff-root .att-tbl-wrap tbody td {
@@ -2062,6 +2074,59 @@
 
 :is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att.staff-root .att-tbl-wrap tbody tr:hover td {
   background: #1e3252;
+}
+
+/* Preserve Attendance Matrix & Register table styles inside unified .att.staff-root shell */
+:is(html, body) .att.staff-root .att-tbl-wrap.att-matrix thead th {
+  padding: 8px 6px;
+  text-align: center;
+  background: var(--att-matrix-head-bg);
+  color: var(--ink);
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+  border-bottom: 1px solid var(--att-grid-border);
+  border-right: 1px solid var(--att-grid-border);
+}
+
+:is(html, body) .att.staff-root .att-tbl-wrap.att-matrix thead th.att-mdate-col {
+  background: var(--att-matrix-date-head-bg);
+}
+
+:is(html, body) .att.staff-root .att-tbl-wrap.att-matrix tbody td,
+:is(html, body) .att.staff-root .att-tbl-wrap.att-matrix tbody tr:nth-child(even) td,
+:is(html, body) .att.staff-root .att-tbl-wrap.att-matrix tbody tr:hover td {
+  padding: 0;
+  background: var(--card);
+  border-bottom: 1px solid var(--att-grid-border);
+  border-right: 1px solid var(--att-grid-border);
+  text-align: center;
+}
+
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-present > td,
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-present:hover > td {
+  background-color: var(--row-present-bg);
+}
+
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-late > td,
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-late:hover > td {
+  background-color: var(--row-late-bg);
+}
+
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-absent > td,
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-absent:hover > td {
+  background-color: var(--row-absent-bg);
+}
+
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-halfday > td,
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-halfday:hover > td {
+  background-color: var(--row-halfday-bg);
+}
+
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-unmarked > td,
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-unmarked:hover > td {
+  background-color: var(--row-unmarked-bg);
 }
 
 :is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att.staff-root .staff-rep-count,

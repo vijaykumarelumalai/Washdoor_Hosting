@@ -498,3 +498,19 @@ test('attendance.css styles Dark Theme checkboxes to match dark surface tokens i
   assert.match(css, /\.att input\[type='checkbox'\]\s*\{[^}]*appearance:\s*none;/);
   assert.match(css, /:is\(\.dark,\s*\.dark-theme,\s*\[data-theme='dark'\],\s*\[data-mode='dark'\]\)\s*\.att input\[type='checkbox'\]\s*\{[^}]*background-color:\s*var\(--soft\);/);
 });
+
+test('AttendancePage removes Shifts, Holidays, Branches, and Activity History from navigation and views', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const pageSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendancePage.tsx'), 'utf8');
+  const navGroupsBlock = pageSource.match(/const\s+NAV_GROUPS[\s\S]*?\];/)?.[0] ?? '';
+
+  assert.ok(navGroupsBlock.length > 0, 'Expected NAV_GROUPS declaration in AttendancePage.tsx');
+  for (const removedKey of ['shifts', 'holidays', 'branches', 'activity']) {
+    assert.doesNotMatch(
+      navGroupsBlock,
+      new RegExp(`['"]${removedKey}['"]`),
+      `NAV_GROUPS should not expose removed Attendance sub-module '${removedKey}'`
+    );
+  }
+  assert.doesNotMatch(pageSource, /<(?:Shifts|Holidays|Branches|Activity)\s/);
+});

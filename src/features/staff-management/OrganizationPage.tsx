@@ -296,6 +296,8 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
               </div>
 
               <Tbl
+                resizable
+                resizeKey={`washdoor_staff_org_${kind}_col_widths`}
                 head={[
                   t('staff_col_employee', 'Employee'),
                   kind === 'departments' ? t('staff_col_role', 'Role') : kind === 'roles' ? t('staff_col_department', 'Department') : t('staff_col_dept_role', 'Dept / Role'),

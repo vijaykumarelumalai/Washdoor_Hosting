@@ -228,6 +228,8 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
             )}
           </div>
           <Tbl
+            resizable
+            resizeKey="washdoor_att_holidays_list_col_widths"
             head={holHead}
             visibleIndices={holCols.visibleIndices}
             empty="No holidays added."
@@ -279,6 +281,8 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
 
       <Card title="Working on holidays" right={holWorkCols.control}>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_holidays_workers_col_widths"
           head={holWorkHead}
           visibleIndices={holWorkCols.visibleIndices}
           empty="No attendance recorded on holiday dates."
@@ -316,6 +320,8 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
           </button>
         </div>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_holidays_compoff_col_widths"
           head={compOffHead}
           visibleIndices={compOffCols.visibleIndices}
           empty="No compensatory offs granted."
@@ -492,6 +498,8 @@ export function Overtime({ db, onNotify, reload }: ViewProps): ReactNode {
         }
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_att_overtime_hist_col_widths"
           head={otHistHead}
           visibleIndices={otHistCols.visibleIndices}
           empty="No overtime recorded."
@@ -515,10 +523,10 @@ export function Overtime({ db, onNotify, reload }: ViewProps): ReactNode {
       </Card>
 
       <Card title="Employee-wise overtime" right={otEmpCols.control}>
-        <Tbl head={otEmpHead} visibleIndices={otEmpCols.visibleIndices} rows={empSummary} />
+        <Tbl resizable resizeKey="washdoor_att_overtime_emp_col_widths" head={otEmpHead} visibleIndices={otEmpCols.visibleIndices} rows={empSummary} />
       </Card>
       <Card title="Branch-wise overtime" right={otBranchCols.control}>
-        <Tbl head={otBranchHead} visibleIndices={otBranchCols.visibleIndices} rows={branchSummary} />
+        <Tbl resizable resizeKey="washdoor_att_overtime_branch_col_widths" head={otBranchHead} visibleIndices={otBranchCols.visibleIndices} rows={branchSummary} />
       </Card>
     </>
   );
@@ -607,7 +615,7 @@ export function Branches({ db }: ViewProps): ReactNode {
           </div>
         }
       >
-        <Tbl head={branchHead} visibleIndices={branchCols.visibleIndices} rows={branchRows} />
+        <Tbl resizable resizeKey="washdoor_att_branches_summary_col_widths" head={branchHead} visibleIndices={branchCols.visibleIndices} rows={branchRows} />
       </Card>
 
       <Card
@@ -627,6 +635,8 @@ export function Branches({ db }: ViewProps): ReactNode {
         }
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_att_departments_summary_col_widths"
           head={deptHead}
           visibleIndices={deptCols.visibleIndices}
           rows={deptRows}
@@ -718,6 +728,8 @@ export function Regularize({ db, act, onNotify, reload }: ViewProps): ReactNode 
       {missingPunches.length > 0 && (
         <Card title="Missing check-in / check-out punches detected" right={missingCols.control}>
           <Tbl
+            resizable
+            resizeKey="washdoor_att_reg_missing_col_widths"
             head={missingHead}
             visibleIndices={missingCols.visibleIndices}
             rows={missingPunches.map(r => {
@@ -751,6 +763,8 @@ export function Regularize({ db, act, onNotify, reload }: ViewProps): ReactNode 
 
       <Card title={`Regularization requests & history (Pending approvals: ${totalPending})`} right={regHistCols.control}>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_reg_hist_col_widths"
           head={regHistHead}
           visibleIndices={regHistCols.visibleIndices}
           rows={db.regs.map(r => [
@@ -801,6 +815,8 @@ export function Regularize({ db, act, onNotify, reload }: ViewProps): ReactNode 
         }
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_att_reg_review_col_widths"
           head={reviewHead}
           visibleIndices={reviewCols.visibleIndices}
           empty="No attendance records on this date."
@@ -1030,7 +1046,7 @@ export function Reports({ db }: ViewProps): ReactNode {
         </Fld>
         <Fld label="Employee search"><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name or EMP code..." /></Fld>
       </div>
-      <Tbl head={head} visibleIndices={reportCols.visibleIndices} rows={rows} empty="No data for these filters." />
+      <Tbl resizable resizeKey={`washdoor_att_reports_${type}_col_widths`} head={head} visibleIndices={reportCols.visibleIndices} rows={rows} empty="No data for these filters." />
     </Card>
   );
 }
@@ -1072,7 +1088,7 @@ export function Payroll({ db, onNotify, reload }: ViewProps): ReactNode {
       }
     >
       <p className="att-note">Net payable days = Present + (0.5 × Half-days) + Paid leave. Unpaid leave &amp; absences count as deductions; only approved overtime is added.</p>
-      <Tbl head={head} visibleIndices={payrollCols.visibleIndices} rows={tableRows} />
+      <Tbl resizable resizeKey="washdoor_att_payroll_sync_col_widths" head={head} visibleIndices={payrollCols.visibleIndices} rows={tableRows} />
       <div className="att-foot">
         <span>{sent ? <>Synced to payroll on {sent} <Badge t="Approved" /></> : 'Not synced yet for this month'}</span>
         <button
@@ -1284,6 +1300,8 @@ export function Notices({ db, act }: ViewProps): ReactNode {
 
       <Card title="Notification history" right={noticeCols.control}>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_notices_col_widths"
           head={noticeHead}
           visibleIndices={noticeCols.visibleIndices}
           empty="No notifications dispatched yet."
@@ -1329,7 +1347,7 @@ export function Activity({ db }: ViewProps): ReactNode {
         </div>
       }
     >
-      <Tbl head={head} visibleIndices={activityCols.visibleIndices} empty="No matching activity logs." rows={rows} />
+      <Tbl resizable resizeKey="washdoor_att_activity_col_widths" head={head} visibleIndices={activityCols.visibleIndices} empty="No matching activity logs." rows={rows} />
     </Card>
   );
 }
@@ -1428,6 +1446,8 @@ export function SettingsView({ db, onNotify, reload }: ViewProps): ReactNode {
           </button>
         </div>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_settings_leave_col_widths"
           head={leavePolicyHead}
           visibleIndices={leavePolicyCols.visibleIndices}
           rows={db.leaveTypes.map(x => [

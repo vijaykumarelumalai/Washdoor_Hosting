@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import type { TabKey } from './attendance.types';
 import { /* getNotes, */ useAttendanceDb } from './attendanceEngine';
 import { Icon } from './attendanceUi';
-import { Daily, Dashboard, Leaves, Shifts, Tracking } from './AttendanceOpsViews';
-import { Activity, Branches, Holidays, Notices, Overtime, Payroll, Regularize, Reports, SettingsView } from './AttendanceAdminViews';
+import { Daily, Dashboard, Tracking } from './AttendanceOpsViews';
+import { Regularize } from './AttendanceAdminViews';
 import { DailyRegister } from './AttendanceDailyRegister';
 import './attendance.css';
 
@@ -27,12 +27,8 @@ const TITLES: Record<TabKey, [string, string]> = {
 };
 
 const NAV_GROUPS: { label: string; keys: TabKey[] }[] = [
-  /* TEMPORARY: Notifications tab hidden from Attendance sidebar; restore 'notifications' to re-enable. */
-  { label: 'OVERVIEW', keys: ['dashboard' /* , 'notifications' */] },
-  /* TEMPORARY: Overtime Management tab hidden from Attendance sidebar (integrated into Daily Attendance Register); restore 'overtime' to re-enable. */
-  { label: 'ATTENDANCE OPERATIONS', keys: ['register', 'daily', 'tracking', 'regularize', /* 'overtime', */ 'shifts'] },
-  { label: 'LEAVE & SCHEDULE', keys: ['leave', 'holidays'] },
-  { label: 'ADMINISTRATION', keys: ['branches', 'reports', 'payroll', 'activity', 'settings'] },
+  { label: 'OVERVIEW', keys: ['dashboard'] },
+  { label: 'ATTENDANCE OPERATIONS', keys: ['register', 'daily', 'tracking', 'regularize'] },
 ];
 
 /* Tabs hidden from sidebar navigation only; components and logic remain available. */
@@ -57,22 +53,12 @@ export default function AttendancePage(): ReactNode {
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
 
   const p = { db, act, onNotify: notify, reload, mergeRecords };
-  const views: Record<TabKey, ReactNode> = {
+  const views: Partial<Record<TabKey, ReactNode>> = {
     dashboard: <Dashboard {...p} />,
     register: <DailyRegister {...p} />,
     daily: <Daily {...p} />,
     tracking: <Tracking {...p} />,
-    shifts: <Shifts {...p} />,
-    leave: <Leaves {...p} />,
-    holidays: <Holidays {...p} />,
-    overtime: <Overtime {...p} />,
-    branches: <Branches {...p} />,
     regularize: <Regularize {...p} />,
-    reports: <Reports {...p} />,
-    payroll: <Payroll {...p} />,
-    notifications: <Notices {...p} />,
-    activity: <Activity {...p} />,
-    settings: <SettingsView {...p} />,
   };
 
   /* TEMPORARY: Attendance sidebar notification count hidden while Notifications tab is commented out.
@@ -132,7 +118,7 @@ export default function AttendancePage(): ReactNode {
         <header className="att-head">
           <div><h2>{title}</h2><p>{desc}</p></div>
           <span className="att-head-date">
-            <Icon name="shifts" size={14} />
+            <Icon name="calendarCheck" size={14} />
             <span>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span>
           </span>
         </header>
@@ -144,7 +130,7 @@ export default function AttendancePage(): ReactNode {
         )}
         {loading && db.employees.length === 0 ? (
           <div className="att-card"><p className="att-note">Loading attendance data...</p></div>
-        ) : views[tab]}
+        ) : (views[tab] ?? <Dashboard {...p} />)}
       </main>
       {toast && <div className="att-toast no-print" role="status">{toast}</div>}
     </div>

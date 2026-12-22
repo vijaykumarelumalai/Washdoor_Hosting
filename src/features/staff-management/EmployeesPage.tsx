@@ -140,7 +140,6 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
 
   return (
     <>
-      {loading && <div className="att-note" role="status">Loading employees from the Staff API...</div>}
       {error && !loading && <div className="staff-err" role="alert">{error}</div>}
       <div className="att-stats">
         <Stat label={t('staff_all_employees', 'All employees')} value={staff.length} sub={t('staff_registered_team', 'Registered team')} icon={<Icon name="daily" size={18} />} />
@@ -210,6 +209,8 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
         right={<StaffExportBar filenameBase="staff-directory" title="Washdoor Staff Directory" head={exportHead} rows={exportRows} />}
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_staff_employees_col_widths"
           head={[
             t('staff_col_employee', 'Employee'),
             t('staff_col_branch', 'Branch'),

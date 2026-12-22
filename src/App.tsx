@@ -9,10 +9,10 @@ import DashboardModule from './features/dashboard';
 import AuditLogModule from './features/audit-logs';
 import SettingsModule from './features/settings';
 import ReportsModule from './features/reports';
-import { AttendancePage } from './features/attendance';
 import { PayrollPage } from './features/payroll';
 import { ExpensesPage } from './features/expenses';
 import { StaffManagementPage } from './features/staff-management';
+import type { StaffTab } from './features/staff-management';
 import { getOrders, updateOrderInSupabase, deleteOrderFromSupabase } from './services/customerService';
 import { getStoredSettings } from './config/businessRules';
 import { fetchStoreSettingsFromDB } from './services/storeSettingsService';
@@ -132,20 +132,6 @@ const NAV_ITEMS = [
     ),
   },
   {
-    id: 'attendance',
-    label: 'Attendance',
-    title: 'Attendance Records',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-        <line x1="16" y1="2" x2="16" y2="6"></line>
-        <line x1="8" y1="2" x2="8" y2="6"></line>
-        <line x1="3" y1="10" x2="21" y2="10"></line>
-        <polyline points="9 16 11 18 15 14"></polyline>
-      </svg>
-    ),
-  },
-  {
     id: 'payroll',
     label: 'Payroll',
     title: 'Payroll & Salary Management',
@@ -171,8 +157,8 @@ const NAV_ITEMS = [
   },
   {
     id: 'staff',
-    label: 'Staff Management',
-    title: 'Staff Management',
+    label: 'Staff & Attendance',
+    title: 'Staff & Attendance Management',
     icon: (
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
@@ -202,9 +188,18 @@ export default function App() {
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const stored = localStorage.getItem('washdoor_active_tab');
+      if (stored === 'attendance') return 'staff';
       return stored || 'dashboard';
     } catch {
       return 'dashboard';
+    }
+  });
+  const [staffEntryTab, setStaffEntryTab] = useState<{ tab: StaffTab; seq: number }>(() => {
+    try {
+      const stored = localStorage.getItem('washdoor_active_tab');
+      return { tab: stored === 'attendance' ? 'att_register' : 'dashboard', seq: 0 };
+    } catch {
+      return { tab: 'dashboard', seq: 0 };
     }
   });
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -267,10 +262,16 @@ export default function App() {
     else if (tab === 'audit_log' || tab === 'auditlog' || tab === 'audit') resolved = 'audit';
     else if (tab === 'account' || tab === 'settings') resolved = 'account';
     else if (tab === 'templates' || tab === 'template') resolved = 'templates';
-    else if (tab === 'attendance') resolved = 'attendance';
+    else if (tab === 'attendance') {
+      resolved = 'staff';
+      setStaffEntryTab((prev) => ({ tab: 'att_register', seq: prev.seq + 1 }));
+    }
     else if (tab === 'payroll') resolved = 'payroll';
     else if (tab === 'expenses' || tab === 'expense') resolved = 'expenses';
-    else if (tab === 'staff' || tab === 'staff-management' || tab === 'staff_management') resolved = 'staff';
+    else if (tab === 'staff' || tab === 'staff-management' || tab === 'staff_management') {
+      resolved = 'staff';
+      setStaffEntryTab((prev) => ({ tab: 'dashboard', seq: prev.seq + 1 }));
+    }
     else resolved = tab;
 
     setActiveTab(resolved);
@@ -1397,16 +1398,16 @@ export default function App() {
             showToast={showToast}
             onNavigateTab={navigateToTab}
           />
-        ) : activeTab === 'attendance' ? (
-          <AttendancePage />
         ) : activeTab === 'payroll' ? (
           <PayrollPage />
         ) : activeTab === 'expenses' ? (
           <ExpensesPage />
-        ) : activeTab === 'staff' ? (
+        ) : (activeTab === 'staff' || activeTab === 'attendance') ? (
           <StaffManagementPage
             currencySymbol={currentCurrency?.symbol || '₹'}
             currencyCode={currentCurrency?.code || 'IN'}
+            initialTab={activeTab === 'attendance' ? 'att_register' : staffEntryTab.tab}
+            entrySeq={staffEntryTab.seq}
           />
         ) : (activeTab === 'audit' || activeTab === 'audit_log' || activeTab === 'auditlog') ? (
           <AuditLogModule

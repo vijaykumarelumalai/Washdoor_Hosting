@@ -266,7 +266,6 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
 
   return (
     <>
-      {loading && <div className="att-note" role="status">Loading payroll data from the Staff API...</div>}
       {error && !loading && <div className="staff-err" role="alert">{error}</div>}
       <div className="staff-sensitive-banner" role="note">
         <div className="staff-sensitive-banner-body">

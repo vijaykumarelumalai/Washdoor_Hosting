@@ -48,6 +48,7 @@ import {
 } from './attendanceEngine';
 import { Approve, Badge, Card, EmpSelect, Fld, Icon, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
+import StaffSelect from '../staff-management/StaffSelect';
 
 type QuickKind = 'Present' | 'Late' | 'Absent' | 'Half-day' | 'Leave';
 type MarkMethod = 'Manual' | 'Device';
@@ -967,27 +968,43 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
         <div className="att-register-filters">
           <div className="att-form compact">
             <Fld label="Branch">
-              <select value={draft.branch} onChange={e => setDraft({ ...draft, branch: e.target.value })} aria-label="Filter register by branch">
-                <option value="">All branches</option>
-                {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
+              <StaffSelect
+                value={draft.branch}
+                onChange={v => setDraft({ ...draft, branch: v })}
+                options={[
+                  { value: '', label: 'All branches' },
+                  ...db.branches.map(b => ({ value: b.id, label: b.name })),
+                ]}
+                aria-label="Filter register by branch"
+              />
             </Fld>
             <Fld label="Department">
-              <select value={draft.dept} onChange={e => setDraft({ ...draft, dept: e.target.value })} aria-label="Filter register by department">
-                <option value="">All departments</option>
-                {depts.map(d => <option key={d} value={d}>{d}</option>)}
-              </select>
+              <StaffSelect
+                value={draft.dept}
+                onChange={v => setDraft({ ...draft, dept: v })}
+                options={[
+                  { value: '', label: 'All departments' },
+                  ...depts.map(d => ({ value: d, label: d })),
+                ]}
+                aria-label="Filter register by department"
+              />
             </Fld>
             <Fld label="Date">
               <input type="date" value={draft.date} onChange={e => setDraft({ ...draft, date: e.target.value })} aria-label="Attendance date" />
             </Fld>
             <Fld label="Status">
-              <select value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value })} aria-label="Filter register by attendance status">
-                <option value="">All statuses</option>
-                {STATUS_OPTIONS.map(st => <option key={st} value={st}>{st}</option>)}
-              </select>
+              <StaffSelect
+                value={draft.status}
+                onChange={v => setDraft({ ...draft, status: v })}
+                options={[
+                  { value: '', label: 'All statuses' },
+                  ...STATUS_OPTIONS.map(st => ({ value: st, label: st })),
+                ]}
+                aria-label="Filter register by attendance status"
+              />
             </Fld>
-            <Fld label="Search employee">
+            <label className="att-fld att-register-search-fld">
+              <span>Search employee</span>
               <div className="att-register-search">
                 <Icon name="search" size={14} />
                 <input
@@ -998,16 +1015,20 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
                   aria-label="Search employee by ID or name"
                 />
               </div>
-            </Fld>
-            <button type="button" className="primary" onClick={applyFilters}>Apply</button>
-            <button type="button" className="mini att-reset-btn" onClick={resetFilters}>
-              <Icon name="reset" size={14} /> Reset
-            </button>
+            </label>
+            <div className="att-register-actions">
+              <button type="button" className="primary" onClick={applyFilters}>Apply</button>
+              <button type="button" className="mini att-reset-btn" onClick={resetFilters}>
+                <Icon name="reset" size={14} /> Reset
+              </button>
+            </div>
           </div>
         </div>
 
         <div className="att-register-table">
         <Tbl
+          resizable
+          resizeKey="washdoor_att_daily_register_col_widths"
           head={registerHead}
           visibleIndices={registerCols.visibleIndices}
           empty="No employees match the selected filters."

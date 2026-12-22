@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
-import { dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
-import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import type { AttendanceDb } from '../attendance/attendance.types';
+import { branchName, dayStatus, shiftOf, todayStr } from '../attendance/attendanceEngine';
+import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
-import { useStaff } from './staffStore';
+import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
+import { useOrg } from './orgStore';
 import {
   createPerformanceReview,
   listAllPerformanceReviews,
   updatePerformanceReview,
 } from '@/services/employeePerformanceService';
-import { toPerformanceRequest } from './staffApiAdapter';
+import { staffBranchLabel, toPerformanceRequest } from './staffApiAdapter';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
@@ -23,6 +25,15 @@ interface Review {
 }
 interface Draft { orders: string; onTime: string; quality: string; punctuality: string; feedback: string; remarks: string }
 
+interface AttSummary {
+  pctText: string;
+  present: number;
+  late: number;
+  halfDay: number;
+  absent: number;
+  leave: number;
+}
+
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
 
 const score = (r: Review): number => (r.quality + r.punctuality + r.feedback + r.onTime / 20) / 4;
@@ -33,14 +44,22 @@ const grade = (n: number): [string, string] => {
   return rounded >= 4 ? ['Excellent', 't-present'] : rounded >= 3 ? ['Good', 't-leave'] : ['Needs improvement', 't-absent'];
 };
 
-export default function PerformancePage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
+export default function PerformancePage({
+  attDb,
+  onNotify,
+}: {
+  attDb: AttendanceDb;
+  onNotify?: (msg: string) => void;
+}): ReactNode {
   const { isAuthenticated, loading: authLoading } = useAuth();
-  const { db } = useAttendanceDb();
   const { staff, loading, error } = useStaff();
-  const { t } = useStaffPrefs();
+  const { stores } = useOrg();
+  const { formatMoney, t } = useStaffPrefs();
   const today = todayStr();
   const [period, setPeriod] = useState(today.slice(0, 7));
   const [q, setQ] = useState('');
+  const [branchFilter, setBranchFilter] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loadError, setLoadError] = useState('');
   const [formFor, setFormFor] = useState('');
@@ -94,22 +113,74 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
   const pending = active.filter(s => !reviewOf(s.id)).length;
   const person = staff.find(s => s.id === formFor);
   const topPerson = top ? staff.find(s => s.id === top.staffId) : undefined;
-  const filteredStaff = staff.filter(s => !q || (s.name + s.code + s.dept).toLowerCase().includes(q.toLowerCase()));
 
-  function attendancePct(s: StaffMember): string {
-    const e = db.employees.find(x => x.id === s.id);
-    if (!e) return '-';
+  const depts = [...new Set(staff.map(s => s.dept).filter(Boolean))];
+  const filteredStaff = staff.filter(s => {
+    if (branchFilter && s.branchId !== branchFilter) return false;
+    if (deptFilter && s.dept !== deptFilter) return false;
+    if (q) {
+      const bName = staffBranchLabel(s.branchId, attDb, stores);
+      const hay = `${s.name} ${s.code} ${s.dept} ${s.role} ${bName}`.toLowerCase();
+      if (!hay.includes(q.toLowerCase())) return false;
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (!selId && filteredStaff.length > 0) {
+      setSelId(topPerson?.id && filteredStaff.some(s => s.id === topPerson.id) ? topPerson.id : filteredStaff[0].id);
+    }
+  }, [selId, filteredStaff, topPerson]);
+
+  function findAttEmp(s: StaffMember) {
+    return attDb.employees.find(x => x.id === s.id || (s.code && x.code === s.code));
+  }
+
+  function resolveBranch(s: StaffMember): string {
+    const storeLabel = staffBranchLabel(s.branchId, attDb, stores);
+    if (storeLabel && storeLabel !== '-') return storeLabel;
+    return s.branchId ? branchName(attDb, s.branchId) : '-';
+  }
+
+  function resolveShift(s: StaffMember): string {
+    const attEmp = findAttEmp(s);
+    const sh = attEmp
+      ? shiftOf(attDb, attEmp)
+      : (s.shiftId ? attDb.shifts.find(x => x.id === s.shiftId) : undefined);
+    return sh ? `${sh.name} (${sh.start}-${sh.end})` : '-';
+  }
+
+  function attendanceSummary(s: StaffMember): AttSummary {
+    const e = findAttEmp(s);
+    if (!e) {
+      return { pctText: '-', present: 0, late: 0, halfDay: 0, absent: 0, leave: 0 };
+    }
     const isNow = period === today.slice(0, 7);
     const [y, m] = period.split('-').map(Number);
     const last = isNow ? Number(today.slice(8, 10)) : new Date(y, m, 0).getDate();
     let present = 0;
+    let late = 0;
+    let halfDay = 0;
     let absent = 0;
+    let leave = 0;
     for (let day = 1; day <= last; day++) {
-      const label = dayStatus(db, e, `${period}-${String(day).padStart(2, '0')}`).label;
-      if (PRESENT.includes(label)) present++;
-      else if (label === 'Absent') absent++;
+      const st = dayStatus(attDb, e, `${period}-${String(day).padStart(2, '0')}`);
+      if (st.label === 'Late') {
+        present++;
+        late++;
+      } else if (PRESENT.includes(st.label)) {
+        present++;
+      } else if (st.label === 'Half-day') {
+        halfDay++;
+      } else if (st.label === 'Leave') {
+        leave++;
+      } else if (st.label === 'Absent' && st.rec) {
+        absent++;
+      }
     }
-    return present + absent ? Math.round((present / (present + absent)) * 100) + '%' : '-';
+    const denom = present + halfDay + absent;
+    const pctText = denom ? `${Math.round(((present + halfDay * 0.5) / denom) * 100)}%` : '-';
+    return { pctText, present, late, halfDay, absent, leave };
   }
 
   function startReview(s: StaffMember): void {
@@ -138,7 +209,9 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
       setErr('Please fix the highlighted review fields.');
       return;
     }
+    const existing = reviewOf(person.id);
     const r: Review = {
+      id: existing?.id,
       staffId: person.id, period, orders, onTime,
       quality: Number(d.quality), punctuality: Number(d.punctuality), feedback: Number(d.feedback),
       remarks: d.remarks.trim(),
@@ -182,16 +255,24 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
       </Fld>
     );
 
-  const exportHead = ['Code', 'Employee', 'Department', 'Attendance', 'Orders', 'On-time %', 'Quality', 'Punctuality', 'Feedback', 'Rating', 'Grade', 'Remarks'];
+  const exportHead = [
+    'Code', 'Employee', 'Branch', 'Department', 'Shift', 'Salary', 'Est. Monthly',
+    'Attendance', 'Orders', 'On-time %', 'Quality', 'Punctuality', 'Feedback', 'Rating', 'Grade', 'Remarks',
+  ];
   const exportRows: (string | number)[][] = filteredStaff.map(s => {
     const r = reviewOf(s.id);
     const val = r ? displayScore(r) : null;
     const [gLabel] = val !== null ? grade(val) : ['Pending'];
+    const att = attendanceSummary(s);
     return [
       s.code,
       s.name,
+      resolveBranch(s),
       s.dept || '-',
-      attendancePct(s),
+      resolveShift(s),
+      `${formatMoney(s.baseSalary, { pdfSafe: true })} / ${SALARY_UNIT[s.salaryType]}`,
+      formatMoney(monthlyEstimate(s), { pdfSafe: true }),
+      att.pctText,
       r ? r.orders : '-',
       r ? `${r.onTime}%` : '-',
       r ? r.quality : '-',
@@ -203,9 +284,10 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
     ];
   });
 
+  const expandedId = selId === '__closed__' ? '' : selId;
+
   return (
     <>
-      {loading && !loadError && <div className="att-note" role="status">Loading performance reviews from the Staff API...</div>}
       {(error || loadError) && <div className="staff-err" role="alert">{error || loadError}</div>}
       <div className="att-stats">
         <Stat label={t('staff_perf_reviews_month', 'Reviews this month')} value={`${done.length} ${t('staff_of', 'of')} ${active.length}`} icon={<Icon name="regularize" size={18} />} />
@@ -221,59 +303,80 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
               <span>{t('staff_search', 'Search')}</span>
               <div className="staff-search-wrap">
                 <Icon name="search" size={15} />
-                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('staff_ph_search_id', 'Name, ID or department...')} aria-label="Search employee" />
+                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('staff_ph_search_id', 'Name, ID, branch or department...')} aria-label="Search employee" />
               </div>
             </div>
             <Fld label={t('staff_month', 'Month')}>
-              <input type="month" value={period} onChange={e => { if (e.target.value) { setPeriod(e.target.value); setFormFor(''); setD(null); setSelId(''); } }} />
+              <input type="month" value={period} onChange={e => { if (e.target.value) { setPeriod(e.target.value); setFormFor(''); setD(null); } }} />
+            </Fld>
+            <Fld label={t('staff_branch', 'Branch')}>
+              <StaffSelect
+                value={branchFilter}
+                onChange={setBranchFilter}
+                options={[{ value: '', label: t('staff_all', 'All') }, ...stores.map(st => ({ value: st.id, label: st.name }))]}
+                aria-label="Filter by branch"
+              />
+            </Fld>
+            <Fld label={t('staff_department', 'Department')}>
+              <StaffSelect
+                value={deptFilter}
+                onChange={setDeptFilter}
+                options={[{ value: '', label: t('staff_all', 'All') }, ...depts.map(dp => ({ value: dp, label: dp }))]}
+                aria-label="Filter by department"
+              />
             </Fld>
           </div>
           <div className="staff-filter-actions">
             <span className="staff-count-pill">{t('staff_showing', 'Showing')}<strong>{filteredStaff.length}</strong>{t('staff_of', 'of')}<strong>{staff.length}</strong></span>
-            {q && (
-              <button type="button" className="mini cancel" onClick={() => setQ('')}>
+            {(q || branchFilter || deptFilter) && (
+              <button type="button" className="mini cancel" onClick={() => { setQ(''); setBranchFilter(''); setDeptFilter(''); }}>
                 <Icon name="close" size={12} /> {t('staff_clear', 'Clear')}
               </button>
             )}
           </div>
         </div>
         <div className="staff-filter-foot">
-          <span>{t('staff_perf_note', 'Rating = average of quality, punctuality, feedback and on-time % (out of 5).')}</span>
+          <span>{t('staff_perf_note', 'Rating = average of quality, punctuality, feedback and on-time % (out of 5). Click any employee to inspect full performance, attendance, shift and salary details.')}</span>
         </div>
       </div>
 
       <Card
-        title={`${t('staff_perf_title', 'Performance Reviews')} (${period})`}
+        title={`${t('staff_perf_title', 'Performance & Related Details')} (${period})`}
         icon={<Icon name="overtime" size={16} />}
         right={
           <StaffExportBar
             filenameBase={`staff-performance-${period}`}
-            title={`Washdoor Staff Performance (${period})`}
+            title={`Washdoor Staff Performance & Details (${period})`}
             head={exportHead}
             rows={exportRows}
           />
         }
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_staff_performance_col_widths"
           head={[
             t('staff_col_employee', 'Employee'),
-            t('staff_col_department', 'Department'),
+            t('staff_col_branch', 'Branch & Dept'),
+            t('staff_nav_shifts', 'Shift'),
             t('staff_attendance', 'Attendance'),
-            'Orders',
-            'On-time',
+            t('staff_col_salary', 'Salary'),
+            'Orders / On-time',
             'Rating',
             t('staff_col_action', 'Action'),
           ]}
           defaultPageSize={10}
           empty={t('staff_no_employees', 'No employees match the filter.')}
-          rowClasses={filteredStaff.map(s => (selId === s.id ? 'staff-org-row-open' : ''))}
+          rowClasses={filteredStaff.map(s => (expandedId === s.id ? 'staff-org-row-open' : ''))}
           renderExpandedRow={idx => {
             const s = filteredStaff[idx];
-            if (!s || selId !== s.id) return null;
+            if (!s || expandedId !== s.id) return null;
             const r = reviewOf(s.id);
-            if (!r) return null;
-            const val = displayScore(r);
-            const [gLabel, gCls] = grade(val);
+            const val = r ? displayScore(r) : null;
+            const [gLabel, gCls] = val !== null ? grade(val) : ['Pending Review', 't-pending'];
+            const att = attendanceSummary(s);
+            const hasBankOrUpi = Boolean((s.bankName && s.accountNo && s.ifsc) || s.upiId);
+            const docCount = s.documents?.length ?? 0;
             return (
               <div className="staff-org-detail-card">
                 <div className="staff-org-detail-head">
@@ -281,40 +384,60 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
                     <span className="staff-avatar">{initials(s.name)}</span>
                     <div>
                       <b>{s.name}</b>
-                      <span className="staff-org-detail-code">{s.code}</span>
+                      <span className="staff-org-detail-code">{s.code} · {s.role || s.dept || '-'}</span>
                     </div>
                   </div>
                   <div className="att-inline">
-                    <span className={`att-badge ${gCls}`}>{val.toFixed(1)} · {gLabel}</span>
-                    <button type="button" className="mini" onClick={() => setSelId('')} aria-label={`Hide remarks for ${s.name}`}>
+                    <Badge t={s.status} />
+                    <span className={`att-badge ${gCls}`}>{val !== null ? `${val.toFixed(1)} · ${gLabel}` : gLabel}</span>
+                    <button type="button" className="mini" onClick={() => startReview(s)}>
+                      <Icon name="edit" size={12} /> {r ? t('staff_edit', 'Edit Review') : t('staff_perf_review_btn', 'Review')}
+                    </button>
+                    <button type="button" className="mini" onClick={() => setSelId('__closed__')} aria-label={`Hide details for ${s.name}`}>
                       <Icon name="close" size={12} /> {t('staff_hide', 'Hide')}
                     </button>
                   </div>
                 </div>
                 <div className="staff-org-detail-grid">
                   <div className="staff-org-detail-item">
-                    <span>Quality</span>
-                    <strong>{r.quality} / 5</strong>
+                    <span>Branch & Department</span>
+                    <strong>{resolveBranch(s)} · {s.dept || '-'}</strong>
                   </div>
                   <div className="staff-org-detail-item">
-                    <span>Punctuality</span>
-                    <strong>{r.punctuality} / 5</strong>
+                    <span>Assigned Shift</span>
+                    <strong>{resolveShift(s)}</strong>
                   </div>
                   <div className="staff-org-detail-item">
-                    <span>Customer Feedback</span>
-                    <strong>{r.feedback} / 5</strong>
+                    <span>Monthly Attendance ({period})</span>
+                    <strong>{att.pctText} ({att.present}P · {att.late}L · {att.halfDay}H · {att.absent}A · {att.leave}Lv)</strong>
                   </div>
                   <div className="staff-org-detail-item">
-                    <span>Orders Handled</span>
-                    <strong>{r.orders}</strong>
+                    <span>Salary & Pay Mode</span>
+                    <strong>{formatMoney(s.baseSalary)} / {SALARY_UNIT[s.salaryType]} ({s.payMode || 'Bank Transfer'})</strong>
                   </div>
                   <div className="staff-org-detail-item">
-                    <span>On-Time Rate</span>
-                    <strong>{r.onTime}%</strong>
+                    <span>Est. Monthly & Allowance</span>
+                    <strong>{formatMoney(monthlyEstimate(s))} (+{formatMoney(s.allowance ?? 0)})</strong>
+                  </div>
+                  <div className="staff-org-detail-item">
+                    <span>Statutory & Compliance</span>
+                    <strong>PF: {s.pfApplicable === 'Yes' ? 'Yes' : 'No'} · ESI: {s.esiApplicable === 'Yes' ? 'Yes' : 'No'} · {hasBankOrUpi ? 'Bank/UPI Ready' : 'Bank Pending'} · {docCount} doc(s)</strong>
+                  </div>
+                  <div className="staff-org-detail-item">
+                    <span>Quality / Punctuality / Feedback</span>
+                    <strong>{r ? `${r.quality}/5 · ${r.punctuality}/5 · ${r.feedback}/5` : 'Not reviewed yet'}</strong>
+                  </div>
+                  <div className="staff-org-detail-item">
+                    <span>Orders Handled & On-Time %</span>
+                    <strong>{r ? `${r.orders} orders · ${r.onTime}% on-time` : '-'}</strong>
+                  </div>
+                  <div className="staff-org-detail-item">
+                    <span>Contact & Joining</span>
+                    <strong>{s.phone || '-'} · Joined {s.joinDate || '-'}</strong>
                   </div>
                   <div className="staff-org-detail-item staff-perf-remarks-wide">
-                    <span>Remarks</span>
-                    <strong>{r.remarks || 'No remarks added'}</strong>
+                    <span>Performance Remarks</span>
+                    <strong>{r ? (r.remarks || 'No remarks added') : 'Review pending for this month — click Review to score performance.'}</strong>
                   </div>
                 </div>
               </div>
@@ -324,28 +447,41 @@ export default function PerformancePage({ onNotify }: { onNotify?: (msg: string)
             const r = reviewOf(s.id);
             const val = r ? displayScore(r) : null;
             const [gLabel, gCls] = val !== null ? grade(val) : ['', ''];
+            const att = attendanceSummary(s);
             return [
               <div className="staff-emp" key={s.id}>
                 <span className="staff-avatar">{initials(s.name)}</span>
                 <div className="staff-emp-meta">
                   <b>{s.name}</b>
-                  <small>{s.code}</small>
+                  <small>{s.code} · {s.status}</small>
                 </div>
               </div>,
-              s.dept || '-',
-              attendancePct(s),
-              r ? r.orders : '-',
-              r ? `${r.onTime}%` : '-',
+              <div className="staff-emp-meta" key={`${s.id}-org`}>
+                <b>{resolveBranch(s)}</b>
+                <small>{s.dept || '-'}{s.role ? ` · ${s.role}` : ''}</small>
+              </div>,
+              resolveShift(s),
+              <div className="staff-emp-meta" key={`${s.id}-att`}>
+                <b>{att.pctText}</b>
+                <small>{att.present}P / {att.late}L / {att.absent}A</small>
+              </div>,
+              <div className="staff-emp-meta" key={`${s.id}-sal`}>
+                <b>{formatMoney(s.baseSalary)}</b>
+                <small>{SALARY_UNIT[s.salaryType]}</small>
+              </div>,
+              r ? `${r.orders} · ${r.onTime}%` : '-',
               val !== null ? <span className={`att-badge ${gCls}`}>{val.toFixed(1)} · {gLabel}</span> : <span className="att-badge">Pending</span>,
               <div className="att-inline">
                 <button type="button" className="mini" onClick={() => startReview(s)}>
                   <Icon name="edit" size={13} /> {r ? t('staff_edit', 'Edit') : t('staff_perf_review_btn', 'Review')}
                 </button>
-                {r && (
-                  <button type="button" className={`mini${selId === s.id ? ' on' : ''}`} onClick={() => setSelId(selId === s.id ? '' : s.id)}>
-                    <Icon name="eye" size={13} /> {t('staff_perf_remarks_btn', 'Remarks')}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className={`mini${expandedId === s.id ? ' on' : ''}`}
+                  onClick={() => setSelId(expandedId === s.id ? '__closed__' : s.id)}
+                >
+                  <Icon name="eye" size={13} /> {t('staff_details', 'Details')}
+                </button>
               </div>,
             ];
           })}

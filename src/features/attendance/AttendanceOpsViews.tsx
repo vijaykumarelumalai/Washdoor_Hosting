@@ -50,6 +50,7 @@ import {
 } from './attendanceEngine';
 import { Approve, Badge, Card, EmpSelect, Fld, Icon, LockedBanner, ProgressRing, Stat, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
+import StaffSelect from '../staff-management/StaffSelect';
 
 /* ---------- 1. dashboard ---------- */
 export function Dashboard({ db, onNotify, reload }: ViewProps): ReactNode {
@@ -314,6 +315,8 @@ export function Dashboard({ db, onNotify, reload }: ViewProps): ReactNode {
 
       <Card title="Needs attention today" icon={<Icon name="listAlert" size={16} />} right={attentionCols.control}>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_dash_attention_col_widths"
           head={attentionHead}
           visibleIndices={attentionCols.visibleIndices}
           empty="Everyone is on time today."
@@ -328,6 +331,8 @@ export function Dashboard({ db, onNotify, reload }: ViewProps): ReactNode {
 
       <Card title="Employees on leave & upcoming holidays" icon={<Icon name="holidays" size={16} />} right={onLeaveCols.control}>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_dash_leave_col_widths"
           head={onLeaveHead}
           visibleIndices={onLeaveCols.visibleIndices}
           empty="No employees on leave today."
@@ -733,38 +738,43 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
             />
           </Fld>
           <Fld label="Branch">
-            <select
+            <StaffSelect
               value={draft.branch}
               aria-label="Filter by branch"
-              onChange={e => setDraft(prev => ({ ...prev, branch: e.target.value }))}
-            >
-              <option value="">All branches</option>
-              {permittedBranches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+              onChange={v => setDraft(prev => ({ ...prev, branch: v }))}
+              options={[
+                { value: '', label: 'All branches' },
+                ...permittedBranches.map(b => ({ value: b.id, label: b.name })),
+              ]}
+            />
           </Fld>
           <Fld label="Status">
-            <select
+            <StaffSelect
               value={draft.status}
               aria-label="Filter by attendance status"
-              onChange={e => setDraft(prev => ({ ...prev, status: e.target.value }))}
-            >
-              <option value="">All statuses</option>
-              <option value="Present">Present</option>
-              <option value="Absent">Absent</option>
-              <option value="Half-day">Half-day</option>
-              <option value="No Entry">No Entry</option>
-            </select>
-          </Fld>
-          <div className="att-matrix-search">
-            <Icon name="search" size={14} />
-            <input
-              type="search"
-              value={draft.search}
-              onChange={e => setDraft(prev => ({ ...prev, search: e.target.value }))}
-              placeholder="Search by ID or name"
-              aria-label="Search employees by ID or name"
+              onChange={v => setDraft(prev => ({ ...prev, status: v }))}
+              options={[
+                { value: '', label: 'All statuses' },
+                { value: 'Present', label: 'Present' },
+                { value: 'Absent', label: 'Absent' },
+                { value: 'Half-day', label: 'Half-day' },
+                { value: 'No Entry', label: 'No Entry' },
+              ]}
             />
-          </div>
+          </Fld>
+          <label className="att-fld att-matrix-search-fld">
+            <span>Search</span>
+            <div className="att-matrix-search">
+              <Icon name="search" size={14} />
+              <input
+                type="search"
+                value={draft.search}
+                onChange={e => setDraft(prev => ({ ...prev, search: e.target.value }))}
+                placeholder="Search by ID or name"
+                aria-label="Search employees by ID or name"
+              />
+            </div>
+          </label>
           <div className="att-matrix-action-row">
             <div className="att-matrix-actions">
               <button type="submit" className="primary">
@@ -1163,6 +1173,8 @@ export function Tracking({ db }: ViewProps): ReactNode {
         </div>
         <div className="att-tracking">
         <Tbl
+          resizable
+          resizeKey="washdoor_att_tracking_col_widths"
           head={trackingHead}
           visibleIndices={trackingCols.visibleIndices}
           empty="No attendance in this range."
@@ -1210,6 +1222,8 @@ export function Shifts({ db, onNotify, reload }: ViewProps): ReactNode {
         }
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_att_shifts_col_widths"
           head={assignHead}
           visibleIndices={assignCols.visibleIndices}
           rows={db.employees.map(e => [
@@ -1349,6 +1363,8 @@ export function Leaves({ db, onNotify, reload }: ViewProps): ReactNode {
         }
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_att_leaves_history_col_widths"
           head={leaveAppsHead}
           visibleIndices={leaveAppsCols.visibleIndices}
           empty="No leave requests match this filter."
@@ -1384,6 +1400,8 @@ export function Leaves({ db, onNotify, reload }: ViewProps): ReactNode {
 
       <Card title="Leave balance (remaining / yearly quota)" right={leaveBalCols.control}>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_leaves_balance_col_widths"
           head={leaveBalHead}
           visibleIndices={leaveBalCols.visibleIndices}
           rows={db.employees.map(e => [e.name, ...db.leaveTypes.map(x => `${x.days - used(e.id, x.id)} / ${x.days}`)])}
@@ -1427,6 +1445,8 @@ export function Leaves({ db, onNotify, reload }: ViewProps): ReactNode {
           </button>
         </div>
         <Tbl
+          resizable
+          resizeKey="washdoor_att_leaves_types_col_widths"
           head={leaveTypesHead}
           visibleIndices={leaveTypesCols.visibleIndices}
           rows={db.leaveTypes.map(x => [

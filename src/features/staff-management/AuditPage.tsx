@@ -1,13 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import { listAllStaffAuditLogs } from '@/services/employeeService';
+import type { StaffAuditDto } from '@/types/employee.types';
 import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
 import { mapStaffAuditDtoToEntry, type AuditEntry } from './auditStore';
 import StaffSelect from './StaffSelect';
 import { useStaffPrefs } from './staffPrefs';
+
+let cachedAuditList: AuditEntry[] | null = null;
+
+function mapUniqueAuditRows(rows: StaffAuditDto[]): AuditEntry[] {
+  const seen = new Set<string>();
+  const mapped: AuditEntry[] = [];
+  for (const row of rows) {
+    if (!row?.id || seen.has(row.id)) continue;
+    seen.add(row.id);
+    mapped.push(mapStaffAuditDtoToEntry(row));
+  }
+  return mapped;
+}
 
 const BADGE: Record<string, string> = {
   Added: 't-present', Updated: 't-leave', Salary: 't-pending', Document: 't-leave', Review: 't-present', Deleted: 't-absent',
@@ -26,36 +40,44 @@ function toLocalDateKey(value: Date): string {
 export default function AuditPage(): ReactNode {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const { dateLocale, t } = useStaffPrefs();
-  const [list, setList] = useState<AuditEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [list, setList] = useState<AuditEntry[]>(() => cachedAuditList ?? []);
+  const [loading, setLoading] = useState(() => !cachedAuditList);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [act, setAct] = useState('');
+  const loadSeqRef = useRef(0);
 
   const loadEvents = useCallback(async (): Promise<void> => {
     if (authLoading || !isAuthenticated) {
       if (!authLoading && !isAuthenticated) {
+        cachedAuditList = null;
         setList([]);
         setLoading(false);
       }
       return;
     }
-    setLoading(true);
+    const seq = ++loadSeqRef.current;
+    if (!cachedAuditList) setLoading(true);
     setError('');
     try {
-      const rows = await listAllStaffAuditLogs({ sortBy: 'timestamp', sortDescending: true });
-      const seen = new Set<string>();
-      const mapped: AuditEntry[] = [];
-      for (const row of rows) {
-        if (!row?.id || seen.has(row.id)) continue;
-        seen.add(row.id);
-        mapped.push(mapStaffAuditDtoToEntry(row));
-      }
+      const rows = await listAllStaffAuditLogs(
+        { sortBy: 'timestamp', sortDescending: true, pageSize: 25 },
+        partialRows => {
+          if (seq !== loadSeqRef.current) return;
+          const mappedPartial = mapUniqueAuditRows(partialRows);
+          cachedAuditList = mappedPartial;
+          setList(mappedPartial);
+          setLoading(false);
+        },
+      );
+      if (seq !== loadSeqRef.current) return;
+      const mapped = mapUniqueAuditRows(rows);
+      cachedAuditList = mapped;
       setList(mapped);
     } catch (caught) {
-      setError(staffErrorMessage(caught));
+      if (seq === loadSeqRef.current) setError(staffErrorMessage(caught));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [authLoading, isAuthenticated]);
 
@@ -84,7 +106,6 @@ export default function AuditPage(): ReactNode {
 
   return (
     <>
-      {loading && <div className="att-note" role="status">Loading staff audit history from the server...</div>}
       {error && !loading && (
         <div className="staff-err" role="alert">
           {error}{' '}
@@ -141,6 +162,8 @@ export default function AuditPage(): ReactNode {
         right={<StaffExportBar filenameBase="staff-audit-log" title="Washdoor Staff Audit Log" head={exportHead} rows={exportRows} />}
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_staff_audit_col_widths"
           head={[
             t('staff_aud_when', 'When'),
             t('staff_col_action', 'Action'),

@@ -279,6 +279,8 @@ export default function ReportsPage(): ReactNode {
             </label>
           </div>
           <Tbl
+            resizable
+            resizeKey={`washdoor_staff_reports_${key}_col_widths`}
             className="staff-rep-tbl"
             head={data.cols}
             rows={filtered.richRows}

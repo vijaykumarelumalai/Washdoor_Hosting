@@ -150,7 +150,6 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
 
   return (
     <>
-      {loading && <div className="att-note" role="status">Loading documents from the Staff API...</div>}
       {error && !loading && <div className="staff-err" role="alert">{error}</div>}
       <div className="att-stats">
         <Stat label={t('staff_doc_uploaded', 'Files uploaded')} value={count('Uploaded')} tone="ok" icon={<Icon name="check" size={18} />} />
@@ -223,6 +222,8 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
 
       <Card title={t('staff_emp_docs', 'Employee Documents')} icon={<Icon name="regularize" size={16} />}>
         <Tbl
+          resizable
+          resizeKey="washdoor_staff_documents_col_widths"
           head={[
             t('staff_col_employee', 'Employee'),
             t('staff_col_document', 'Document'),

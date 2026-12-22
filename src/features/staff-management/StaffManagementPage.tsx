@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { IconName } from '../attendance/attendance.types';
+import { useAttendanceDb } from '../attendance/attendanceEngine';
 import { Icon } from '../attendance/attendanceUi';
+import { Daily, Shifts } from '../attendance/AttendanceOpsViews';
+import { Branches, Holidays } from '../attendance/AttendanceAdminViews';
+import { DailyRegister } from '../attendance/AttendanceDailyRegister';
 import StaffDashboard from './StaffDashboard';
 import EmployeesPage from './EmployeesPage';
 import OrganizationPage from './OrganizationPage';
@@ -14,50 +18,144 @@ import { StaffPrefsProvider, useStaffPrefs } from './staffPrefs';
 import '../attendance/attendance.css';
 import './staff.css';
 
-type StaffTab =
+export type StaffTab =
   | 'dashboard'
+  | 'att_register'
+  | 'att_daily'
   | 'employees'
   | 'documents'
   | 'organization'
+  | 'branches'
+  | 'shifts'
+  | 'holidays'
   | 'salary'
   | 'performance'
   | 'reports'
   | 'audit';
 
 const TITLE_KEYS: Record<StaffTab, [string, string, string, string]> = {
-  dashboard: ['staff_nav_dashboard', 'Staff Dashboard', 'staff_desc_dashboard', 'Total staff, present and absent today, department and branch summary.'],
-  employees: ['staff_nav_employees', 'Employees', 'staff_desc_employees', 'Directory, employee profiles, onboarding and status tracking.'],
-  documents: ['staff_nav_documents', 'Documents', 'staff_desc_documents', 'Required ID proofs, expiry tracking and file uploads.'],
-  organization: ['staff_nav_organization', 'Organization', 'staff_desc_organization', 'Manage departments, roles and branches, then assign team members.'],
-  salary: ['staff_nav_salary', 'Salary & Bank', 'staff_desc_salary', 'Salary structure, PF/ESI, bank accounts, UPI details and CSV export.'],
-  performance: ['staff_nav_performance', 'Performance', 'staff_desc_performance', 'Monthly performance ratings, attendance score and reviews.'],
-  reports: ['staff_nav_reports', 'Staff Reports', 'staff_desc_reports', 'Directory, status, department, branch, joining, salary and document reports.'],
-  audit: ['staff_nav_audit', 'Audit History', 'staff_desc_audit', 'Staff changes, salary updates, document uploads and review log.'],
+  dashboard: [
+    'staff_nav_dashboard',
+    'Dashboard',
+    'staff_desc_dashboard',
+    'Unified staff overview, live attendance stats, weekly trends, pending approvals, branch & department summaries.',
+  ],
+  att_register: [
+    'staff_nav_att_register',
+    'Daily Attendance Register',
+    'staff_desc_att_register',
+    'Daily attendance sheet with quick marking, filters, export and admin reporting.',
+  ],
+  att_daily: [
+    'staff_nav_att_daily',
+    'Employee Attendance',
+    'staff_desc_att_daily',
+    'Traditional day-wise attendance register with date-based status tracking.',
+  ],
+  employees: [
+    'staff_nav_employees',
+    'Employees',
+    'staff_desc_employees',
+    'Directory, employee profiles, onboarding and status tracking.',
+  ],
+  documents: [
+    'staff_nav_documents',
+    'Documents',
+    'staff_desc_documents',
+    'Required ID proofs, expiry tracking and file uploads.',
+  ],
+  organization: [
+    'staff_nav_organization',
+    'Organization',
+    'staff_desc_organization',
+    'Manage departments, roles and branches, then assign team members.',
+  ],
+  branches: [
+    'staff_nav_branches',
+    'Branch Management',
+    'staff_desc_branches',
+    'Branch-wise & department-wise attendance percentages, headcount and exportable summaries.',
+  ],
+  shifts: [
+    'staff_nav_shifts',
+    'Shift Management',
+    'staff_desc_shifts',
+    'Assign shifts, configure shift timings and track employee shift updates.',
+  ],
+  holidays: [
+    'staff_nav_holidays',
+    'Weekly Off & Holidays',
+    'staff_desc_holidays',
+    'Default and employee-wise weekly offs, public/festival holidays, calendar and comp-offs.',
+  ],
+  salary: [
+    'staff_nav_salary',
+    'Salary & Bank',
+    'staff_desc_salary',
+    'Salary structure, PF/ESI, bank accounts, UPI details and CSV export.',
+  ],
+  performance: [
+    'staff_nav_performance',
+    'Performance',
+    'staff_desc_performance',
+    'Single-screen view of employee performance ratings, attendance %, shift, branch, salary summary and remarks.',
+  ],
+  reports: [
+    'staff_nav_reports',
+    'Staff Reports',
+    'staff_desc_reports',
+    'Directory, status, department, branch, joining, salary and document reports.',
+  ],
+  audit: [
+    'staff_nav_audit',
+    'Audit History',
+    'staff_desc_audit',
+    'Staff changes, salary updates, document uploads and review log.',
+  ],
 };
 
 const NAV_GROUPS: { key: string; label: string; keys: StaffTab[] }[] = [
   { key: 'staff_grp_overview', label: 'OVERVIEW', keys: ['dashboard'] },
-  { key: 'staff_grp_people', label: 'PEOPLE', keys: ['employees', 'documents', 'organization'] },
+  { key: 'staff_grp_attendance', label: 'ATTENDANCE OPERATIONS', keys: ['att_register', 'att_daily'] },
+  { key: 'staff_grp_people', label: 'PEOPLE', keys: ['employees', 'documents', 'organization', 'branches', 'shifts', 'holidays'] },
   { key: 'staff_grp_pay_perf', label: 'PAY & PERFORMANCE', keys: ['salary', 'performance'] },
   { key: 'staff_grp_admin', label: 'ADMINISTRATION', keys: ['reports', 'audit'] },
 ];
 
 const ICONS: Record<StaffTab, IconName> = {
-  dashboard: 'dashboard',
+  dashboard: 'calendarCheck',
+  att_register: 'register',
+  att_daily: 'daily',
   employees: 'daily',
   documents: 'regularize',
   organization: 'branches',
+  branches: 'branches',
+  shifts: 'shifts',
+  holidays: 'holidays',
   salary: 'payroll',
   performance: 'overtime',
   reports: 'reports',
   audit: 'activity',
 };
 
-function StaffManagementShell(): ReactNode {
+function StaffManagementShell({
+  initialTab = 'dashboard',
+  entrySeq = 0,
+}: {
+  initialTab?: StaffTab;
+  entrySeq?: number;
+}): ReactNode {
   const { dateLocale, isRtl, t } = useStaffPrefs();
-  const [tab, setTab] = useState<StaffTab>('dashboard');
+  const { db: attDb, act: attAct, toast: attToast, loading: attLoading, error: attError, reload: attReload, mergeRecords: attMergeRecords } = useAttendanceDb();
+  const [tab, setTab] = useState<StaffTab>(initialTab);
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
   const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    if (entrySeq > 0) {
+      setTab(initialTab);
+    }
+  }, [initialTab, entrySeq]);
 
   useEffect(() => {
     if (!toast) return;
@@ -69,27 +167,47 @@ function StaffManagementShell(): ReactNode {
   const [titleKey, titleFallback, descKey, descFallback] = TITLE_KEYS[tab];
   const title = t(titleKey, titleFallback);
   const desc = t(descKey, descFallback);
+  const attProps = {
+    db: attDb,
+    act: attAct,
+    onNotify: notify,
+    reload: attReload,
+    mergeRecords: attMergeRecords,
+  };
+  const isAttendanceTab =
+    tab === 'att_register' ||
+    tab === 'att_daily' ||
+    tab === 'branches' ||
+    tab === 'shifts' ||
+    tab === 'holidays';
 
   const views: Record<StaffTab, ReactNode> = {
-    dashboard: <StaffDashboard />,
+    dashboard: <StaffDashboard attDb={attDb} onNotify={notify} reload={attReload} />,
+    att_register: <DailyRegister {...attProps} />,
+    att_daily: <Daily {...attProps} />,
     employees: <EmployeesPage onNotify={notify} />,
     documents: <DocumentsPage onNotify={notify} />,
     organization: <OrganizationPage onNotify={notify} />,
+    branches: <Branches {...attProps} />,
+    shifts: <Shifts {...attProps} />,
+    holidays: <Holidays {...attProps} />,
     salary: <SalaryPage onNotify={notify} />,
-    performance: <PerformancePage onNotify={notify} />,
+    performance: <PerformancePage attDb={attDb} onNotify={notify} />,
     reports: <ReportsPage />,
     audit: <AuditPage />,
   };
 
+  const activeToast = toast || attToast;
+
   return (
     <div className={`att staff-root${isSideCollapsed ? ' is-side-collapsed' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
-      <aside className="att-side no-print" aria-label={t('staff_title', 'Staff Management')}>
+      <aside className="att-side no-print" aria-label={t('staff_unified_title', 'Staff & Attendance')}>
         <div className="att-side-head">
           {!isSideCollapsed && (
             <div className="att-side-brand">
-              <span className="att-side-badge"><Icon name="daily" size={20} /></span>
+              <span className="att-side-badge"><Icon name="calendarCheck" size={20} /></span>
               <div className="att-side-meta">
-                <strong>{t('staff_title', 'Staff Management')}</strong>
+                <strong>{t('staff_unified_title', 'Staff & Attendance')}</strong>
               </div>
             </div>
           )}
@@ -97,14 +215,14 @@ function StaffManagementShell(): ReactNode {
             type="button"
             className="att-side-toggle"
             onClick={() => setIsSideCollapsed(c => !c)}
-            title={isSideCollapsed ? 'Expand Staff Management Panel' : 'Collapse Staff Management Panel'}
-            aria-label={isSideCollapsed ? 'Expand Staff Management Panel' : 'Collapse Staff Management Panel'}
+            title={isSideCollapsed ? 'Expand Staff & Attendance Panel' : 'Collapse Staff & Attendance Panel'}
+            aria-label={isSideCollapsed ? 'Expand Staff & Attendance Panel' : 'Collapse Staff & Attendance Panel'}
             aria-expanded={!isSideCollapsed}
           >
             <Icon name={isSideCollapsed ? 'chevronsRight' : 'chevronsLeft'} size={16} />
           </button>
         </div>
-        <nav className="att-nav" aria-label="Staff Management sections">
+        <nav className="att-nav" aria-label="Staff and Attendance sections">
           {NAV_GROUPS.map(g => (
             <div key={g.label} className="grp">
               <p>{t(g.key, g.label)}</p>
@@ -140,9 +258,17 @@ function StaffManagementShell(): ReactNode {
           <div><h2>{title}</h2><p>{desc}</p></div>
           <span>{new Date().toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span>
         </header>
-        {views[tab]}
+        {isAttendanceTab && attError && (
+          <div className="att-lock" role="alert">
+            <span>{attError}</span>
+            <button type="button" className="mini" onClick={() => { void attReload(); }}>Retry</button>
+          </div>
+        )}
+        {isAttendanceTab && attLoading && attDb.employees.length === 0 ? (
+          <div className="att-card"><p className="att-note">Loading attendance data...</p></div>
+        ) : views[tab]}
       </main>
-      {toast && <div className="att-toast no-print" role="status">{toast}</div>}
+      {activeToast && <div className="att-toast no-print" role="status">{activeToast}</div>}
     </div>
   );
 }
@@ -150,13 +276,17 @@ function StaffManagementShell(): ReactNode {
 export default function StaffManagementPage({
   currencySymbol = '₹',
   currencyCode = 'IN',
+  initialTab = 'dashboard',
+  entrySeq = 0,
 }: {
   currencySymbol?: string;
   currencyCode?: string;
+  initialTab?: StaffTab;
+  entrySeq?: number;
 } = {}): ReactNode {
   return (
     <StaffPrefsProvider currencySymbol={currencySymbol} currencyCode={currencyCode}>
-      <StaffManagementShell />
+      <StaffManagementShell initialTab={initialTab} entrySeq={entrySeq} />
     </StaffPrefsProvider>
   );
 }

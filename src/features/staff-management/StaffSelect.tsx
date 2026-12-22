@@ -65,8 +65,23 @@ export default function StaffSelect({
     const vh = window.innerHeight;
     const pad = 8;
     const minW = size === 'xs' ? 84 : 140;
-    const width = Math.min(Math.max(rect.width, minW), vw - pad * 2);
-    const left = Math.min(Math.max(pad, rect.left), vw - width - pad);
+    let longestLabelW = 0;
+    if (size !== 'xs' && typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.font = window.getComputedStyle(el).font || '500 13px system-ui, sans-serif';
+        longestLabelW = items.reduce((m, i) => Math.max(m, ctx.measureText(i.label).width), 0) + 58;
+      } else {
+        longestLabelW = items.reduce((m, i) => Math.max(m, i.label.length * 8 + 58), 0);
+      }
+    }
+    const maxMenuW = Math.min(360, vw - pad * 2);
+    const width = Math.min(Math.max(rect.width, minW, Math.min(Math.ceil(longestLabelW), maxMenuW)), vw - pad * 2);
+    const isRtl = typeof document !== 'undefined' &&
+      (document.dir === 'rtl' || document.body?.classList?.contains('rtl-layout'));
+    const preferredLeft = isRtl ? rect.right - width : rect.left;
+    const left = Math.min(Math.max(pad, preferredLeft), vw - width - pad);
     const spaceBelow = vh - rect.bottom - pad;
     const spaceAbove = rect.top - pad;
     const rowH = size === 'xs' ? 32 : 36;
@@ -214,6 +229,7 @@ export default function StaffSelect({
                   role="option"
                   aria-selected={isSel}
                   className={`staff-select-opt${isSel ? ' is-selected' : ''}${isAct ? ' is-active' : ''}${isEmptyOpt ? ' is-empty-opt' : ''}`}
+                  title={item.label}
                   onMouseEnter={() => setActiveIdx(idx)}
                   onClick={() => handleSelect(item.value)}
                 >

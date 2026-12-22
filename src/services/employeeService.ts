@@ -59,13 +59,28 @@ export async function listStaffAuditLogs(filters: StaffAuditListFilters = {}): P
   return apiObject<StaffAuditPage>(response);
 }
 
-export async function listAllStaffAuditLogs(filters: StaffAuditListFilters = {}): Promise<StaffAuditDto[]> {
+export async function listAllStaffAuditLogs(
+  filters: StaffAuditListFilters = {},
+  onProgress?: (partialItems: StaffAuditDto[]) => void,
+): Promise<StaffAuditDto[]> {
   const pageSize = Math.min(Math.max(filters.pageSize ?? 100, 1), 100);
   const first = await listStaffAuditLogs({ ...filters, pageNumber: 1, pageSize });
   const items = [...first.items];
-  for (let page = 2; page <= first.totalPages; page += 1) {
-    const next = await listStaffAuditLogs({ ...filters, pageNumber: page, pageSize });
-    items.push(...next.items);
+  onProgress?.([...items]);
+  const totalPages = Math.max(1, first.totalPages ?? 1);
+  const BATCH_SIZE = 5;
+  for (let start = 2; start <= totalPages; start += BATCH_SIZE) {
+    const pageNumbers: number[] = [];
+    for (let page = start; page < start + BATCH_SIZE && page <= totalPages; page += 1) {
+      pageNumbers.push(page);
+    }
+    const batch = await Promise.all(
+      pageNumbers.map(pageNumber => listStaffAuditLogs({ ...filters, pageNumber, pageSize })),
+    );
+    for (const pageRes of batch) {
+      items.push(...pageRes.items);
+    }
+    onProgress?.([...items]);
   }
   return items;
 }

@@ -182,6 +182,7 @@ test('Staff Management data grid tables and ReportsPage include crisp grid frami
 test('All Staff Management dropdowns use viewport-safe StaffSelect instead of native select', () => {
   const selectSrc = fs.readFileSync(path.join(staffDir, 'StaffSelect.tsx'), 'utf8');
   assert.match(selectSrc, /vw - pad \* 2/);
+  assert.match(selectSrc, /longestLabelW/);
   assert.match(selectSrc, /createPortal/);
 
   for (const file of ['EmployeesPage.tsx', 'DocumentsPage.tsx', 'EmployeeForm.tsx', 'OrganizationPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'AuditPage.tsx', 'Pager.tsx']) {
@@ -324,4 +325,86 @@ test('Salary & Bank Register enables persistent column resizing via Tbl', () => 
   const attCss = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendance.css'), 'utf8');
   assert.match(attCss, /\.att \.att-col-resizer\s*\{[^}]*cursor:\s*col-resize;/);
   assert.match(attCss, /\.att \.att-scroll\.is-resizable table\.is-resized\s*\{[^}]*table-layout:\s*fixed;/);
+});
+
+test('Unified Staff & Attendance merges dashboards, keeps Register + Employee Attendance, moves Shifts/Holidays/Branches to Staff, and unifies Performance details', () => {
+  const staffPageSrc = fs.readFileSync(path.join(staffDir, 'StaffManagementPage.tsx'), 'utf8');
+  const dashboardSrc = fs.readFileSync(path.join(staffDir, 'StaffDashboard.tsx'), 'utf8');
+  const perfSrc = fs.readFileSync(path.join(staffDir, 'PerformancePage.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(root, 'src', 'App.tsx'), 'utf8');
+
+  assert.doesNotMatch(staffPageSrc, /'att_dashboard'/);
+  assert.match(staffPageSrc, /keys:\s*\['att_register',\s*'att_daily'\]/);
+  assert.match(staffPageSrc, /'Dashboard'/);
+  assert.match(staffPageSrc, /'Shift Management'/);
+  assert.match(staffPageSrc, /'Weekly Off & Holidays'/);
+  assert.match(staffPageSrc, /'Branch Management'/);
+  assert.match(staffPageSrc, /<Branches \{\.\.\.attProps\} \/>/);
+  assert.match(staffPageSrc, /<Shifts \{\.\.\.attProps\} \/>/);
+  assert.match(staffPageSrc, /<Holidays \{\.\.\.attProps\} \/>/);
+  assert.doesNotMatch(staffPageSrc, /'Activity History'/);
+
+  assert.match(dashboardSrc, /dayStatus\(attDb,\s*attEmp,\s*today\)/);
+  assert.match(dashboardSrc, /st\?\.rec\?\.in \|\| '-'/);
+  assert.match(dashboardSrc, /Weekly attendance chart/);
+  assert.match(dashboardSrc, /Pending approvals/);
+
+  assert.match(perfSrc, /Branch & Department/);
+  assert.match(perfSrc, /Assigned Shift/);
+  assert.match(perfSrc, /Monthly Attendance/);
+  assert.match(perfSrc, /Salary & Pay Mode/);
+  assert.match(perfSrc, /Statutory & Compliance/);
+  assert.doesNotMatch(perfSrc, /<select[\s>]/);
+
+  assert.match(appSrc, /label:\s*'Staff & Attendance'/);
+  assert.doesNotMatch(appSrc, /id:\s*'attendance',\s*label:\s*'Attendance'/);
+  assert.match(appSrc, /tab === 'attendance'/);
+  assert.match(appSrc, /initialTab=\{activeTab === 'attendance' \? 'att_register' : staffEntryTab\.tab\}/);
+});
+
+test('All Staff and Attendance list/table views enable persistent column resizing via Tbl', () => {
+  const staffFiles = [
+    'StaffDashboard.tsx',
+    'EmployeesPage.tsx',
+    'DocumentsPage.tsx',
+    'OrganizationPage.tsx',
+    'SalaryPage.tsx',
+    'PerformancePage.tsx',
+    'ReportsPage.tsx',
+    'AuditPage.tsx',
+  ];
+  for (const file of staffFiles) {
+    const src = fs.readFileSync(path.join(staffDir, file), 'utf8');
+    assert.match(src, /<Tbl[\s\S]*?resizable/, `${file} should pass resizable to Tbl`);
+    assert.match(src, /resizeKey=\{?["'`]washdoor_staff_/, `${file} should pass a persistent resizeKey`);
+  }
+
+  const attDir = path.join(root, 'src', 'features', 'attendance');
+  for (const file of ['AttendanceDailyRegister.tsx', 'AttendanceOpsViews.tsx', 'AttendanceAdminViews.tsx']) {
+    const src = fs.readFileSync(path.join(attDir, file), 'utf8');
+    assert.match(src, /<Tbl[\s\S]*?resizable/, `${file} should pass resizable to Tbl`);
+    assert.match(src, /resizeKey=\{?["'`]washdoor_att_/, `${file} should pass a persistent resizeKey`);
+  }
+
+  const staffCss = fs.readFileSync(path.join(staffDir, 'staff.css'), 'utf8');
+  assert.match(staffCss, /\.att\.staff-root \.att-tbl-wrap \.att-scroll\.is-resizable thead th\s*\{[\s\S]*?padding-right:\s*18px;/);
+});
+
+test('PerformancePage calls staffBranchLabel with branchId, Staff views omit noisy loading banners, and search inputs clear icons', () => {
+  const perfSrc = fs.readFileSync(path.join(staffDir, 'PerformancePage.tsx'), 'utf8');
+  assert.match(perfSrc, /staffBranchLabel\(s\.branchId,\s*attDb,\s*stores\)/);
+  assert.doesNotMatch(perfSrc, /staffBranchLabel\(s,\s*stores\)/);
+
+  for (const file of ['EmployeesPage.tsx', 'DocumentsPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx']) {
+    const src = fs.readFileSync(path.join(staffDir, file), 'utf8');
+    assert.doesNotMatch(src, /from the Staff API\.\.\./, `${file} should not render a persistent Staff API loading banner`);
+  }
+
+  const attCss = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendance.css'), 'utf8');
+  assert.match(attCss, /\.att \.att-register-search input[\s\S]*?padding-left:\s*34px\s*!important;/);
+  assert.match(attCss, /\.att \.att-export-btn\s*\{[^}]*height:\s*36px\s*!important;/);
+
+  const auditSrc = fs.readFileSync(path.join(staffDir, 'AuditPage.tsx'), 'utf8');
+  assert.doesNotMatch(auditSrc, /Loading staff audit history from the server\.\.\./);
+  assert.match(auditSrc, /cachedAuditList/);
 });
