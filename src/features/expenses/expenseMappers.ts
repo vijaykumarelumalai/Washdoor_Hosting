@@ -570,49 +570,103 @@ export function buildExpenseRequest(
 
 export interface ComputedExpenseStats {
   count: number;
+  storeCount: number;
+  businessCount: number;
   total: number;
+  storeTotal: number;
+  businessTotal: number;
   operating: number;
+  storeOperating: number;
+  businessOperating: number;
   salaryAdvance: number;
+  storeSalaryAdvance: number;
+  businessSalaryAdvance: number;
   capitalOut: number;
+  storeCapitalOut: number;
+  businessCapitalOut: number;
   cashOut: number;
   cashOperatingOut: number;
   cashCapitalOut: number;
   bankOut: number;
   otherOut: number;
   storeCashOut: number;
+  storeBankOut: number;
+  storeOtherOut: number;
+  businessCashOut: number;
+  businessBankOut: number;
+  businessOtherOut: number;
 }
 
 export function computeExpenseStats(rows: ApiExpenseRecord[]): ComputedExpenseStats {
   const out: ComputedExpenseStats = {
     count: rows.length,
+    storeCount: 0,
+    businessCount: 0,
     total: 0,
+    storeTotal: 0,
+    businessTotal: 0,
     operating: 0,
+    storeOperating: 0,
+    businessOperating: 0,
     salaryAdvance: 0,
+    storeSalaryAdvance: 0,
+    businessSalaryAdvance: 0,
     capitalOut: 0,
+    storeCapitalOut: 0,
+    businessCapitalOut: 0,
     cashOut: 0,
     cashOperatingOut: 0,
     cashCapitalOut: 0,
     bankOut: 0,
     otherOut: 0,
     storeCashOut: 0,
+    storeBankOut: 0,
+    storeOtherOut: 0,
+    businessCashOut: 0,
+    businessBankOut: 0,
+    businessOtherOut: 0,
   };
 
   for (const r of rows) {
     const amt = Number(r.amount) || 0;
+    const isBusiness = r.scope === 'Business';
     out.total += amt;
-    if (r.advance) out.salaryAdvance += amt;
-    else if (r.capital) out.capitalOut += amt;
-    else out.operating += amt;
+    if (isBusiness) {
+      out.businessCount += 1;
+      out.businessTotal += amt;
+    } else {
+      out.storeCount += 1;
+      out.storeTotal += amt;
+    }
+
+    if (r.advance) {
+      out.salaryAdvance += amt;
+      if (isBusiness) out.businessSalaryAdvance += amt;
+      else out.storeSalaryAdvance += amt;
+    } else if (r.capital) {
+      out.capitalOut += amt;
+      if (isBusiness) out.businessCapitalOut += amt;
+      else out.storeCapitalOut += amt;
+    } else {
+      out.operating += amt;
+      if (isBusiness) out.businessOperating += amt;
+      else out.storeOperating += amt;
+    }
 
     if (r.paidVia === 'Cash') {
       out.cashOut += amt;
       if (r.capital) out.cashCapitalOut += amt;
       else out.cashOperatingOut += amt;
-      if (r.scope === 'Store') out.storeCashOut += amt;
+      if (isBusiness) out.businessCashOut += amt;
+      else out.storeCashOut += amt;
     } else if (BANK_PAYMENT_METHODS.has(r.paidVia)) {
       out.bankOut += amt;
+      if (isBusiness) out.businessBankOut += amt;
+      else out.storeBankOut += amt;
     } else {
       out.otherOut += amt;
+      if (isBusiness) out.businessOtherOut += amt;
+      else out.storeOtherOut += amt;
     }
   }
 

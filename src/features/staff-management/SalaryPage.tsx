@@ -323,6 +323,8 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
         right={<StaffExportBar filenameBase="salary-register" title="Washdoor Staff Salary Register" head={exportHead} rows={exportRows} />}
       >
         <Tbl
+          resizable
+          resizeKey="washdoor_staff_salary_col_widths"
           head={[
             t('staff_col_employee', 'Employee'),
             t('staff_salary_type', 'Salary type'),

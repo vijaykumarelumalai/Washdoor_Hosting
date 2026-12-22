@@ -926,8 +926,8 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
         right={
           <div className="att-inline">
             {registerCols.control}
-            <button type="button" className="mini" onClick={exportRegister} disabled={!rows.length}>
-              <Icon name="download" size={13} /> Export
+            <button type="button" className="mini att-export-btn" onClick={exportRegister} disabled={!rows.length}>
+              <Icon name="download" size={14} /> Export
             </button>
             {/* Hidden per request (keep logic intact):
             <button
@@ -987,17 +987,22 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
                 {STATUS_OPTIONS.map(st => <option key={st} value={st}>{st}</option>)}
               </select>
             </Fld>
-            <button type="button" className="primary" onClick={applyFilters}>Apply</button>
-            <button type="button" className="mini" onClick={resetFilters}>Reset</button>
             <Fld label="Search employee">
-              <input
-                type="search"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="Employee ID or name"
-                aria-label="Search employee by ID or name"
-              />
+              <div className="att-register-search">
+                <Icon name="search" size={14} />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Employee ID or name"
+                  aria-label="Search employee by ID or name"
+                />
+              </div>
             </Fld>
+            <button type="button" className="primary" onClick={applyFilters}>Apply</button>
+            <button type="button" className="mini att-reset-btn" onClick={resetFilters}>
+              <Icon name="reset" size={14} /> Reset
+            </button>
           </div>
         </div>
 

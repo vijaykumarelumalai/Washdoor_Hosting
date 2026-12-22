@@ -1,5 +1,8 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { apiClient } from '../services/api/apiClient.ts';
 import {
   createCategory,
@@ -51,6 +54,10 @@ import {
   mapExpenseDtoToViewModel,
   validateAttachmentFile,
 } from '../features/expenses/expenseMappers.ts';
+import {
+  buildExpenseReportPdfRows,
+  buildExpenseReportTable,
+} from '../features/expenses/expenseReportExport.ts';
 
 test('expenseApiService targets exact Spring Boot REST endpoints and query params', async t => {
   const calls: { method: string; url: string; body?: unknown }[] = [];
@@ -462,4 +469,127 @@ test('mapActivityDtoToViewModel formats actor, action, module, store, descriptio
   assert.equal(deriveActivityAction('Reopened ExpensePeriod'), 'Reopened');
   assert.equal(deriveActivityAction('Finalized ExpensePeriod'), 'Finalized');
   assert.equal(deriveActivityModule('ExpensePayrollSync'), 'Payroll Sync');
+});
+
+test('Expense Reports provides Excel (.xlsx) and PDF (.pdf) export helpers and aligned filter UI', () => {
+  const storesById = new Map<string, { id: string; name: string }>([
+    ['store-1', { id: 'store-1', name: 'Arakonam Branch' }],
+  ]);
+  const categoriesById = new Map<string, { id: string; name: string; code: string | null; isSalaryAdvance: boolean }>([
+    ['cat-1', { id: 'cat-1', name: 'Utilities', code: 'UTIL', isSalaryAdvance: false }],
+  ]);
+  const subcategoriesById = new Map<string, { id: string; categoryId: string; name: string; isCapitalExpense: boolean }>([
+    ['sub-1', { id: 'sub-1', categoryId: 'cat-1', name: 'Electricity', isCapitalExpense: false }],
+  ]);
+  const mapped = mapExpenseDtoToViewModel(
+    {
+      id: 'exp-101',
+      expenseDate: '2026-12-16',
+      scope: 'Store',
+      branchId: 'store-1',
+      categoryId: 'cat-1',
+      subcategoryId: 'sub-1',
+      employeeId: null,
+      paidVia: 'UPI',
+      paymentAccount: 'Primary UPI',
+      amount: 5112,
+      comments: 'EB bill',
+      status: 'Submitted',
+      locked: false,
+      payrollPending: false,
+      payrollSyncStatus: null,
+      version: 1,
+      createdAt: '2026-12-16T09:00:00Z',
+    },
+    {
+      storesById: storesById as never,
+      categoriesById: categoriesById as never,
+      subcategoriesById: subcategoriesById as never,
+      employeesById: new Map(),
+      attachmentsByExpenseId: new Map(),
+    },
+  );
+
+  const visibleHead = ['Date', 'Store', 'Scope', 'Category', 'Subcategory', 'Amount', 'Paid Via', 'Status'];
+  const identityFilter = <T,>(rows: readonly (readonly T[])[]): T[][] => rows.map(r => [...r]);
+
+  const excelTbl = buildExpenseReportTable([mapped], visibleHead, identityFilter);
+  assert.equal(excelTbl.head[5], 'Amount (₹)');
+  assert.equal(excelTbl.rows[0][1], 'Arakonam Branch');
+  assert.equal(excelTbl.rows[0][5], 5112);
+
+  const pdfTbl = buildExpenseReportPdfRows([mapped], visibleHead, identityFilter);
+  assert.equal(pdfTbl.head[5], 'Amount (Rs.)');
+  assert.match(String(pdfTbl.rows[0][5]), /5,112/);
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/expenses.css'), 'utf8');
+
+  assert.match(pageSrc, /exportExpenseReportExcel/);
+  assert.match(pageSrc, /exportExpenseReportPdf/);
+  assert.match(pageSrc, />Export Excel<\/span>/);
+  assert.match(pageSrc, />Export PDF<\/span>/);
+  assert.match(pageSrc, /className="exp-report-filter-card no-print"/);
+  assert.match(cssSrc, /\.exp-root \.exp-report-filter-row\s*\{/);
+  assert.match(cssSrc, /\.exp-root button\.mini\.exp-report-btn\s*\{[^}]*height:\s*36px;/);
+});
+
+test('computeExpenseStats separates Store vs Business/Owner expenses and Cash/Bank outflows unambiguously', () => {
+  const mk = (overrides: Partial<Parameters<typeof mapExpenseDtoToViewModel>[0]>) =>
+    mapExpenseDtoToViewModel(
+      {
+        id: overrides.id ?? 'e1',
+        expenseDate: '2026-12-16',
+        scope: overrides.scope ?? 'Store',
+        branchId: overrides.scope === 'Business' ? null : 'store-1',
+        categoryId: overrides.categoryId ?? 'cat-op',
+        subcategoryId: null,
+        employeeId: null,
+        paidVia: overrides.paidVia ?? 'UPI',
+        paymentAccount: 'Primary',
+        amount: overrides.amount ?? 1000,
+        comments: '',
+        status: 'Submitted',
+        locked: false,
+        payrollPending: false,
+        payrollSyncStatus: null,
+        version: 1,
+        createdAt: '2026-12-16T09:00:00Z',
+      },
+      {
+        storesById: new Map([['store-1', { id: 'store-1', name: 'City Centre' }]]) as never,
+        categoriesById: new Map([
+          ['cat-op', { id: 'cat-op', name: 'Utilities', code: 'UT', advance: false }],
+          ['cat-adv', { id: 'cat-adv', name: 'Salary Advance', code: 'ADV', advance: true }],
+        ]) as never,
+        subcategoriesById: new Map(),
+        employeesById: new Map(),
+        attachmentsByExpenseId: new Map(),
+      },
+    );
+
+  const stats = computeExpenseStats([
+    mk({ id: 's1', scope: 'Store', paidVia: 'UPI', amount: 6112 }),
+    mk({ id: 'b1', scope: 'Business', paidVia: 'Cash', amount: 10000 }),
+    mk({ id: 's2', scope: 'Store', categoryId: 'cat-adv', paidVia: 'Cash', amount: 2000 }),
+  ]);
+
+  assert.equal(stats.storeOperating, 6112);
+  assert.equal(stats.businessOperating, 10000);
+  assert.equal(stats.businessTotal, 10000);
+  assert.equal(stats.salaryAdvance, 2000);
+  assert.equal(stats.storeCashOut, 2000);
+  assert.equal(stats.storeBankOut, 6112);
+  assert.equal(stats.businessCashOut, 10000);
+  assert.equal(stats.businessBankOut, 0);
+  assert.equal(stats.cashOut, 12000);
+  assert.equal(stats.bankOut, 6112);
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
+  assert.match(pageSrc, /label="Store Operating Expenses"/);
+  assert.match(pageSrc, /label="Business \/ Owner Expenses"/);
+  assert.match(pageSrc, /Store Cash & Bank Outflow/);
+  assert.match(pageSrc, /Owner Cash & Bank Outflow/);
 });

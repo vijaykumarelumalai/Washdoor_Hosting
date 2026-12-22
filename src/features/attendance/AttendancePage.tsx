@@ -131,7 +131,10 @@ export default function AttendancePage(): ReactNode {
       <main className="att-main">
         <header className="att-head">
           <div><h2>{title}</h2><p>{desc}</p></div>
-          <span>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          <span className="att-head-date">
+            <Icon name="shifts" size={14} />
+            <span>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          </span>
         </header>
         {error && (
           <div className="att-lock" role="alert">

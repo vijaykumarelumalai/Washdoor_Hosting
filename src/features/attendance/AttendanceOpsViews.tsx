@@ -768,7 +768,7 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
           <div className="att-matrix-action-row">
             <div className="att-matrix-actions">
               <button type="submit" className="primary">
-                <Icon name="search" size={14} /> Apply
+                Apply
               </button>
               <button type="button" className="mini att-reset-btn" onClick={handleResetFilters}>
                 <Icon name="reset" size={14} /> Reset
@@ -1200,8 +1200,10 @@ export function Shifts({ db, onNotify, reload }: ViewProps): ReactNode {
     <>
       <Card
         title="Assign shifts to employees"
+        icon={<Icon name="shifts" size={16} />}
         right={
           <div className="att-inline end">
+            <span className="att-count-pill">{db.employees.length} employees</span>
             {assignCols.control}
             <Fld label="Effective date"><input type="date" value={effDate} onChange={e => setEffDate(e.target.value)} /></Fld>
           </div>

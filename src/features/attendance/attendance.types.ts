@@ -328,4 +328,6 @@ export interface TblProps {
   colClassName?: (colIdx: number, label: string) => string | undefined;
   tableStyle?: CSSProperties & Record<`--${string}`, string>;
   renderExpandedRow?: (rowIndex: number) => ReactNode;
+  resizable?: boolean;
+  resizeKey?: string;
 }

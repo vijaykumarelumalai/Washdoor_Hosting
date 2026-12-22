@@ -38,6 +38,7 @@
 }
 
 :is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att {
+  color-scheme: dark;
   --card: #131c30;
   --ink: #e6ecf8;
   --mut: #93a1bd;
@@ -374,6 +375,35 @@
   white-space: nowrap;
 }
 
+.att-head-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink) !important;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+
+.att-count-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* cards */
 .att-card {
   padding: 18px 20px;
@@ -381,6 +411,11 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: var(--shadow);
+}
+
+.att:not(.staff-root):not(.exp-root) .att-card > header {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }
 
 .att-card > header {
@@ -691,7 +726,7 @@
 .att-form.compact { margin-bottom: 12px; }
 .att-fld { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
 .att-fld span { font-size: 12.5px; color: var(--mut); font-weight: 500; }
-.att input, .att select {
+.att input:not([type='checkbox']):not([type='radio']), .att select {
   height: 36px;
   padding: 0 11px;
   border: 1px solid var(--line);
@@ -700,7 +735,7 @@
   color: var(--ink);
   font: inherit;
 }
-.att input:hover, .att select:hover { border-color: var(--mut); }
+.att input:not([type='checkbox']):not([type='radio']):hover, .att select:hover { border-color: var(--mut); }
 
 /* Single downward chevron for all Attendance dropdowns in Light & Dark themes (prevents washdoor.css background-repeat tiling) */
 .att select {
@@ -772,13 +807,63 @@
   background-position: right 7px center !important;
   background-size: 12px 12px !important;
 }
-.att input[type='checkbox'] { height: auto; accent-color: var(--brand); }
+.att input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid #94a3b8;
+  border-radius: 4px;
+  background-color: var(--card);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px 11px;
+  vertical-align: middle;
+  cursor: pointer;
+  accent-color: var(--brand);
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.att input[type='checkbox']:hover:not(:disabled) {
+  border-color: var(--brand);
+}
+.att input[type='checkbox']:checked {
+  border-color: var(--brand);
+  background-color: var(--brand);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5'/%3E%3C/svg%3E");
+}
+.att input[type='checkbox']:indeterminate {
+  border-color: var(--brand);
+  background-color: var(--brand);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M3.5 8h9'/%3E%3C/svg%3E");
+}
+.att input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att input[type='checkbox'] {
+  color-scheme: dark;
+  border-color: #3a4d70;
+  background-color: var(--soft);
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att input[type='checkbox']:hover:not(:disabled) {
+  border-color: var(--brand);
+  background-color: var(--soft-hover);
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att input[type='checkbox']:checked,
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att input[type='checkbox']:indeterminate {
+  border-color: var(--brand);
+  background-color: var(--brand);
+}
 .att-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .att-inline.end { align-items: flex-end; }
 .att-card > header .att-note { margin-bottom: 0; }
 .att button.primary {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 36px;
   padding: 0 16px;
@@ -1172,22 +1257,237 @@
   }
 }
 
+.att-print-date {
+  display: none;
+}
+
+.att-export-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.att button.mini.att-export-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.att button.mini.att-export-btn:hover:not(:disabled) {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.att button.mini.att-export-btn svg {
+  flex-shrink: 0;
+}
+
 @media print {
-  .no-print,
-  .att-pag,
-  .att-form,
-  .att-bulk-bar,
-  .att-filter-bar {
+  .att-print-date {
+    display: inline !important;
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155 !important;
+  }
+
+  body:has(.att) .topbar,
+  body:has(.att) .sidebar,
+  body:has(.att) .sidebar-overlay,
+  body:has(.att) .att-side,
+  body:has(.att) .att-pag,
+  body:has(.att) .att-form,
+  body:has(.att) .att-bulk-bar,
+  body:has(.att) .att-filter-bar,
+  body:has(.att) .att-matrix-toolbar,
+  body:has(.att) .att-toast,
+  body:has(.att) .att-modal-overlay,
+  body:has(.att) .att-col-popover,
+  body:has(.att) .no-print {
     display: none !important;
   }
-  .att {
-    grid-template-columns: 1fr !important;
+
+  html:has(.att),
+  body:has(.att),
+  body:has(.att) .app,
+  body:has(.att) .main {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
     padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
   }
-  .att-card {
+
+  body:has(.att) .att {
+    --card: #ffffff;
+    --ink: #0f172a;
+    --mut: #475569;
+    --line: #cbd5e1;
+    --soft: #f8fafc;
+    display: block !important;
+    grid-template-columns: 1fr !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(.att) .att-main,
+  body:has(.att) .att-card,
+  body:has(.att) .att-tbl-wrap,
+  body:has(.att) .att-scroll {
+    display: block !important;
+    width: 100% !important;
+    overflow: visible !important;
     box-shadow: none !important;
-    break-inside: avoid;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
+
+  body:has(.att) .att-card {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 8px 0 16px !important;
+    margin-bottom: 12px !important;
+    break-inside: auto !important;
+  }
+
+  body:has(.att) .att-head {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-end !important;
+    margin-bottom: 12px !important;
+    padding-bottom: 8px !important;
+    border-bottom: 1.5px solid #cbd5e1 !important;
+  }
+
+  body:has(.att) .att-card > header {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    margin-bottom: 8px !important;
+  }
+
+  body:has(.att) .att table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: auto !important;
+    border-collapse: collapse !important;
+  }
+
+  body:has(.att) .att th,
+  body:has(.att) .att td {
+    white-space: normal !important;
+    word-break: break-word !important;
+    font-size: 11px !important;
+    padding: 6px 8px !important;
+    color: #000000 !important;
+    border-bottom: 1px solid #cbd5e1 !important;
+  }
+
+  body:has(.att) .att thead th {
+    background: #f1f5f9 !important;
+    font-weight: 700 !important;
+    border-top: 1px solid #94a3b8 !important;
+    border-bottom: 1.5px solid #94a3b8 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body:has(.att) .att tr {
+    break-inside: avoid !important;
+  }
+
+  body:has(.att) .att-col-resizer {
+    display: none !important;
+  }
+}
+
+.att .att-tbl-wrap .att-scroll.is-resizable thead th {
+  position: sticky;
+  padding-right: 18px;
+}
+
+.att .att-th-label {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.att .att-col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.att .att-col-resizer::after {
+  content: '';
+  width: 1.5px;
+  height: 16px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--line) 85%, var(--mut) 15%);
+  transition: background-color 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+
+.att .att-col-resizer:hover::after,
+.att .att-col-resizer.is-resizing::after {
+  width: 2.5px;
+  height: 22px;
+  background: var(--brand);
+}
+
+.att .att-scroll.is-col-resizing,
+.att .att-scroll.is-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.att .att-scroll.is-resizable table.is-resized {
+  table-layout: fixed;
+  min-width: 100%;
+}
+
+.att .att-scroll.is-resizable table.is-resized th,
+.att .att-scroll.is-resizable table.is-resized td {
+  min-width: 0 !important;
+  max-width: none !important;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* dynamic table column selector */
@@ -1590,6 +1890,34 @@
 
 .att-register-filters .att-form {
   margin-bottom: 0;
+  gap: 10px;
+}
+
+.att-register-search,
+.att-activity-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.att-register-search svg,
+.att-activity-search svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--mut);
+  pointer-events: none;
+}
+
+.att-register-search input,
+.att-activity-search input {
+  width: 100%;
+  padding-left: 32px;
+}
+
+.att-activity-search {
+  min-width: 220px;
 }
 
 .att-register-table table {
@@ -2097,25 +2425,31 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 14px;
 }
 
 .att-matrix-toolbar .att-fld {
-  min-width: 120px;
+  min-width: 112px;
+}
+
+.att-matrix-toolbar .att-fld select {
+  max-width: 165px;
 }
 
 .att-matrix-search {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 150px;
-  min-width: 145px;
+  flex: 1 1 140px;
+  min-width: 135px;
 }
 
 .att-matrix-search svg {
   position: absolute;
   left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
   color: var(--mut);
   pointer-events: none;
 }
@@ -2127,7 +2461,7 @@
 
 .att-matrix-action-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
@@ -2137,22 +2471,14 @@
 
 .att-matrix-actions {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   margin-left: 0;
 }
 
-.att:not(.is-side-collapsed) .att-matrix-action-row {
-  flex: 1 0 100%;
-  gap: 12px;
-}
-
-.att:not(.is-side-collapsed) .att-matrix-actions {
-  gap: 12px;
-}
-
 .att-reset-btn {
+  justify-content: center;
   height: 36px !important;
   padding: 0 13px !important;
   border-radius: 8px !important;
@@ -2847,6 +3173,10 @@
   .att-matrix-toolbar .att-fld,
   .att-matrix-search {
     flex: 1 1 140px;
+  }
+
+  .att-matrix-action-row {
+    flex-wrap: wrap;
   }
 }
 

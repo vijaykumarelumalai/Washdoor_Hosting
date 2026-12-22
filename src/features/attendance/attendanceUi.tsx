@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import type { AttendanceDb, ExportFormat, IconName, TblProps } from './attendance.types';
@@ -384,6 +384,110 @@ function PagSelect({
   );
 }
 
+function useTableColumnResize(storageKey: string | undefined, enabled: boolean) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const [resizingCol, setResizingCol] = useState<string | null>(null);
+  const [widths, setWidths] = useState<Record<string, number>>(() => {
+    if (!enabled || !storageKey || typeof window === 'undefined') return {};
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, number>;
+        }
+      }
+    } catch {
+      /* ignore malformed storage */
+    }
+    return {};
+  });
+
+  useEffect(() => {
+    if (!enabled || !storageKey || typeof window === 'undefined') return;
+    try {
+      if (Object.keys(widths).length === 0) window.localStorage.removeItem(storageKey);
+      else window.localStorage.setItem(storageKey, JSON.stringify(widths));
+    } catch {
+      /* ignore storage quota errors */
+    }
+  }, [enabled, storageKey, widths]);
+
+  useEffect(() => () => { cleanupRef.current?.(); }, []);
+
+  const onResizeStart = (
+    e: ReactMouseEvent<HTMLSpanElement> | ReactTouchEvent<HTMLSpanElement>,
+    colName: string,
+  ): void => {
+    if (!enabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cleanupRef.current?.();
+
+    const startX = 'touches' in e && e.touches.length > 0
+      ? e.touches[0].clientX
+      : ('clientX' in e ? e.clientX : 0);
+    const isRtl = typeof document !== 'undefined' &&
+      (document.dir === 'rtl' || document.body?.classList?.contains('rtl-layout'));
+
+    const measured: Record<string, number> = {};
+    scrollRef.current?.querySelectorAll('thead th[data-col-name]').forEach(th => {
+      const name = th.getAttribute('data-col-name');
+      if (name) measured[name] = widths[name] || Math.round(th.getBoundingClientRect().width);
+    });
+
+    const startWidth = measured[colName] || widths[colName] || 130;
+    const minW = 64;
+    const maxW = 720;
+    setResizingCol(colName);
+
+    const onMove = (ev: globalThis.MouseEvent | globalThis.TouchEvent): void => {
+      const x = 'touches' in ev && ev.touches.length > 0
+        ? ev.touches[0].clientX
+        : ('clientX' in ev ? ev.clientX : undefined);
+      if (typeof x !== 'number') return;
+      if ('touches' in ev) ev.preventDefault();
+      const delta = isRtl ? startX - x : x - startX;
+      const nextWidth = Math.max(minW, Math.min(maxW, Math.round(startWidth + delta)));
+      setWidths(prev => ({ ...measured, ...prev, [colName]: nextWidth }));
+    };
+
+    const cleanup = (): void => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onEnd);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
+      cleanupRef.current = null;
+    };
+
+    const onEnd = (): void => {
+      setResizingCol(null);
+      cleanup();
+    };
+
+    cleanupRef.current = cleanup;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onEnd);
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onEnd);
+    window.addEventListener('touchcancel', onEnd);
+  };
+
+  const resetCol = (colName: string): void => {
+    if (!enabled) return;
+    setWidths(prev => {
+      if (!(colName in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[colName];
+      return copy;
+    });
+  };
+
+  return { scrollRef, widths, resizingCol, onResizeStart, resetCol };
+}
+
 export function Tbl({
   head,
   rows,
@@ -396,10 +500,13 @@ export function Tbl({
   colClassName,
   tableStyle,
   renderExpandedRow,
+  resizable = false,
+  resizeKey,
 }: TblProps): ReactNode {
   const { t } = useLanguage();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
+  const { scrollRef, widths, resizingCol, onResizeStart, resetCol } = useTableColumnResize(resizeKey, resizable);
   useEffect(() => {
     setPage(1);
   }, [rows.length]);
@@ -410,18 +517,59 @@ export function Tbl({
   const startIdx = (safePage - 1) * pageSize;
   const endIdx = Math.min(startIdx + pageSize, rows.length);
   const pagedRows = rows.slice(startIdx, endIdx);
+  const hasCustomWidths = resizable && activeIndices.some(colIdx => (widths[head[colIdx]] ?? 0) > 0);
+  const totalResizedWidth = hasCustomWidths
+    ? activeIndices.reduce((sum, colIdx) => sum + (widths[head[colIdx]] || 130), 0)
+    : undefined;
+  const mergedTableStyle = hasCustomWidths && totalResizedWidth
+    ? { ...tableStyle, width: `${totalResizedWidth}px`, minWidth: '100%' }
+    : tableStyle;
 
   return (
     <div className={`att-tbl-wrap${className ? ` ${className}` : ''}`}>
-      <div className="att-scroll">
-        <table style={tableStyle}>
+      <div
+        ref={scrollRef}
+        className={`att-scroll${resizable ? ' is-resizable' : ''}${resizingCol ? ' is-col-resizing' : ''}`}
+      >
+        <table className={hasCustomWidths ? 'is-resized' : undefined} style={mergedTableStyle}>
+          {hasCustomWidths && (
+            <colgroup>
+              {activeIndices.map(colIdx => (
+                <col key={`${head[colIdx]}-${colIdx}`} style={{ width: `${widths[head[colIdx]] || 130}px` }} />
+              ))}
+            </colgroup>
+          )}
           <thead>
             <tr>
-              {activeIndices.map(colIdx => (
-                <th key={`${head[colIdx]}-${colIdx}`} className={colClassName?.(colIdx, head[colIdx])}>
-                  {renderHead ? renderHead(head[colIdx], colIdx) : head[colIdx]}
-                </th>
-              ))}
+              {activeIndices.map(colIdx => {
+                const label = head[colIdx];
+                const customW = hasCustomWidths ? (widths[label] || 130) : undefined;
+                return (
+                  <th
+                    key={`${label}-${colIdx}`}
+                    data-col-name={label}
+                    className={colClassName?.(colIdx, label)}
+                    style={customW ? { width: `${customW}px`, minWidth: `${customW}px` } : undefined}
+                  >
+                    <span className="att-th-label">
+                      {renderHead ? renderHead(label, colIdx) : label}
+                    </span>
+                    {resizable && (
+                      <span
+                        className={`att-col-resizer${resizingCol === label ? ' is-resizing' : ''}`}
+                        onMouseDown={e => onResizeStart(e, label)}
+                        onTouchStart={e => onResizeStart(e, label)}
+                        onDoubleClick={e => { e.stopPropagation(); resetCol(label); }}
+                        onClick={e => e.stopPropagation()}
+                        title="Drag to resize column • Double-click to reset"
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`Resize ${label} column`}
+                      />
+                    )}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -550,18 +698,46 @@ export function ExportBar({
     onAfterExport?.(format);
   };
   return (
-    <div className="att-inline no-print">
-      <button type="button" className="mini" onClick={() => run('csv')} disabled={!rows.length}>
-        <Icon name="download" size={13} /> CSV
+    <div className="att-export-bar no-print" role="group" aria-label="Report export and print options">
+      <button
+        type="button"
+        className="mini att-export-btn"
+        onClick={() => run('csv')}
+        disabled={!rows.length}
+        title="Download CSV report"
+      >
+        <Icon name="download" size={14} />
+        <span>CSV</span>
       </button>
-      <button type="button" className="mini" onClick={() => run('xlsx')} disabled={!rows.length}>
-        <Icon name="download" size={13} /> Excel
+      <button
+        type="button"
+        className="mini att-export-btn"
+        onClick={() => run('xlsx')}
+        disabled={!rows.length}
+        title="Download Excel report"
+      >
+        <Icon name="download" size={14} />
+        <span>Excel</span>
       </button>
-      <button type="button" className="mini" onClick={() => run('pdf')} disabled={!rows.length}>
-        <Icon name="download" size={13} /> PDF
+      <button
+        type="button"
+        className="mini att-export-btn"
+        onClick={() => run('pdf')}
+        disabled={!rows.length}
+        title="Download PDF report"
+      >
+        <Icon name="download" size={14} />
+        <span>PDF</span>
       </button>
-      <button type="button" className="mini" onClick={() => printSheet()}>
-        <Icon name="printer" size={13} /> {t('staff_print', 'Print')}
+      <button
+        type="button"
+        className="mini att-export-btn"
+        onClick={() => printSheet()}
+        disabled={!rows.length}
+        title="Print report"
+      >
+        <Icon name="printer" size={14} />
+        <span>{t('staff_print', 'Print')}</span>
       </button>
     </div>
   );
