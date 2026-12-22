@@ -1,11 +1,15 @@
-export interface EmployeeCompensationProfileDto {
+﻿export interface EmployeeCompensationProfileDto {
   employeeId: string;
   tenantId?: string;
   salaryType?: string;
   baseSalary?: number;
   payMode?: string;
   workingDaysDivisor?: number;
+  weekWorkingDaysDivisor?: number;
   otRate?: number;
+  otMultiplier?: number;
+  pfPercent?: number;
+  esiPercent?: number;
   defaultAllowance?: number;
   bankName?: string;
   accountHolder?: string;
@@ -27,7 +31,11 @@ export interface UpdateCompensationRequest {
   ifscCode: string;
   rowVersion: number;
   workingDaysDivisor?: number;
+  weekWorkingDaysDivisor?: number;
   otRate?: number;
+  otMultiplier?: number;
+  pfPercent?: number;
+  esiPercent?: number;
   defaultAllowance?: number;
   bankName?: string;
   accountHolder?: string;

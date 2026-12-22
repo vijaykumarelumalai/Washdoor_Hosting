@@ -1,4 +1,4 @@
-import type { Branch as AttBranch, Employee as AttEmployee } from '../features/attendance/attendance.types.ts';
+﻿import type { Branch as AttBranch, Employee as AttEmployee } from '../features/attendance/attendance.types.ts';
 import type { EProfile, EStatus, Model, PayrollEmployee } from '../features/payroll/payroll.types.ts';
 import type { DepartmentDto } from '../types/department.types.ts';
 import type { EmployeeDto } from '../types/employee.types.ts';
@@ -96,7 +96,11 @@ function buildPayrollProfile(
     emergencyName: emp.emergencyName ?? '',
     emergencyContact: emp.emergencyPhone ?? '',
     payMode: comp?.payMode ?? 'Bank Transfer',
-    divisor: comp?.workingDaysDivisor ?? 26,
+    divisor: comp?.workingDaysDivisor,
+    weekWorkingDaysDivisor: comp?.weekWorkingDaysDivisor,
+    otMultiplier: comp?.otMultiplier,
+    pfPercent: comp?.pfPercent,
+    esiPercent: comp?.esiPercent,
     workHistory: emp.workHistory ?? '',
     pfApplicable: pf?.pfApplicable ? 'Yes' : 'No',
     pfUan: pf?.pfUan ?? '',
@@ -221,3 +225,4 @@ export async function loadAuthoritativeMasterData(fallbackShiftId = ''): Promise
     payrollEmployees,
   };
 }
+

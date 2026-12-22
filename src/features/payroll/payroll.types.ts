@@ -1,4 +1,4 @@
-export type Model = 'monthly' | 'weekly' | 'daily' | 'hourly' | 'garment' | 'delivery' | 'contract';
+﻿export type Model = 'monthly' | 'weekly' | 'daily' | 'hourly' | 'garment' | 'delivery' | 'contract';
 export type Kind = 'activity' | 'override' | 'change';
 export type EStatus = 'Active' | 'Inactive' | 'On Hold';
 
@@ -13,6 +13,10 @@ export interface EProfile {
   emergencyContact: string;
   payMode: string;
   divisor: number;
+  weekWorkingDaysDivisor?: number;
+  otMultiplier?: number;
+  pfPercent?: number;
+  esiPercent?: number;
   workHistory: string;
   pfApplicable: 'Yes' | 'No';
   pfUan: string;
@@ -147,3 +151,4 @@ export interface PayrollDb {
   rules: Rules;
   logs: PayrollLog[];
 }
+

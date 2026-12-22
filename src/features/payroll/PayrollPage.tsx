@@ -871,7 +871,7 @@ function PStructure({ db, runApi, p, rows, locked, go }: V) {
       if (f === 'absent') {
         vals.present = Math.max(0, r2(expected - vals.absent - vals.paid));
       } else if (f === 'present' || f === 'paid') {
-        vals.absent = autoComputeAbsent(emp.model, vals.present, vals.paid, db.rules, vals.absent);
+        vals.absent = autoComputeAbsent(emp.model, vals.present, vals.paid, db.rules, vals.absent, emp.profile?.weekWorkingDaysDivisor);
       }
     }
     void runApi(
@@ -1742,11 +1742,11 @@ function PRules({ db, runApi, p }: V) {
       () =>
         updatePayRules({
           monthDays: Math.max(1, Math.round(r.monthDays)),
-          weekDays: Math.max(1, Math.round(r.weekDays)),
+          weekDays: Math.max(1, Math.round(db.rules.weekDays || 6)),
           hoursPerDay: Math.max(1, Math.round(r.hoursPerDay)),
-          otMultiplier: Math.max(1, r.otMultiplier),
-          pfPercent: Math.max(0, r.pfPct),
-          esiPercent: Math.max(0, r.esiPct),
+          otMultiplier: Math.max(0, db.rules.otMultiplier ?? 1.5),
+          pfPercent: Math.max(0, db.rules.pfPct ?? 12),
+          esiPercent: Math.max(0, db.rules.esiPct ?? 0.75),
         }).then(() => undefined),
       'Pay rules saved',
       p.id || undefined,
@@ -1756,12 +1756,9 @@ function PRules({ db, runApi, p }: V) {
     <Card title="Payroll calculation & statutory rules">
       <div className="pay-form">
         <Fld label="Month working days divisor"><NumIn value={r.monthDays} onChange={v => setR({ ...r, monthDays: v })} /></Fld>
-        <Fld label="Week working days divisor"><NumIn value={r.weekDays} onChange={v => setR({ ...r, weekDays: v })} /></Fld>
         <Fld label="Standard hours per day"><NumIn value={r.hoursPerDay} onChange={v => setR({ ...r, hoursPerDay: v })} /></Fld>
-        <Fld label="Overtime multiplier"><NumIn value={r.otMultiplier} onChange={v => setR({ ...r, otMultiplier: v })} /></Fld>
-        <Fld label="Default PF (%)"><NumIn value={r.pfPct} onChange={v => setR({ ...r, pfPct: v })} /></Fld>
-        <Fld label="Default ESI (%)"><NumIn value={r.esiPct} onChange={v => setR({ ...r, esiPct: v })} /></Fld>
       </div>
+      <p className="note">Week working days divisor, overtime multiplier, and default PF/ESI % are configured per employee in Staff Management.</p>
       <div className="pay-inline end">
         <button className="primary" onClick={save}>Save pay rules</button>
       </div>
@@ -1879,7 +1876,7 @@ const NAV: [string, string, string, string][] = [
   ['reports', 'Reports & Export', 'bars', 'Payroll register report with summary, CSV export and printing.'],
   ['activity', 'Activity History', 'history', 'Payroll changes, overrides and finalization activity.'],
   ['shifts', 'Shifts', 'clock', 'Shared shift schedules used across Attendance and Payroll.'],
-  ['rules', 'Pay Rules', 'sliders', 'Divisors, overtime multiplier, PF and ESI percentages.'],
+  ['rules', 'Pay Rules', 'sliders', 'Month working days divisor and standard hours per day.'],
 ];
 const GROUPS: [string, string[]][] = [
   ['Main menu', ['dashboard', 'employees', 'structure', 'reports', 'activity']],

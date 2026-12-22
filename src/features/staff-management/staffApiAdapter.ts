@@ -1,4 +1,4 @@
-import { branchName } from '../attendance/attendanceEngine';
+﻿import { branchName } from '../attendance/attendanceEngine';
 import type { AttendanceDb } from '../attendance/attendance.types';
 import type { StaffDocument, StaffMember } from './staff.types';
 import type { StoreOption } from '@/services/storeService';
@@ -124,14 +124,18 @@ export function toStaffMember(employee: EmployeeDto, hydration: StaffHydration):
     salaryType: (comp?.salaryType ?? 'Monthly') as StaffMember['salaryType'],
     baseSalary: comp?.baseSalary ?? 0,
     payMode: comp?.payMode ?? 'Bank Transfer',
-    divisor: comp?.workingDaysDivisor ?? 26,
+    divisor: comp?.workingDaysDivisor,
+    weekWorkingDaysDivisor: comp?.weekWorkingDaysDivisor,
     otRate: comp?.otRate ?? 0,
+    otMultiplier: comp?.otMultiplier,
     allowance: comp?.defaultAllowance ?? 0,
     pfApplicable: pf?.pfApplicable === true ? 'Yes' : 'No',
     pfUan: pf?.pfUan ?? '',
     pfMemberId: pf?.pfMemberId ?? '',
+    pfPercent: comp?.pfPercent,
     esiApplicable: esi?.esiApplicable === true ? 'Yes' : 'No',
     esiNumber: esi?.esiNumber ?? '',
+    esiPercent: comp?.esiPercent,
     bankName: comp?.bankName ?? '',
     accountHolder: comp?.accountHolder ?? '',
     accountNo: comp?.accountNumber ?? '',
@@ -230,8 +234,17 @@ export function toCompensationRequest(
     salaryType: data.salaryType,
     baseSalary: Number(data.baseSalary) || 0,
     payMode: data.payMode ?? 'Bank Transfer',
-    workingDaysDivisor: Math.max(1, Number(data.divisor ?? 26) || 26),
+    workingDaysDivisor: Number.isFinite(Number(data.divisor)) && Number(data.divisor) >= 1
+      ? Math.max(1, Number(data.divisor)) : undefined,
+    weekWorkingDaysDivisor: Number.isFinite(Number(data.weekWorkingDaysDivisor)) && Number(data.weekWorkingDaysDivisor) >= 1
+      ? Math.max(1, Number(data.weekWorkingDaysDivisor)) : undefined,
     otRate: Math.max(0, Number(data.otRate ?? 0) || 0),
+    otMultiplier: Number.isFinite(Number(data.otMultiplier)) && Number(data.otMultiplier) >= 0
+      ? Number(data.otMultiplier) : undefined,
+    pfPercent: Number.isFinite(Number(data.pfPercent)) && Number(data.pfPercent) >= 0
+      ? Number(data.pfPercent) : undefined,
+    esiPercent: Number.isFinite(Number(data.esiPercent)) && Number(data.esiPercent) >= 0
+      ? Number(data.esiPercent) : undefined,
     defaultAllowance: Math.max(0, Number(data.allowance ?? 0) || 0),
     bankName: data.bankName.trim() || undefined,
     accountHolder: data.accountHolder?.trim() || undefined,
@@ -285,7 +298,8 @@ export function toSalaryRevisionRequest(data: StaffEditData, reason?: string): C
     allowance: Math.max(0, Number(data.allowance ?? 0) || 0),
     otRate: Math.max(0, Number(data.otRate ?? 0) || 0),
     payMode: data.payMode ?? 'Bank Transfer',
-    workingDaysDivisor: Math.max(1, Number(data.divisor ?? 26) || 26),
+    workingDaysDivisor: Number.isFinite(Number(data.divisor)) && Number(data.divisor) >= 1
+      ? Math.max(1, Number(data.divisor)) : undefined,
     reason: reason?.trim() || undefined,
   };
 }
@@ -303,3 +317,4 @@ export function toPerformanceRequest(
     remarks: review.remarks.trim() || undefined,
   };
 }
+

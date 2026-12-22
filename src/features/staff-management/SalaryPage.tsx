@@ -20,11 +20,12 @@ import { useEmployeeSalaryRevisions } from '@/hooks/staff/useEmployeeSalaryRevis
 import { useSalaryPreview } from '@/hooks/staff/useSalaryPreview';
 import { useStatutoryRules } from '@/hooks/staff/useStatutoryRules';
 import { toSalaryRevisionRequest } from './staffApiAdapter';
+import { getPayRuleDefaults } from '@/services/payrollApiService';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 
 interface Revision { name: string; oldText: string; newText: string; at: string }
 interface Draft {
-  salaryType: SalaryType; amount: string; payMode: string; divisor: string; otRate: string; allowance: string;
+  salaryType: SalaryType; amount: string; payMode: string; divisor: string; weekWorkingDaysDivisor: string; otRate: string; otMultiplier: string; allowance: string; pfPercent: string; esiPercent: string;
   pfApplicable: 'Yes' | 'No'; pfUan: string; pfMemberId: string; esiApplicable: 'Yes' | 'No'; esiNumber: string;
   bankName: string; accountHolder: string; accountNo: string; ifsc: string; bankBranch: string;
   upiApp: string; upiId: string; upiMobile: string;
@@ -59,8 +60,12 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     amount?: string;
     payMode?: string;
     divisor?: string;
+    weekWorkingDaysDivisor?: string;
     otRate?: string;
+    otMultiplier?: string;
     allowance?: string;
+    pfPercent?: string;
+    esiPercent?: string;
     pfUan?: string;
     esiNumber?: string;
     bankName?: string;
@@ -99,7 +104,8 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
   );
   const editing = staff.find(s => s.id === editId);
 
-  function startEdit(s: StaffMember): void {
+  async function startEdit(s: StaffMember): Promise<void> {
+    const defaults = await getPayRuleDefaults().catch(() => undefined);
     setErr('');
     setFieldErrs({});
     setEditId(s.id);
@@ -107,9 +113,13 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
       salaryType: s.salaryType,
       amount: String(s.baseSalary),
       payMode: s.payMode ?? 'Bank Transfer',
-      divisor: String(s.divisor ?? 26),
+      divisor: String(s.divisor ?? defaults?.monthDays ?? ''),
+      weekWorkingDaysDivisor: String(s.weekWorkingDaysDivisor ?? defaults?.weekWorkingDaysDivisor ?? ''),
       otRate: String(s.otRate ?? 0),
+      otMultiplier: String(s.otMultiplier ?? defaults?.otMultiplier ?? ''),
       allowance: String(s.allowance ?? 0),
+      pfPercent: String(s.pfPercent ?? defaults?.pfPercent ?? ''),
+      esiPercent: String(s.esiPercent ?? defaults?.esiPercent ?? ''),
       pfApplicable: s.pfApplicable ?? 'No',
       pfUan: s.pfUan ?? '',
       pfMemberId: s.pfMemberId ?? '',
@@ -130,8 +140,12 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     if (!draft || !editing) return;
     const amt = Number(draft.amount);
     const divisor = Number(draft.divisor);
+    const weekWorkingDaysDivisor = Number(draft.weekWorkingDaysDivisor);
     const otRate = Number(draft.otRate);
+    const otMultiplier = Number(draft.otMultiplier);
     const allowance = Number(draft.allowance);
+    const pfPercent = Number(draft.pfPercent);
+    const esiPercent = Number(draft.esiPercent);
     const acc = draft.accountNo.trim();
     const ifsc = draft.ifsc.trim().toUpperCase();
     const bankName = draft.bankName.trim();
@@ -140,9 +154,13 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     const nextErrs: typeof fieldErrs = {};
     if (!Number.isFinite(amt) || amt < 0 || draft.amount.trim() === '') nextErrs.amount = 'Enter a valid salary amount (0 or more).';
     if (!draft.payMode.trim()) nextErrs.payMode = 'Pay mode is required.';
-    if (!Number.isFinite(divisor) || divisor < 1 || draft.divisor.trim() === '') nextErrs.divisor = 'Divisor must be at least 1.';
+    if (!Number.isFinite(divisor) || divisor < 1 || draft.divisor.trim() === '') nextErrs.divisor = 'Month working days divisor must be at least 1.';
+    if (!Number.isFinite(weekWorkingDaysDivisor) || weekWorkingDaysDivisor < 1 || draft.weekWorkingDaysDivisor.trim() === '') nextErrs.weekWorkingDaysDivisor = 'Week working days divisor must be at least 1.';
     if (!Number.isFinite(otRate) || otRate < 0) nextErrs.otRate = 'Overtime rate cannot be negative.';
+    if (!Number.isFinite(otMultiplier) || otMultiplier < 0) nextErrs.otMultiplier = 'Overtime multiplier cannot be negative.';
     if (!Number.isFinite(allowance) || allowance < 0) nextErrs.allowance = 'Allowance cannot be negative.';
+    if (!Number.isFinite(pfPercent) || pfPercent < 0 || pfPercent > 100) nextErrs.pfPercent = 'Default PF % must be between 0 and 100.';
+    if (!Number.isFinite(esiPercent) || esiPercent < 0 || esiPercent > 100) nextErrs.esiPercent = 'Default ESI % must be between 0 and 100.';
     const uanErr = validateUanNumber(draft.pfUan, draft.pfApplicable);
     if (uanErr) nextErrs.pfUan = uanErr;
     const esiErr = validateEsiNumber(draft.esiNumber, draft.esiApplicable);
@@ -167,9 +185,13 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
       salaryType: draft.salaryType,
       baseSalary: amt,
       payMode: draft.payMode,
-      divisor: Math.max(1, Number(draft.divisor) || 26),
+      divisor: Math.max(1, Number(draft.divisor) || 30),
+      weekWorkingDaysDivisor: Math.max(1, Number(draft.weekWorkingDaysDivisor) || 6),
       otRate: Math.max(0, Number(draft.otRate) || 0),
+      otMultiplier: Math.max(0, Number(draft.otMultiplier) || 0),
       allowance: Math.max(0, Number(draft.allowance) || 0),
+      pfPercent: Math.max(0, Number(draft.pfPercent) || 0),
+      esiPercent: Math.max(0, Number(draft.esiPercent) || 0),
       pfApplicable: draft.pfApplicable,
       pfUan: draft.pfUan.trim(),
       pfMemberId: draft.pfMemberId.trim(),
@@ -220,7 +242,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
         overtimeWage: Math.max(0, Number(draft.otRate) || 0),
         salaryAdvance: 0,
         otherDeductions: 0,
-        payableDays: Math.max(1, Number(draft.divisor) || 26),
+        payableDays: Math.max(1, Number(draft.divisor) || 30),
       });
     } catch (caught) {
       setErr(staffErrorMessage(caught));
@@ -331,7 +353,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
               masked(s.accountNo),
               s.ifsc || '-',
               s.upiId || '-',
-              <button type="button" className="mini" onClick={() => startEdit(s)}>
+              <button type="button" className="mini" onClick={() => { void startEdit(s); }}>
                 <Icon name="edit" size={13} /> {t('staff_edit', 'Edit')}
               </button>,
             ];
@@ -405,10 +427,10 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
                   {fieldErrs.payMode && <span className="staff-fld-err" role="alert">{fieldErrs.payMode}</span>}
                 </div>
                 <div className="staff-field-wrap">
-                  <Fld label="Divisor">
-                    <input className={fieldErrs.divisor ? 'is-invalid' : ''} type="number" min={1} value={draft.divisor} onChange={e => { setDraft({ ...draft, divisor: e.target.value }); setFieldErrs(p => ({ ...p, divisor: undefined })); }} />
+                  <Fld label="Week working days divisor">
+                    <input className={fieldErrs.weekWorkingDaysDivisor ? 'is-invalid' : ''} type="number" min={1} value={draft.weekWorkingDaysDivisor} onChange={e => { setDraft({ ...draft, weekWorkingDaysDivisor: e.target.value }); setFieldErrs(p => ({ ...p, weekWorkingDaysDivisor: undefined })); }} />
                   </Fld>
-                  {fieldErrs.divisor && <span className="staff-fld-err" role="alert">{fieldErrs.divisor}</span>}
+                  {fieldErrs.weekWorkingDaysDivisor && <span className="staff-fld-err" role="alert">{fieldErrs.weekWorkingDaysDivisor}</span>}
                 </div>
                 <div className="staff-field-wrap">
                   <Fld label={`Overtime rate (per hr ${currencySymbol})`}>
@@ -417,10 +439,28 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
                   {fieldErrs.otRate && <span className="staff-fld-err" role="alert">{fieldErrs.otRate}</span>}
                 </div>
                 <div className="staff-field-wrap">
+                  <Fld label="Overtime multiplier">
+                    <input className={fieldErrs.otMultiplier ? 'is-invalid' : ''} type="number" min={0} step="0.01" value={draft.otMultiplier} onChange={e => { setDraft({ ...draft, otMultiplier: e.target.value }); setFieldErrs(p => ({ ...p, otMultiplier: undefined })); }} />
+                  </Fld>
+                  {fieldErrs.otMultiplier && <span className="staff-fld-err" role="alert">{fieldErrs.otMultiplier}</span>}
+                </div>
+                <div className="staff-field-wrap">
                   <Fld label={`Default allowance (${currencySymbol})`}>
                     <input className={fieldErrs.allowance ? 'is-invalid' : ''} type="number" min={0} value={draft.allowance} onChange={e => { setDraft({ ...draft, allowance: e.target.value }); setFieldErrs(p => ({ ...p, allowance: undefined })); }} />
                   </Fld>
                   {fieldErrs.allowance && <span className="staff-fld-err" role="alert">{fieldErrs.allowance}</span>}
+                </div>
+                <div className="staff-field-wrap">
+                  <Fld label="Default PF (%)">
+                    <input className={fieldErrs.pfPercent ? 'is-invalid' : ''} type="number" min={0} max={100} step="0.01" value={draft.pfPercent} onChange={e => { setDraft({ ...draft, pfPercent: e.target.value }); setFieldErrs(p => ({ ...p, pfPercent: undefined })); }} />
+                  </Fld>
+                  {fieldErrs.pfPercent && <span className="staff-fld-err" role="alert">{fieldErrs.pfPercent}</span>}
+                </div>
+                <div className="staff-field-wrap">
+                  <Fld label="Default ESI (%)">
+                    <input className={fieldErrs.esiPercent ? 'is-invalid' : ''} type="number" min={0} max={100} step="0.01" value={draft.esiPercent} onChange={e => { setDraft({ ...draft, esiPercent: e.target.value }); setFieldErrs(p => ({ ...p, esiPercent: undefined })); }} />
+                  </Fld>
+                  {fieldErrs.esiPercent && <span className="staff-fld-err" role="alert">{fieldErrs.esiPercent}</span>}
                 </div>
               </div>
 

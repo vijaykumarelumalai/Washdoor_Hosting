@@ -32,10 +32,10 @@ export interface DivisorMeta {
   unitSuffix: string;
 }
 
-/** Returns the active calculation divisor and per-unit rate for an employee's pay model. */
+/** Employee-specific week divisor wins for weekly model; month divisor is always from Pay Rules. */
 export function getDivisorMeta(e: Employee, R: Rules): DivisorMeta {
-  const monthDiv = Math.max(1, R.monthDays || 26);
-  const weekDiv = Math.max(1, R.weekDays || 6);
+  const monthDiv = Math.max(1, R.monthDays);
+  const weekDiv = Math.max(1, e.profile?.weekWorkingDaysDivisor || R.weekDays);
   if (e.model === 'monthly') {
     return { divisor: monthDiv, label: `÷ ${monthDiv}`, perUnit: r2(e.rate / monthDiv), unitSuffix: '/d' };
   }
@@ -43,7 +43,7 @@ export function getDivisorMeta(e: Employee, R: Rules): DivisorMeta {
     return { divisor: weekDiv, label: `÷ ${weekDiv}`, perUnit: r2(e.rate / weekDiv), unitSuffix: '/d' };
   }
   if (e.model === 'daily') {
-    return { divisor: monthDiv, label: '1 day', perUnit: r2(e.rate), unitSuffix: '/d' };
+    return { divisor: 1, label: '1 day', perUnit: r2(e.rate), unitSuffix: '/d' };
   }
   if (e.model === 'hourly') {
     return { divisor: 0, label: '1 hr', perUnit: r2(e.rate), unitSuffix: '/hr' };
@@ -54,13 +54,14 @@ export function getDivisorMeta(e: Employee, R: Rules): DivisorMeta {
   return { divisor: 0, label: 'Fixed', perUnit: r2(e.rate), unitSuffix: '' };
 }
 
-/** Auto-calculates absent days from the model's working-day divisor when day-based attendance is entered. */
+/** Auto-calculates absent days from the configured divisor when day-based attendance is entered. */
 export function autoComputeAbsent(
   model: Model,
   present: number,
   paid: number,
   R: Rules,
-  fallbackAbsent = 0
+  fallbackAbsent = 0,
+  employeeWeekDivisor?: number
 ): number {
   if (model !== 'monthly' && model !== 'weekly' && model !== 'daily') {
     return Math.max(0, r2(fallbackAbsent));
@@ -68,26 +69,30 @@ export function autoComputeAbsent(
   if (present <= 0 && paid <= 0) {
     return Math.max(0, r2(fallbackAbsent));
   }
-  const expected = model === 'weekly' ? Math.max(1, R.weekDays || 6) : Math.max(1, R.monthDays || 26);
+  const monthDiv = Math.max(1, R.monthDays);
+  const weekDiv = Math.max(1, employeeWeekDivisor || R.weekDays);
+  const expected = model === 'weekly' ? weekDiv : monthDiv;
   return Math.max(0, r2(expected - present - paid));
 }
 
-/** Computes statutory deduction percentage respecting individual PF and ESI flags when available. */
+/** Statutory %: employee-specific PF/ESI % override > Pay Rules default. */
 export function getStatutoryPct(e: Employee, R: Rules): number {
   const hasPf = e.profile ? e.profile.pfApplicable === 'Yes' : e.statutory;
   const hasEsi = e.profile ? e.profile.esiApplicable === 'Yes' : e.statutory;
   if (!hasPf && !hasEsi && !e.statutory) return 0;
-  return r2((hasPf ? R.pfPct : 0) + (hasEsi ? R.esiPct : 0));
+  const pfPct = hasPf ? (e.profile?.pfPercent ?? R.pfPct) : 0;
+  const esiPct = hasEsi ? (e.profile?.esiPercent ?? R.esiPct) : 0;
+  return r2(pfPct + esiPct);
 }
 
-/** Calculates a single employee's payroll row (Base, Gross, PF/ESI, Deductions, Net) for a period. */
+/** Calculates a single employee's payroll row. Base uses PRESENT days (not paid absence). */
 export function calcRow(db: Db, p: Period, e: Employee): Row {
   const w = db.work[workKey(p.id, e.id)];
   const a = db.adj[workKey(p.id, e.id)] ?? ZA;
   const R = db.rules;
-  const monthDiv = Math.max(1, R.monthDays || 26);
-  const weekDiv = Math.max(1, R.weekDays || 6);
-  const hoursPerDay = Math.max(1, R.hoursPerDay || 8);
+  const monthDiv = Math.max(1, R.monthDays);
+  const weekDiv = Math.max(1, e.profile?.weekWorkingDaysDivisor || R.weekDays);
+  const hoursPerDay = Math.max(1, R.hoursPerDay);
 
   const v: WorkVals = w
     ? {
@@ -99,13 +104,11 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
     }
     : ZW;
 
-  const effectiveMonthlyDays = Math.max(
-    0,
-    Math.min(monthDiv, v.present + v.paid, monthDiv - Math.max(0, v.absent - v.paid))
-  );
-  const effectiveWeeklyDays = Math.max(0, v.present + v.paid);
-  const effectiveDailyDays = Math.max(0, v.present + v.paid);
-  const effectiveHours = v.hours > 0 ? v.hours : Math.max(0, v.present + v.paid) * hoursPerDay;
+  // Base salary uses PRESENT days only. Paid absence is handled separately by policy and must not be double-counted.
+  const effectiveMonthlyDays = Math.max(0, Math.min(monthDiv, v.present));
+  const effectiveWeeklyDays = Math.max(0, Math.min(weekDiv, v.present));
+  const effectiveDailyDays = Math.max(0, v.present);
+  const effectiveHours = v.hours > 0 ? v.hours : Math.max(0, v.present) * hoursPerDay;
 
   let computedBase: number;
   if (e.model === 'monthly') computedBase = (e.rate / monthDiv) * effectiveMonthlyDays;
@@ -119,12 +122,29 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
   );
 
   const otHours = Math.max(0, a.otHours);
-  const ot = r2(otHours * Math.max(0, e.otRate));
+  const otMultiplier = e.profile?.otMultiplier ?? R.otMultiplier;
+  let ot: number;
+  if (e.otRate > 0) {
+    ot = r2(otHours * e.otRate);
+  } else {
+    const hourlyBase = e.model === 'hourly'
+      ? e.rate
+      : e.model === 'daily'
+        ? e.rate / hoursPerDay
+        : e.model === 'weekly'
+          ? e.rate / (weekDiv * hoursPerDay)
+          : e.rate / (monthDiv * hoursPerDay);
+    ot = r2(otHours * hourlyBase * otMultiplier);
+  }
   const bonus = Math.max(0, a.bonus);
   const allowance = Math.max(0, a.allowance ?? e.allowance);
   const gross = r2(base + ot + bonus + allowance);
 
-  const statPct = getStatutoryPct(e, R);
+  const hasPf = e.profile ? e.profile.pfApplicable === 'Yes' : e.statutory;
+  const hasEsi = e.profile ? e.profile.esiApplicable === 'Yes' : e.statutory;
+  const pfPct = hasPf ? (e.profile?.pfPercent ?? R.pfPct) : 0;
+  const esiPct = hasEsi ? (e.profile?.esiPercent ?? R.esiPct) : 0;
+  const statPct = r2(pfPct + esiPct);
   const computedStatutory = statPct > 0 ? r2((base * statPct) / 100) : 0;
   const statutory = r2(
     a.statutoryOverride !== null && a.statutoryOverride !== undefined

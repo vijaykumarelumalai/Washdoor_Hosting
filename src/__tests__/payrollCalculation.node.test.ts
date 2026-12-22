@@ -65,6 +65,42 @@ test('calcRow and divisor meta match Arun Kumar monthly + PF/ESI calculation', (
   assert.equal(row.net, 14304.14);
 });
 
+test('calcRow uses dynamic Pay Rules divisor and employee-specific overrides', () => {
+  const rules = { monthDays: 28, weekDays: 6, hoursPerDay: 8, otMultiplier: 1.5, pfPct: 12, esiPct: 0.75 };
+  const monthly = {
+    id: 'e1', code: 'E1', name: 'Monthly', branch: 'Main', model: 'monthly' as const,
+    rate: 40000, otRate: 0, allowance: 0, statutory: false, notes: '',
+  };
+  const monthlyWork = { present: 23, absent: 5, paid: 0, hours: 0, units: 0, src: { present: 23, absent: 5, paid: 0, hours: 0, units: 0 } };
+  const monthlyDb = {
+    branches: ['Main'], employees: [monthly], periods: [period], activeId: 'p1',
+    work: { 'p1:e1': monthlyWork },
+    adj: { 'p1:e1': { otHours: 0, bonus: 0, allowance: null, advance: 0, other: 0 } },
+    payments: [], rules, logs: [],
+  };
+  const monthlyRow = calcRow(monthlyDb, period, monthly);
+  assert.equal(monthlyRow.base, 32857.14);
+  assert.equal(getDivisorMeta(monthly, rules).label, '÷ 28');
+  assert.equal(autoComputeAbsent('monthly', 23, 0, rules), 5);
+
+  const weekly = {
+    id: 'e1', code: 'E2', name: 'Weekly', branch: 'Main', model: 'weekly' as const,
+    rate: 2000, otRate: 0, allowance: 0, statutory: false, notes: '',
+    profile: { weekWorkingDaysDivisor: 6, otMultiplier: 2, pfPercent: 10, esiPercent: 1, pfApplicable: 'Yes' as const, esiApplicable: 'Yes' as const },
+  };
+  const weeklyWork = { present: 5, absent: 1, paid: 0, hours: 0, units: 0, src: { present: 5, absent: 1, paid: 0, hours: 0, units: 0 } };
+  const weeklyDb = {
+    branches: ['Main'], employees: [weekly], periods: [period], activeId: 'p1',
+    work: { 'p1:e1': weeklyWork },
+    adj: { 'p1:e1': { otHours: 2, bonus: 0, allowance: null, advance: 0, other: 0 } },
+    payments: [], rules, logs: [],
+  };
+  const weeklyRow = calcRow(weeklyDb, period, weekly);
+  assert.equal(weeklyRow.base, 1666.67);
+  assert.equal(weeklyRow.ot, 166.67);
+  assert.equal(weeklyRow.statutory, 183.33);
+});
+
 test('getStatutoryPct applies PF (12%) and ESI (0.75%) individually when profile flags are set', () => {
   const baseEmp = {
     id: 'e1',

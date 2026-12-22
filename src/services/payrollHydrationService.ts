@@ -84,7 +84,7 @@ export function createEmptyPayrollState(): HydratedPayrollState {
       work: {},
       adj: {},
       payments: [],
-      rules: { monthDays: 26, weekDays: 6, hoursPerDay: 8, otMultiplier: 1.5, pfPct: 12, esiPct: 0.75 },
+      rules: { monthDays: 30, weekDays: 6, hoursPerDay: 8, otMultiplier: 1.5, pfPct: 12, esiPct: 0.75 },
       logs: [],
     },
     shifts: [],
@@ -109,12 +109,12 @@ function mapPeriod(dto: PayPeriodResponse): Period {
 
 function mapRules(dto: PayRuleResponse): Rules {
   return {
-    monthDays: Number(dto.monthDays ?? 26),
-    weekDays: Number(dto.weekDays ?? 6),
-    hoursPerDay: Number(dto.hoursPerDay ?? 8),
-    otMultiplier: Number(dto.otMultiplier ?? 1.5),
-    pfPct: Number(dto.pfPercent ?? 12),
-    esiPct: Number(dto.esiPercent ?? 0.75),
+    monthDays: Number(dto.monthDays),
+    weekDays: Number(dto.weekDays),
+    hoursPerDay: Number(dto.hoursPerDay),
+    otMultiplier: Number(dto.otMultiplier),
+    pfPct: Number(dto.pfPercent),
+    esiPct: Number(dto.esiPercent),
   };
 }
 

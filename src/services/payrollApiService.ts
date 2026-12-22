@@ -276,12 +276,42 @@ export interface ActivityCreateRequest {
   employeeId?: string;
 }
 
+export interface PayRuleDefaults {
+  monthDays: number;
+  weekWorkingDaysDivisor: number;
+  otMultiplier: number;
+  pfPercent: number;
+  esiPercent: number;
+}
+
+let cachedPayRuleDefaults: Promise<PayRuleDefaults> | null = null;
+
 export async function getPayRules(): Promise<PayRuleResponse> {
   return apiObject<PayRuleResponse>(await apiClient.get('/payroll/pay-rules'));
 }
 
+export function getPayRuleDefaults(): Promise<PayRuleDefaults> {
+  if (!cachedPayRuleDefaults) {
+    cachedPayRuleDefaults = getPayRules()
+      .then(r => ({
+        monthDays: r.monthDays,
+        weekWorkingDaysDivisor: r.weekDays,
+        otMultiplier: r.otMultiplier,
+        pfPercent: r.pfPercent,
+        esiPercent: r.esiPercent,
+      }))
+      .catch(err => {
+        cachedPayRuleDefaults = null;
+        throw err;
+      });
+  }
+  return cachedPayRuleDefaults;
+}
+
 export async function updatePayRules(body: PayRuleRequest): Promise<PayRuleResponse> {
-  return apiObject<PayRuleResponse>(await apiClient.put('/payroll/pay-rules', body));
+  const result = await apiObject<PayRuleResponse>(await apiClient.put('/payroll/pay-rules', body));
+  cachedPayRuleDefaults = null;
+  return result;
 }
 
 export async function listShifts(activeOnly = false): Promise<ShiftResponse[]> {

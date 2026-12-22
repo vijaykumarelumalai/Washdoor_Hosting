@@ -1,4 +1,4 @@
-export type StaffStatus = 'Active' | 'Probation' | 'On Leave' | 'Inactive';
+﻿export type StaffStatus = 'Active' | 'Probation' | 'On Leave' | 'Inactive';
 export type EmploymentType = 'Full-time' | 'Part-time' | 'Contract' | 'Intern' | 'Temporary';
 export type SalaryType =
   | 'Monthly'
@@ -45,13 +45,17 @@ export interface StaffMember {
   baseSalary: number;
   payMode?: string;
   divisor?: number;
+  weekWorkingDaysDivisor?: number;
   otRate?: number;
+  otMultiplier?: number;
   allowance?: number;
   pfApplicable?: 'Yes' | 'No';
   pfUan?: string;
   pfMemberId?: string;
+  pfPercent?: number;
   esiApplicable?: 'Yes' | 'No';
   esiNumber?: string;
+  esiPercent?: number;
   bankName: string;
   accountHolder?: string;
   accountNo: string;
@@ -69,3 +73,4 @@ export interface StaffMember {
   pfVersion?: number;
   esiVersion?: number;
 }
+
