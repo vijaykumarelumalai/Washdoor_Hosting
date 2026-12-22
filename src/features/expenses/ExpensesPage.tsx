@@ -73,7 +73,6 @@ import {
   attachmentDtoToMeta,
   buildExpenseRequest,
   BUSINESS_SCOPE_ID,
-  closingDisplayStatus,
   computeExpenseStats,
   DEFAULT_PAYMENT_METHODS,
   extractExpenseApiError,
@@ -2228,6 +2227,24 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       );
     };
 
+    const renderInlineStatusField = (spanClass: string): ReactNode => (
+      <label className={`exp-add-fld ${spanClass}`}>
+        <span className="exp-add-lbl">Expense Status <span className="exp-req">*</span></span>
+        <div className="exp-ctrl-wrap">
+          <span className="exp-ctrl-ico" aria-hidden="true">
+            <Icon name="check" size={15} />
+          </span>
+          <select
+            value={inlineStatus}
+            onChange={e => setInlineStatus(e.target.value === 'Draft' ? 'Draft' : 'Submitted')}
+          >
+            <option value="Submitted">Submitted</option>
+            <option value="Draft">Draft</option>
+          </select>
+        </div>
+      </label>
+    );
+
     return (
       <>
         {perms.canCreate && (
@@ -2373,7 +2390,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                <label className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-5' : 'exp-fld-4'}`}>
+                <label className="exp-add-fld exp-fld-6">
                   <span className="exp-add-lbl">Expense Amount ({'\u20B9'}) <span className="exp-req">*</span></span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico exp-rupee-ico" aria-hidden="true">{'\u20B9'}</span>
@@ -2388,7 +2405,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                <label className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-5' : 'exp-fld-4'}`}>
+                <label className="exp-add-fld exp-fld-6">
                   <span className="exp-add-lbl">Payment Method <span className="exp-req">*</span></span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico" aria-hidden="true">
@@ -2402,8 +2419,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                {inlineScope === 'Business' && (
-                  <label className="exp-add-fld exp-fld-10">
+                {inlineScope === 'Business' ? (
+                  <label className="exp-add-fld exp-fld-6">
                     <span className="exp-add-lbl">Owner Payment Account</span>
                     <div className="exp-ctrl-wrap">
                       <span className="exp-ctrl-ico" aria-hidden="true">
@@ -2418,9 +2435,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                       />
                     </div>
                   </label>
+                ) : (
+                  renderInlineStatusField('exp-fld-6')
                 )}
 
-                <label className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-10' : 'exp-fld-6'}`}>
+                <label className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-8' : 'exp-fld-10'}`}>
                   <span className="exp-add-lbl">Comments / Note</span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico" aria-hidden="true">
@@ -2436,7 +2455,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                <div className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-14' : 'exp-fld-7'}`}>
+                <div className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-7' : 'exp-fld-9'}`}>
                   <span className="exp-add-lbl">Attachment / Evidence</span>
                   <input
                     ref={inlineFileRef}
@@ -2500,23 +2519,10 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   )}
                 </div>
 
-                <label className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-10' : 'exp-fld-5'}`}>
-                  <span className="exp-add-lbl">Expense Status <span className="exp-req">*</span></span>
-                  <div className="exp-ctrl-wrap">
-                    <span className="exp-ctrl-ico" aria-hidden="true">
-                      <Icon name="check" size={15} />
-                    </span>
-                    <select
-                      value={inlineStatus}
-                      onChange={e => setInlineStatus(e.target.value === 'Draft' ? 'Draft' : 'Submitted')}
-                    >
-                      <option value="Submitted">Submitted</option>
-                      <option value="Draft">Draft</option>
-                    </select>
-                  </div>
-                </label>
+                {inlineScope === 'Business' && renderInlineStatusField('exp-fld-5')}
 
-                <div className={`exp-add-submit-wrap${inlineScope === 'Business' ? ' exp-span-6' : ''}`}>
+                <div className={`exp-add-fld exp-add-submit-wrap ${inlineScope === 'Business' ? 'exp-span-4' : 'exp-span-5'}`}>
+                  <span className="exp-add-lbl exp-add-lbl-spacer" aria-hidden="true">&nbsp;</span>
                   <button
                     type="button"
                     className="exp-add-btn"
@@ -2541,19 +2547,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
           icon={<Icon name="register" size={18} />}
           right={
             <div className="att-inline">
-              {hasActiveRegisterFilters && (
-                <button type="button" className="exp-clear-all-btn" onClick={clearAllRegisterFilters}>
-                  <Icon name="reset" size={13} />
-                  <span>
-                    Clear All Filters
-                    {activeColFilterEntries.length > 0 ? ` (${activeColFilterEntries.length})` : ''}
-                  </span>
-                </button>
-              )}
               <span className="exp-count-pill">{registerExpenses.length} records</span>
               {perms.canExport && (
                 <button type="button" className="mini" onClick={() => void handleExportRegisterCsv()}>
-                  CSV Export
+                  <Icon name="download" size={14} />
+                  <span>CSV Export</span>
                 </button>
               )}
               <button
@@ -2562,7 +2560,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 disabled={refreshing}
                 onClick={() => void refreshAllVisibleViews()}
               >
-                {refreshing ? 'Refreshing...' : 'Refresh'}
+                <Icon name="reset" size={14} />
+                <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
               </button>
               {registerCols.control}
             </div>
@@ -2573,31 +2572,58 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               <Icon name="search" size={14} />
               <input
                 aria-label="Search expenses"
-                type="search"
+                type="text"
                 className="exp-reg-search"
                 value={regSearch}
                 placeholder="Search store, category, subcategory, comments, amount..."
                 onChange={e => setRegSearch(e.target.value)}
               />
+              {regSearch && (
+                <button
+                  type="button"
+                  className="exp-reg-search-clear"
+                  aria-label="Clear search"
+                  title="Clear search"
+                  onClick={() => setRegSearch('')}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
             </div>
-            {activeColFilterEntries.length > 0 && (
-              <div className="exp-reg-active-chips" aria-label="Active column filters">
-                {activeColFilterEntries.map(([col]) => (
-                  <span key={col} className="exp-filter-chip">
-                    <span>{col === 'Amount' ? 'Amount (\u20B9)' : col}</span>
-                    <button
-                      type="button"
-                      className="exp-filter-chip-x"
-                      aria-label={`Remove ${col} filter`}
-                      title={`Remove ${col} filter`}
-                      onClick={() => applyColumnFilter(col, null)}
-                    >
-                      <Icon name="close" size={11} />
-                    </button>
+            <div className="exp-reg-filter-actions">
+              {activeColFilterEntries.length > 0 && (
+                <div className="exp-reg-active-chips" aria-label="Active column filters">
+                  {activeColFilterEntries.map(([col]) => (
+                    <span key={col} className="exp-filter-chip">
+                      <span>{col === 'Amount' ? 'Amount (\u20B9)' : col}</span>
+                      <button
+                        type="button"
+                        className="exp-filter-chip-x"
+                        aria-label={`Remove ${col} filter`}
+                        title={`Remove ${col} filter`}
+                        onClick={() => applyColumnFilter(col, null)}
+                      >
+                        <Icon name="close" size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {hasActiveRegisterFilters ? (
+                <button type="button" className="exp-clear-all-btn" onClick={clearAllRegisterFilters}>
+                  <Icon name="reset" size={13} />
+                  <span>
+                    Clear All Filters
+                    {activeColFilterEntries.length > 0 ? ` (${activeColFilterEntries.length})` : ''}
                   </span>
-                ))}
-              </div>
-            )}
+                </button>
+              ) : (
+                <span className="exp-reg-filter-hint">
+                  <FilterFunnelIcon />
+                  <span>Use column funnels to filter</span>
+                </span>
+              )}
+            </div>
           </div>
 
           {mappedExpenses.length === 0 ? (
@@ -3184,7 +3210,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               value={closingDate}
               onChange={e => setClosingDate(e.target.value)}
             />
-            <Badge t={isFinalized ? 'Finalized' : closingDisplayStatus(closingSummary)} />
             <button type="button" className="mini" disabled={closingLoading} onClick={() => void loadClosingData()}>
               {closingLoading ? 'Loading...' : 'Refresh'}
             </button>
@@ -3949,6 +3974,44 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
           icon={<Icon name="activity" size={18} />}
           right={
             <div className="att-inline">
+              <span className="exp-count-pill">{actTotalCount} total events</span>
+              <button
+                type="button"
+                className="mini"
+                disabled={actLoading}
+                onClick={() => void loadActivityData()}
+              >
+                <Icon name="reset" size={14} />
+                <span>{actLoading ? 'Refreshing...' : 'Refresh'}</span>
+              </button>
+              {activityCols.control}
+            </div>
+          }
+        >
+          <div className="exp-reg-toolbar">
+            <div className="exp-reg-search-wrap">
+              <Icon name="search" size={14} />
+              <input
+                aria-label="Filter loaded activity rows"
+                type="text"
+                className="exp-reg-search"
+                value={actSearch}
+                placeholder="Quick filter actor, action, module, description, reason on this page..."
+                onChange={e => setActSearch(e.target.value)}
+              />
+              {actSearch && (
+                <button
+                  type="button"
+                  className="exp-reg-search-clear"
+                  aria-label="Clear search"
+                  title="Clear search"
+                  onClick={() => setActSearch('')}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
+            </div>
+            <div className="exp-reg-filter-actions">
               {hasActiveActivityFilters && (
                 <button
                   type="button"
@@ -3966,30 +4029,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </span>
                 </button>
               )}
-              <span className="exp-count-pill">{actTotalCount} total events</span>
-              <button
-                type="button"
-                className="mini"
-                disabled={actLoading}
-                onClick={() => void loadActivityData()}
-              >
-                {actLoading ? 'Refreshing...' : 'Refresh'}
-              </button>
-              {activityCols.control}
-            </div>
-          }
-        >
-          <div className="exp-reg-toolbar">
-            <div className="exp-reg-search-wrap">
-              <Icon name="search" size={14} />
-              <input
-                aria-label="Filter loaded activity rows"
-                type="search"
-                className="exp-reg-search"
-                value={actSearch}
-                placeholder="Quick filter actor, action, module, description, reason on this page..."
-                onChange={e => setActSearch(e.target.value)}
-              />
             </div>
           </div>
 
