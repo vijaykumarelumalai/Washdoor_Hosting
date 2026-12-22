@@ -92,6 +92,7 @@ import {
   type ExpenseAttachmentMeta,
   type ExpensePermissions,
 } from './expenseMappers';
+import { exportExpenseReportExcel, exportExpenseReportPdf } from './expenseReportExport';
 
 const TABS: {
   key: ExpenseTab;
@@ -1755,12 +1756,42 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
   /* ---------- RENDER: Dashboard ---------- */
   const renderDashboard = (): ReactNode => {
     const totals = computeExpenseStats(mappedDashboardExpenses);
-    const useServerSingleDay =
-      dashFromDate === dashToDate && dashStoreFilter !== BUSINESS_SCOPE_ID && dashDto !== null;
-    const displayOperating = useServerSingleDay ? dashDto.operatingExpenses : totals.operating;
-    const displayCashOut = useServerSingleDay ? dashDto.cashOut : totals.cashOut;
-    const displayBankOut = useServerSingleDay ? dashDto.bankOut : totals.bankOut;
-    const displayOtherOut = useServerSingleDay ? dashDto.otherOut : totals.otherOut;
+    const useServerFallback =
+      mappedDashboardExpenses.length === 0 &&
+      dashFromDate === dashToDate &&
+      dashStoreFilter !== BUSINESS_SCOPE_ID &&
+      dashDto !== null &&
+      dashDto.totalExpenses > 0;
+    const isOwnerOnlyFilter = dashStoreFilter === BUSINESS_SCOPE_ID;
+    const isSpecificStoreFilter = Boolean(dashStoreFilter) && !isOwnerOnlyFilter;
+
+    const displayStoreOperating = useServerFallback ? dashDto.operatingExpenses : totals.storeOperating;
+    const displayStoreCashOut = useServerFallback ? dashDto.cashOut : totals.storeCashOut;
+    const displayStoreBankOut = useServerFallback ? dashDto.bankOut : totals.storeBankOut;
+    const displayStoreOtherOut = useServerFallback ? dashDto.otherOut : totals.storeOtherOut;
+    const totalOutflow = useServerFallback
+      ? displayStoreCashOut + displayStoreBankOut + displayStoreOtherOut
+      : totals.cashOut + totals.bankOut + totals.otherOut;
+
+    const outflowLabel = isOwnerOnlyFilter
+      ? 'Owner Cash & Bank Outflow'
+      : isSpecificStoreFilter
+        ? 'Store Cash & Bank Outflow'
+        : 'Total Cash & Bank Outflow';
+    const outflowSub = isOwnerOnlyFilter
+      ? `Owner scope only · Cash ${formatInrMoney(totals.businessCashOut)} | Bank ${formatInrMoney(totals.businessBankOut)}`
+      : isSpecificStoreFilter
+        ? `Store scope only · Cash ${formatInrMoney(displayStoreCashOut)} | Bank ${formatInrMoney(displayStoreBankOut)}`
+        : `Store: Cash ${formatInrMoney(displayStoreCashOut)} · Bank ${formatInrMoney(displayStoreBankOut)} | Owner: Cash ${formatInrMoney(totals.businessCashOut)} · Bank ${formatInrMoney(totals.businessBankOut)}`;
+
+    const storeOperatingSub = isOwnerOnlyFilter
+      ? 'Filtered to Business / Owner scope'
+      : `${totals.storeCount} store entries (excludes Owner & Advance)`;
+    const businessOwnerSub = isSpecificStoreFilter
+      ? 'Filtered to selected store'
+      : totals.businessCount > 0
+        ? `${totals.businessCount} owner entries · Cash ${formatInrMoney(totals.businessCashOut)} | Bank ${formatInrMoney(totals.businessBankOut)}`
+        : 'Separate Business / Owner scope (0 entries)';
 
     const storeRowsSource: { id: string; name: string }[] = [
       ...permittedStores.map(s => ({ id: s.id, name: s.name })),
@@ -1933,25 +1964,32 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
 
         <div className="att-stats exp-stats">
           <Stat
-            label="Operating Expenses"
-            value={formatInrMoney(displayOperating)}
+            label="Store Operating Expenses"
+            value={formatInrMoney(displayStoreOperating)}
             icon={<Icon name="register" size={18} />}
             tone="bad"
-            sub={`${totals.count} expense entries`}
+            sub={storeOperatingSub}
+          />
+          <Stat
+            label="Business / Owner Expenses"
+            value={formatInrMoney(totals.businessTotal)}
+            icon={<Icon name="branches" size={18} />}
+            tone="info"
+            sub={businessOwnerSub}
           />
           <Stat
             label="Salary Advance"
             value={formatInrMoney(totals.salaryAdvance)}
             icon={<Icon name="reports" size={18} />}
             tone="warn"
-            sub="Tracked separately"
+            sub="Tracked separately (excluded from Operating)"
           />
           <Stat
-            label="Cash & Bank Outflow"
-            value={formatInrMoney(displayCashOut + displayBankOut + displayOtherOut)}
+            label={outflowLabel}
+            value={formatInrMoney(totalOutflow)}
             icon={<Icon name="check" size={18} />}
-            tone="info"
-            sub={`Cash out ${formatInrMoney(displayCashOut)} | Bank out ${formatInrMoney(displayBankOut)}`}
+            tone="ok"
+            sub={outflowSub}
           />
         </div>
 
@@ -1960,6 +1998,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
           icon={<Icon name="branches" size={18} />}
           right={
             <div className="att-inline">
+              <span className="exp-scope-hint">Store Operating excludes Business / Owner &amp; Salary Advances</span>
               {dashSumFilterState.hasActive && (
                 <button type="button" className="exp-clear-all-btn" onClick={dashSumFilterState.clearAll}>
                   <Icon name="reset" size={13} />
@@ -3344,65 +3383,154 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       Status: ['Submitted', 'Draft', 'Locked'],
     };
 
+    const selectedStoreLabel =
+      repApplied.store === BUSINESS_SCOPE_ID
+        ? 'Business / Owner'
+        : repApplied.store
+          ? storesById.get(repApplied.store)?.name ?? 'Selected Store'
+          : 'All stores / consolidated';
+
+    const handleExportReportExcel = (): void => {
+      if (!reportFiltered.length && !repSummary) {
+        setToast('No expense report data to export.');
+        return;
+      }
+      try {
+        exportExpenseReportExcel({
+          expenses: reportFiltered,
+          visibleHead: reportCols.visibleHead,
+          filterRows: reportCols.filterRows,
+          from: repApplied.from,
+          to: repApplied.to,
+          storeLabel: selectedStoreLabel,
+          serverSummary: repSummary,
+          resolveStoreName: (id, fallback) => (id ? storesById.get(id)?.name ?? fallback : fallback),
+        });
+      } catch (err) {
+        setToast(extractExpenseApiError(err, 'Failed to export report Excel.').message);
+      }
+    };
+
+    const handleExportReportPdf = (): void => {
+      if (!reportFiltered.length && !repSummary) {
+        setToast('No expense report data to export.');
+        return;
+      }
+      try {
+        exportExpenseReportPdf({
+          expenses: reportFiltered,
+          visibleHead: reportCols.visibleHead,
+          filterRows: reportCols.filterRows,
+          from: repApplied.from,
+          to: repApplied.to,
+          storeLabel: selectedStoreLabel,
+          serverSummary: repSummary,
+          resolveStoreName: (id, fallback) => (id ? storesById.get(id)?.name ?? fallback : fallback),
+        });
+      } catch (err) {
+        setToast(extractExpenseApiError(err, 'Failed to export report PDF.').message);
+      }
+    };
+
     return (
       <>
-        <div className="att-filter-bar">
-          <div className="att-inline">
-            <select aria-label="Report store filter" value={repStore} onChange={e => setRepStore(e.target.value)}>
-              <option value="">All stores / consolidated</option>
-              {permittedStores.map(s => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-              {(perms.isAdmin || perms.allowedStoreIds.length === 0) && (
-                <option value={BUSINESS_SCOPE_ID}>Business / Owner</option>
-              )}
-            </select>
-            <input type="date" aria-label="Report from date" value={repFrom} onChange={e => setRepFrom(e.target.value)} />
-            <input type="date" aria-label="Report to date" value={repTo} min={repFrom} onChange={e => setRepTo(e.target.value)} />
-          </div>
-          <div className="att-inline">
-            <select aria-label="Report scope filter" value={repScope} onChange={e => setRepScope(e.target.value)}>
-              <option value="">All scopes</option>
-              <option value="Store">Store</option>
-              <option value="Business">Business / Owner</option>
-            </select>
-            <select
-              aria-label="Report category filter"
-              value={repCategoryId}
-              onChange={e => {
-                setRepCategoryId(e.target.value);
-                setRepSubcategoryId('');
-              }}
-            >
-              <option value="">All categories</option>
-              {categories.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <select aria-label="Report subcategory filter" value={repSubcategoryId} onChange={e => setRepSubcategoryId(e.target.value)}>
-              <option value="">All subcategories</option>
-              {subcategories
-                .filter(s => !repCategoryId || s.categoryId === repCategoryId)
-                .map(s => (
+        <div className="exp-report-filter-card no-print">
+          <div className="exp-report-filter-top">
+            <label className="exp-report-fld exp-report-fld-store">
+              <span>Store / Consolidated</span>
+              <select aria-label="Report store filter" value={repStore} onChange={e => setRepStore(e.target.value)}>
+                <option value="">All stores / consolidated</option>
+                {permittedStores.map(s => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
-            </select>
-            <select aria-label="Report payment filter" value={repPaidVia} onChange={e => setRepPaidVia(e.target.value)}>
-              <option value="">All payments</option>
-              {paymentMethods.map(m => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
-            <select aria-label="Report status filter" value={repStatus} onChange={e => setRepStatus(e.target.value)}>
-              <option value="">All statuses</option>
-              <option value="Submitted">Submitted</option>
-              <option value="Draft">Draft</option>
-              <option value="Locked">Locked</option>
-            </select>
-            <input value={repQ} onChange={e => setRepQ(e.target.value)} placeholder="Search expenses" />
+                {(perms.isAdmin || perms.allowedStoreIds.length === 0) && (
+                  <option value={BUSINESS_SCOPE_ID}>Business / Owner</option>
+                )}
+              </select>
+            </label>
+            <label className="exp-report-fld exp-report-fld-date">
+              <span>From Date</span>
+              <input type="date" aria-label="Report from date" value={repFrom} onChange={e => setRepFrom(e.target.value)} />
+            </label>
+            <label className="exp-report-fld exp-report-fld-date">
+              <span>To Date</span>
+              <input type="date" aria-label="Report to date" value={repTo} min={repFrom} onChange={e => setRepTo(e.target.value)} />
+            </label>
+          </div>
+
+          <div className="exp-report-filter-row">
+            <label className="exp-report-fld">
+              <span>Scope</span>
+              <select aria-label="Report scope filter" value={repScope} onChange={e => setRepScope(e.target.value)}>
+                <option value="">All scopes</option>
+                <option value="Store">Store</option>
+                <option value="Business">Business / Owner</option>
+              </select>
+            </label>
+            <label className="exp-report-fld">
+              <span>Category</span>
+              <select
+                aria-label="Report category filter"
+                value={repCategoryId}
+                onChange={e => {
+                  setRepCategoryId(e.target.value);
+                  setRepSubcategoryId('');
+                }}
+              >
+                <option value="">All categories</option>
+                {categories.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="exp-report-fld">
+              <span>Subcategory</span>
+              <select aria-label="Report subcategory filter" value={repSubcategoryId} onChange={e => setRepSubcategoryId(e.target.value)}>
+                <option value="">All subcategories</option>
+                {subcategories
+                  .filter(s => !repCategoryId || s.categoryId === repCategoryId)
+                  .map(s => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+              </select>
+            </label>
+            <label className="exp-report-fld">
+              <span>Payment</span>
+              <select aria-label="Report payment filter" value={repPaidVia} onChange={e => setRepPaidVia(e.target.value)}>
+                <option value="">All payments</option>
+                {paymentMethods.map(m => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <label className="exp-report-fld">
+              <span>Status</span>
+              <select aria-label="Report status filter" value={repStatus} onChange={e => setRepStatus(e.target.value)}>
+                <option value="">All statuses</option>
+                <option value="Submitted">Submitted</option>
+                <option value="Draft">Draft</option>
+                <option value="Locked">Locked</option>
+              </select>
+            </label>
+            <label className="exp-report-fld exp-report-fld-search">
+              <span>Search expenses</span>
+              <div className="exp-report-search-wrap">
+                <Icon name="search" size={14} />
+                <input
+                  type="search"
+                  aria-label="Search expenses"
+                  value={repQ}
+                  onChange={e => setRepQ(e.target.value)}
+                  placeholder="Search expenses"
+                />
+              </div>
+            </label>
+          </div>
+
+          <div className="exp-report-actions-row">
             <button
               type="button"
-              className="primary"
+              className="primary exp-report-apply-btn"
               disabled={repLoading}
               onClick={() => {
                 if ((repFrom && !isValidIsoDate(repFrom)) || (repTo && !isValidIsoDate(repTo)) || (repFrom && repTo && repFrom > repTo)) {
@@ -3422,11 +3550,12 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 });
               }}
             >
-              {repLoading ? 'Loading...' : 'Apply'}
+              <FilterFunnelIcon />
+              <span>{repLoading ? 'Loading...' : 'Apply'}</span>
             </button>
             <button
               type="button"
-              className="mini"
+              className="mini exp-report-btn"
               onClick={() => {
                 const defaultFrom = `${todayStr().slice(0, 8)}01`;
                 const defaultTo = todayStr();
@@ -3452,20 +3581,61 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 });
               }}
             >
-              Reset
+              <Icon name="reset" size={14} />
+              <span>Reset</span>
             </button>
             {perms.canExport && (
               <>
-                <button type="button" className="mini" onClick={() => void handleExportReportExpensesCsv()}>
-                  Export Rows CSV
+                <button
+                  type="button"
+                  className="mini exp-report-btn"
+                  disabled={repLoading}
+                  onClick={() => void handleExportReportExpensesCsv()}
+                  title="Download Expense Rows CSV"
+                >
+                  <Icon name="download" size={14} />
+                  <span>Export Rows CSV</span>
                 </button>
-                <button type="button" className="mini" onClick={() => void handleExportReportSummaryCsv()}>
-                  Export Summary CSV
+                <button
+                  type="button"
+                  className="mini exp-report-btn"
+                  disabled={repLoading}
+                  onClick={() => void handleExportReportSummaryCsv()}
+                  title="Download Expense Summary CSV"
+                >
+                  <Icon name="download" size={14} />
+                  <span>Export Summary CSV</span>
+                </button>
+                <button
+                  type="button"
+                  className="mini exp-report-btn"
+                  disabled={repLoading || (!reportFiltered.length && !repSummary)}
+                  onClick={handleExportReportExcel}
+                  title="Download Expense Report Excel (.xlsx)"
+                >
+                  <Icon name="download" size={14} />
+                  <span>Export Excel</span>
+                </button>
+                <button
+                  type="button"
+                  className="mini exp-report-btn"
+                  disabled={repLoading || (!reportFiltered.length && !repSummary)}
+                  onClick={handleExportReportPdf}
+                  title="Download Expense Report PDF (.pdf)"
+                >
+                  <Icon name="download" size={14} />
+                  <span>Export PDF</span>
                 </button>
               </>
             )}
-            <button type="button" className="mini" onClick={() => window.print()}>
-              Print
+            <button
+              type="button"
+              className="mini exp-report-btn"
+              onClick={() => window.print()}
+              title="Print Expense Report"
+            >
+              <Icon name="printer" size={14} />
+              <span>Print</span>
             </button>
           </div>
         </div>

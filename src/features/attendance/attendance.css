@@ -1386,6 +1386,74 @@
   body:has(.att) .att tr {
     break-inside: avoid !important;
   }
+
+  body:has(.att) .att-col-resizer {
+    display: none !important;
+  }
+}
+
+.att .att-tbl-wrap .att-scroll.is-resizable thead th {
+  position: sticky;
+  padding-right: 18px;
+}
+
+.att .att-th-label {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.att .att-col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.att .att-col-resizer::after {
+  content: '';
+  width: 1.5px;
+  height: 16px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--line) 85%, var(--mut) 15%);
+  transition: background-color 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+
+.att .att-col-resizer:hover::after,
+.att .att-col-resizer.is-resizing::after {
+  width: 2.5px;
+  height: 22px;
+  background: var(--brand);
+}
+
+.att .att-scroll.is-col-resizing,
+.att .att-scroll.is-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.att .att-scroll.is-resizable table.is-resized {
+  table-layout: fixed;
+  min-width: 100%;
+}
+
+.att .att-scroll.is-resizable table.is-resized th,
+.att .att-scroll.is-resizable table.is-resized td {
+  min-width: 0 !important;
+  max-width: none !important;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* dynamic table column selector */

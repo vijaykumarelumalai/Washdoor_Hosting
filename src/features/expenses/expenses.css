@@ -47,7 +47,8 @@
 .exp-meta > div { border:1px solid var(--line); border-radius:10px; padding:10px 12px; background: var(--soft); }
 .exp-meta span { display:block; font-size:11px; color: var(--mut); margin-bottom:4px; }
 .exp-preview iframe, .exp-preview img { width:100%; height:62vh; min-height:340px; border:0; border-radius:10px; background:#fff; object-fit:contain; }
-.exp-root .exp-stats.att-stats { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-bottom: 12px; }
+.exp-root .exp-stats.att-stats { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 12px; }
+.exp-root .exp-scope-hint { font-size: 12px; color: var(--mut); font-weight: 500; }
 .exp-row-toggle { display:inline-flex; align-items:center; gap:8px; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; text-align:left; }
 .exp-row-caret { width:14px; color:var(--mut); font-size:12px; flex:0 0 14px; }
 .exp-detail-row > td { background: var(--soft); padding: 10px 12px; }
@@ -57,8 +58,8 @@
 .exp-detail-table th,.exp-detail-table td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; font-size:12px; white-space:nowrap; }
 .exp-detail-table th:last-child,.exp-detail-table td:last-child { text-align:right; }
 .exp-detail-table tr:last-child td { border-bottom:0; }
-@media (max-width: 1100px) { .exp-root .att-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } .exp-root .exp-stats.att-stats { grid-template-columns: repeat(3, minmax(0,1fr)); } }
-@media (max-width: 820px) { .exp-root .exp-stats.att-stats { grid-template-columns: 1fr; } }
+@media (max-width: 1220px) { .exp-root .att-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } .exp-root .exp-stats.att-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width: 820px) { .exp-root .exp-stats.att-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 @media (max-width: 720px) { .exp-root .att-stats, .exp-root .exp-stats.att-stats, .exp-grid, .exp-meta { grid-template-columns: 1fr; } .exp-modal { max-height: calc(100dvh - 16px); } .exp-modal-bg { padding:8px; } .exp-inline-form { flex-direction:column; align-items:stretch; } }
 /* Expense-only refinements; no shared Attendance styles changed. */
 .exp-root .att-main { min-width:0; }
@@ -244,7 +245,7 @@
 @media (max-width: 820px) { .exp-root .exp-add-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } }
 @media (max-width: 560px) { .exp-root .exp-add-grid { grid-template-columns:1fr; } .exp-root .exp-add-submit-wrap { padding-top:4px; } }
 @media print {
-  .exp-root .att-side,.exp-root .att-filter-bar,.exp-root button,.exp-root .no-print,.exp-root .exp-modal-bg {display:none!important;}
+  .exp-root .att-side,.exp-root .att-filter-bar,.exp-root .exp-report-filter-card,.exp-root .exp-th-filter-btn,.exp-root button,.exp-root .no-print,.exp-root .exp-modal-bg {display:none!important;}
   .exp-root,.exp-root .att-main,.exp-root .att-card,.exp-root .att-table-wrap {display:block!important; width:100%!important; overflow:visible!important;}
   .exp-root .att-table {min-width:0!important;}
   .exp-root .att-table th,.exp-root .att-table td {white-space:normal; overflow-wrap:anywhere;}
@@ -380,4 +381,134 @@
 @media (max-width: 768px) {
   .exp-root .exp-alert-banner { flex-direction:column; align-items:flex-start; }
   .exp-root .exp-reg-toolbar { flex-direction:column; align-items:stretch; }
+}
+.exp-root .exp-report-filter-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.exp-root .exp-report-filter-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.exp-root .exp-report-filter-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(120px, 1fr)) minmax(180px, 1.35fr);
+  gap: 10px;
+  align-items: end;
+}
+.exp-root .exp-report-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.exp-root .exp-report-fld > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.exp-root .exp-report-fld-store {
+  min-width: 210px;
+}
+.exp-root .exp-report-fld-date {
+  min-width: 155px;
+}
+.exp-root .exp-report-fld select,
+.exp-root .exp-report-fld input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+}
+.exp-root .exp-report-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.exp-root .exp-report-search-wrap svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--mut);
+  pointer-events: none;
+}
+.exp-root .exp-report-search-wrap input {
+  width: 100%;
+  padding-left: 32px;
+}
+.exp-root .exp-report-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+.exp-root .exp-report-apply-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.exp-root button.mini.exp-report-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.exp-root button.mini.exp-report-btn:hover:not(:disabled) {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.exp-root button.mini.exp-report-btn svg,
+.exp-root .exp-report-apply-btn svg {
+  flex-shrink: 0;
+}
+@media (max-width: 1200px) {
+  .exp-root .exp-report-filter-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .exp-root .exp-report-filter-row {
+    grid-template-columns: 1fr;
+  }
+  .exp-root .exp-report-fld-store,
+  .exp-root .exp-report-fld-date {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .exp-root .exp-report-actions-row {
+    justify-content: flex-start;
+  }
 }

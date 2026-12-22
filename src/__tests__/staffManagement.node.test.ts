@@ -312,3 +312,16 @@ test('Organization member Details renders inline expanded card and print stylesh
   assert.match(perfSrc, /const rounded = Number\(n\.toFixed\(1\)\)/);
   assert.match(perfSrc, /<StaffExportBar/);
 });
+
+test('Salary & Bank Register enables persistent column resizing via Tbl', () => {
+  const salSrc = fs.readFileSync(path.join(staffDir, 'SalaryPage.tsx'), 'utf8');
+  assert.match(salSrc, /<Tbl[\s\S]*?resizable[\s\S]*?resizeKey="washdoor_staff_salary_col_widths"/);
+
+  const attUi = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendanceUi.tsx'), 'utf8');
+  assert.match(attUi, /useTableColumnResize/);
+  assert.match(attUi, /att-col-resizer/);
+
+  const attCss = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendance.css'), 'utf8');
+  assert.match(attCss, /\.att \.att-col-resizer\s*\{[^}]*cursor:\s*col-resize;/);
+  assert.match(attCss, /\.att \.att-scroll\.is-resizable table\.is-resized\s*\{[^}]*table-layout:\s*fixed;/);
+});
