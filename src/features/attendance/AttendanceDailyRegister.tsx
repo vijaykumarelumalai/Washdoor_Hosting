@@ -929,6 +929,7 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
             <button type="button" className="mini" onClick={exportRegister} disabled={!rows.length}>
               <Icon name="download" size={13} /> Export
             </button>
+            {/* Hidden per request (keep logic intact):
             <button
               type="button"
               className="mini"
@@ -938,11 +939,14 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
             >
               <Icon name="send" size={13} /> Send Report
             </button>
+            */}
+            {/* Hidden per request (keep logic intact):
             {canCloseAttendance && !dayClosed && (
               <button type="button" className="mini" onClick={() => setCloseDialogOpen(true)} disabled={!rows.length || monthLocked} title="Close attendance for this date/branch">
                 <Icon name="lock" size={13} /> Close Attendance
               </button>
             )}
+            */}
             {canCloseAttendance && dayClosed && (
               <button type="button" className="mini" onClick={reopenDay} title="Reopen attendance for this date/branch">
                 <Icon name="unlock" size={13} /> Reopen Attendance
