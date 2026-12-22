@@ -3,6 +3,7 @@ import { getEffectiveApiBaseUrl, isApiBaseUrlUsable } from '../../app/config/api
 interface ApiRequestOptions extends Omit<RequestInit, 'headers' | 'body'> {
   auth?: boolean;
   _retry?: boolean;
+  timeoutMs?: number;
   headers?: Record<string, string>;
   body?: unknown;
 }
@@ -122,7 +123,7 @@ function createApiError(message: string, status: number, data: unknown): ApiErro
 }
 
 async function doFetch(path: string, options: ApiRequestOptions = {}): Promise<unknown> {
-  const { auth = true, headers = {}, body, ...rest } = options;
+  const { auth = true, timeoutMs, headers = {}, body, signal, ...rest } = options;
   const finalHeaders: Record<string, string> = { ...headers };
   const csrfProtectedPaths = [
   '/auth/register',
@@ -172,17 +173,38 @@ if (
       : JSON.stringify(body);
   }
 
-  const response = await fetch(buildUrl(path), {
-    ...rest,
-    headers: finalHeaders,
-    body: fetchBody,
-    credentials: 'include',
-  });
-  const data = await parseResponse(response);
-  if (!response.ok) {
-    throw createApiError(getErrorMessage(data, response.status), response.status, data);
+  const controller = typeof AbortController !== 'undefined' && timeoutMs && !signal ? new AbortController() : null;
+  let timedOut = false;
+  const timer = controller && timeoutMs
+    ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs)
+    : null;
+
+  try {
+    const response = await fetch(buildUrl(path), {
+      ...rest,
+      headers: finalHeaders,
+      body: fetchBody,
+      credentials: 'include',
+      signal: signal ?? controller?.signal,
+    });
+    const data = await parseResponse(response);
+    if (!response.ok) {
+      throw createApiError(getErrorMessage(data, response.status), response.status, data);
+    }
+    return data;
+  } catch (caught) {
+    if (timedOut) {
+      const timeoutErr = createApiError('The server took too long to respond. Please try again.', 408, null);
+      timeoutErr.userMessage = 'The server took too long to respond. Please try again.';
+      throw timeoutErr;
+    }
+    throw caught;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return data;
 }
 
 export async function apiRequest(path: string, options: ApiRequestOptions = {}): Promise<unknown> {

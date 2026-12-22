@@ -61,7 +61,7 @@ export default function AuditPage(): ReactNode {
     setError('');
     try {
       const rows = await listAllStaffAuditLogs(
-        { sortBy: 'timestamp', sortDescending: true, pageSize: 25 },
+        { sortBy: 'timestamp', sortDescending: true, pageSize: 20 },
         partialRows => {
           if (seq !== loadSeqRef.current) return;
           const mappedPartial = mapUniqueAuditRows(partialRows);
@@ -69,6 +69,7 @@ export default function AuditPage(): ReactNode {
           setList(mappedPartial);
           setLoading(false);
         },
+        { timeoutMs: 15000 },
       );
       if (seq !== loadSeqRef.current) return;
       const mapped = mapUniqueAuditRows(rows);

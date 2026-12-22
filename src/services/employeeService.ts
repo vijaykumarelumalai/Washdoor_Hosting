@@ -54,17 +54,24 @@ export async function updateEmployeeStatus(id: string, body: UpdateEmployeeStatu
   return apiObject<EmployeeDto>(response);
 }
 
-export async function listStaffAuditLogs(filters: StaffAuditListFilters = {}): Promise<StaffAuditPage> {
-  const response = await apiClient.get(staffApiPath(`/employees/audit${toStaffAuditFilterQuery(filters)}`));
+export async function listStaffAuditLogs(
+  filters: StaffAuditListFilters = {},
+  requestOptions?: { timeoutMs?: number },
+): Promise<StaffAuditPage> {
+  const response = await apiClient.get(
+    staffApiPath(`/employees/audit${toStaffAuditFilterQuery(filters)}`),
+    requestOptions?.timeoutMs ? { timeoutMs: requestOptions.timeoutMs } : undefined,
+  );
   return apiObject<StaffAuditPage>(response);
 }
 
 export async function listAllStaffAuditLogs(
   filters: StaffAuditListFilters = {},
   onProgress?: (partialItems: StaffAuditDto[]) => void,
+  requestOptions?: { timeoutMs?: number },
 ): Promise<StaffAuditDto[]> {
   const pageSize = Math.min(Math.max(filters.pageSize ?? 100, 1), 100);
-  const first = await listStaffAuditLogs({ ...filters, pageNumber: 1, pageSize });
+  const first = await listStaffAuditLogs({ ...filters, pageNumber: 1, pageSize }, requestOptions);
   const items = [...first.items];
   onProgress?.([...items]);
   const totalPages = Math.max(1, first.totalPages ?? 1);
@@ -75,7 +82,7 @@ export async function listAllStaffAuditLogs(
       pageNumbers.push(page);
     }
     const batch = await Promise.all(
-      pageNumbers.map(pageNumber => listStaffAuditLogs({ ...filters, pageNumber, pageSize })),
+      pageNumbers.map(pageNumber => listStaffAuditLogs({ ...filters, pageNumber, pageSize }, requestOptions)),
     );
     for (const pageRes of batch) {
       items.push(...pageRes.items);
