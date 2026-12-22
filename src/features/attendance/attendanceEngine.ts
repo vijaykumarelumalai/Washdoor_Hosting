@@ -1031,6 +1031,12 @@ export function getNotes(db: AttendanceDb): AlertItem[] {
   return out;
 }
 
+function sanitizePdfText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[—–]/g, '-')
+    .replace(/₹/g, 'Rs. ');
+}
+
 export function exportTabularData(
   format: ExportFormat,
   filenameBase: string,
@@ -1039,18 +1045,31 @@ export function exportTabularData(
   rows: (string | number)[][]
 ): void {
   if (format === 'csv') {
-    const csv = [head, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const csv = [head, ...rows]
+      .map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','))
+      .join('\n');
     const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `${filenameBase}.csv`;
+    a.style.display = 'none';
+    document.body?.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     return;
   }
 
   if (format === 'xlsx') {
-    const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
+    const safeRows = rows.map(r => r.map(c => c ?? ''));
+    const ws = XLSX.utils.aoa_to_sheet([head, ...safeRows]);
+    ws['!cols'] = head.map((h, idx) => {
+      const maxLen = Math.max(
+        String(h ?? '').length,
+        ...safeRows.map(r => String(r[idx] ?? '').length)
+      );
+      return { wch: Math.min(44, Math.max(10, maxLen + 3)) };
+    });
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
     XLSX.writeFile(wb, `${filenameBase}.xlsx`);
@@ -1058,29 +1077,107 @@ export function exportTabularData(
   }
 
   const doc = new jsPDF({ orientation: head.length > 6 ? 'landscape' : 'portrait', unit: 'pt', format: 'a4' });
-  doc.setFontSize(14);
-  doc.text(title, 36, 40);
-  doc.setFontSize(9);
-  doc.text(`Generated: ${new Date().toLocaleString()}`, 36, 56);
+  const marginX = 36;
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const tableW = pageW - marginX * 2;
+  const colWeights = head.map((h, idx) => {
+    const maxLen = Math.max(
+      sanitizePdfText(h).length,
+      ...rows.map(r => sanitizePdfText(r[idx]).length)
+    );
+    return Math.min(34, Math.max(8, maxLen + 2));
+  });
+  const totalWeight = colWeights.reduce((sum, w) => sum + w, 0) || 1;
+  const colWidths = colWeights.map(w => (w / totalWeight) * tableW);
 
-  let y = 78;
-  const pageWidth = doc.internal.pageSize.getWidth() - 72;
-  const colW = pageWidth / Math.max(1, head.length);
-  const drawRow = (cols: (string | number)[], isHead: boolean): void => {
-    doc.setFont('helvetica', isHead ? 'bold' : 'normal');
+  const drawReportHeader = (): number => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(15, 23, 42);
+    doc.text(sanitizePdfText(title), marginX, 38);
+
+    doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    cols.forEach((c, idx) => {
-      const txt = String(c).slice(0, 24);
-      doc.text(txt, 36 + idx * colW, y);
-    });
-    y += isHead ? 18 : 15;
-    if (y > doc.internal.pageSize.getHeight() - 40) {
-      doc.addPage();
-      y = 42;
-    }
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `Generated: ${sanitizePdfText(new Date().toLocaleString())}  |  Records: ${rows.length}`,
+      marginX,
+      54
+    );
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.75);
+    doc.line(marginX, 62, pageW - marginX, 62);
+    return 74;
   };
-  drawRow(head, true);
-  rows.forEach(r => drawRow(r, false));
+
+  const drawTableRow = (cols: (string | number)[], yPos: number, isHead: boolean, rowIdx: number): number => {
+    doc.setFont('helvetica', isHead ? 'bold' : 'normal');
+    doc.setFontSize(isHead ? 8.5 : 8);
+    const lineHeight = 10.5;
+    const cellLines = cols.map((c, idx) => {
+      const cellW = Math.max(24, (colWidths[idx] ?? 40) - 8);
+      return doc.splitTextToSize(sanitizePdfText(c), cellW) as string[];
+    });
+    const maxLines = Math.max(1, ...cellLines.map(lines => lines.length));
+    const rowH = maxLines * lineHeight + 10;
+
+    if (isHead) {
+      doc.setFillColor(238, 244, 255);
+      doc.rect(marginX, yPos, tableW, rowH, 'F');
+    } else if (rowIdx % 2 === 1) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(marginX, yPos, tableW, rowH, 'F');
+    }
+
+    doc.setDrawColor(isHead ? 148 : 226, isHead ? 163 : 232, isHead ? 184 : 240);
+    doc.setLineWidth(0.5);
+    doc.rect(marginX, yPos, tableW, rowH, 'S');
+
+    let x = marginX;
+    doc.setTextColor(isHead ? 15 : 30, isHead ? 23 : 41, isHead ? 42 : 59);
+    cellLines.forEach((lines, idx) => {
+      const w = colWidths[idx] ?? 40;
+      lines.forEach((line, lIdx) => {
+        doc.text(line, x + 4, yPos + 12 + lIdx * lineHeight);
+      });
+      if (idx > 0) {
+        doc.line(x, yPos, x, yPos + rowH);
+      }
+      x += w;
+    });
+
+    return yPos + rowH;
+  };
+
+  let y = drawReportHeader();
+  y = drawTableRow(head, y, true, 0);
+
+  rows.forEach((r, idx) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    const estLines = Math.max(
+      1,
+      ...r.map((c, colIdx) => (doc.splitTextToSize(sanitizePdfText(c), Math.max(24, (colWidths[colIdx] ?? 40) - 8)) as string[]).length)
+    );
+    const estH = estLines * 10.5 + 10;
+    if (y + estH > pageH - 42) {
+      doc.addPage();
+      y = drawReportHeader();
+      y = drawTableRow(head, y, true, 0);
+    }
+    y = drawTableRow(r, y, false, idx);
+  });
+
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Page ${p} of ${totalPages}`, pageW - marginX, pageH - 18, { align: 'right' });
+  }
+
   doc.save(`${filenameBase}.pdf`);
 }
 

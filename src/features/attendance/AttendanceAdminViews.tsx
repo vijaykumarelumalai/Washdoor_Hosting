@@ -572,6 +572,7 @@ export function Branches({ db }: ViewProps): ReactNode {
   const branchRows = db.branches.map(b => [b.name, ...stat(db.employees.filter(e => e.branchId === b.id), branchSummaryApi[b.id] ?? branchSummaryApi[b.name])]);
   const branchCols = useTableColumns('branches-summary', branchHead);
   const deptHead = ['Department', 'Employees', 'Present', 'Half-day', 'Late', 'Absent', 'On leave', 'Attendance %'];
+  const deptRows = depts.map(d => [d, ...stat(db.employees.filter(e => e.dept === d), deptSummaryApi[d])]);
   const deptCols = useTableColumns('branches-dept', deptHead);
 
   return (
@@ -587,7 +588,14 @@ export function Branches({ db }: ViewProps): ReactNode {
         right={
           <div className="att-inline">
             {branchCols.control}
-            <input type="date" value={date} onChange={e => setDate(e.target.value)} aria-label="Attendance date for branch summary" />
+            <input
+              type="date"
+              className="no-print"
+              value={date}
+              onChange={e => setDate(e.target.value)}
+              aria-label="Attendance date for branch summary"
+            />
+            <span className="att-print-date">{date}</span>
             <ExportBar
               filenameBase={`branch-attendance-${date}`}
               title={`Branch Attendance (${date})`}
@@ -606,13 +614,19 @@ export function Branches({ db }: ViewProps): ReactNode {
           <div className="att-inline">
             {deptCols.control}
             <span className="att-note">{date}</span>
+            <ExportBar
+              filenameBase={`department-attendance-${date}`}
+              title={`Department Attendance (${date})`}
+              head={deptCols.visibleHead}
+              rows={deptCols.filterRows(deptRows)}
+            />
           </div>
         }
       >
         <Tbl
           head={deptHead}
           visibleIndices={deptCols.visibleIndices}
-          rows={depts.map(d => [d, ...stat(db.employees.filter(e => e.dept === d), deptSummaryApi[d])])}
+          rows={deptRows}
         />
       </Card>
     </>
@@ -1043,7 +1057,8 @@ export function Payroll({ db, onNotify, reload }: ViewProps): ReactNode {
       right={
         <div className="att-inline">
           {payrollCols.control}
-          <input type="month" value={month} onChange={e => setMonth(e.target.value)} />
+          <input type="month" className="no-print" value={month} onChange={e => setMonth(e.target.value)} />
+          <span className="att-print-date">{month}</span>
           <ExportBar
             filenameBase={`payroll-attendance-${month}`}
             title={`Payroll Summary (${month})`}

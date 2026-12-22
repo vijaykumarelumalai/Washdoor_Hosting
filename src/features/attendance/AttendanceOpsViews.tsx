@@ -768,7 +768,7 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
           <div className="att-matrix-action-row">
             <div className="att-matrix-actions">
               <button type="submit" className="primary">
-                <Icon name="search" size={14} /> Apply
+                Apply
               </button>
               <button type="button" className="mini att-reset-btn" onClick={handleResetFilters}>
                 <Icon name="reset" size={14} /> Reset

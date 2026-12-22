@@ -460,3 +460,42 @@ test('Employee Attendance hover card uses structured .att-mhover without plain b
   assert.match(css, /\.att-mhover-shift strong\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
   assert.doesNotMatch(css, /\.att-mhover-grid strong\s*\{[^}]*text-overflow:\s*ellipsis;/);
 });
+
+test('Employee Attendance filter toolbar omits search icon on Apply button, aligns search icon, and keeps action row inline', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+
+  assert.match(opsSource, /<button type="submit" className="primary">\s*Apply\s*<\/button>/);
+  assert.doesNotMatch(opsSource, /<button type="submit" className="primary">[\s\S]*?<Icon name="search"[\s\S]*?Apply/);
+  assert.match(css, /\.att-matrix-search svg\s*\{[^}]*top:\s*50%;[^}]*transform:\s*translateY\(-50%\);/);
+  assert.doesNotMatch(css, /\.att:not\(\.is-side-collapsed\)\s*\.att-matrix-action-row\s*\{[^}]*flex:\s*1\s+0\s+100%;/);
+});
+
+test('Attendance print CSS resets app/main scroll containers and ExportBar uses aligned report buttons', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+  const uiSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendanceUi.tsx'), 'utf8');
+  const adminSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceAdminViews.tsx'), 'utf8');
+  const engineSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendanceEngine.ts'), 'utf8');
+
+  assert.match(css, /body:has\(\.att\)\s*\.topbar/);
+  assert.match(css, /body:has\(\.att\)\s*\.main\s*\{[^}]*overflow:\s*visible\s*!important;/);
+  assert.match(css, /body:has\(\.att\)\s*\.att-card\s*\{[^}]*break-inside:\s*auto\s*!important;/);
+  assert.match(css, /\.att button\.mini\.att-export-btn\s*\{[^}]*height:\s*36px;/);
+  assert.match(uiSource, /className="att-export-bar no-print"/);
+  assert.match(uiSource, /className="mini att-export-btn"/);
+  assert.match(adminSource, /filenameBase=\{`branch-attendance-\$\{date\}`\}/);
+  assert.match(adminSource, /filenameBase=\{`department-attendance-\$\{date\}`\}/);
+  assert.match(engineSource, /ws\['!cols'\]/);
+  assert.match(engineSource, /splitTextToSize/);
+});
+
+test('attendance.css styles Dark Theme checkboxes to match dark surface tokens instead of white background', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+
+  assert.match(css, /:is\(\.dark,\s*\.dark-theme,\s*\[data-theme='dark'\],\s*\[data-mode='dark'\]\)\s*\.att\s*\{[^}]*color-scheme:\s*dark;/);
+  assert.match(css, /\.att input\[type='checkbox'\]\s*\{[^}]*appearance:\s*none;/);
+  assert.match(css, /:is\(\.dark,\s*\.dark-theme,\s*\[data-theme='dark'\],\s*\[data-mode='dark'\]\)\s*\.att input\[type='checkbox'\]\s*\{[^}]*background-color:\s*var\(--soft\);/);
+});

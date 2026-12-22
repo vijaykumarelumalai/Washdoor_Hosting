@@ -550,18 +550,46 @@ export function ExportBar({
     onAfterExport?.(format);
   };
   return (
-    <div className="att-inline no-print">
-      <button type="button" className="mini" onClick={() => run('csv')} disabled={!rows.length}>
-        <Icon name="download" size={13} /> CSV
+    <div className="att-export-bar no-print" role="group" aria-label="Report export and print options">
+      <button
+        type="button"
+        className="mini att-export-btn"
+        onClick={() => run('csv')}
+        disabled={!rows.length}
+        title="Download CSV report"
+      >
+        <Icon name="download" size={14} />
+        <span>CSV</span>
       </button>
-      <button type="button" className="mini" onClick={() => run('xlsx')} disabled={!rows.length}>
-        <Icon name="download" size={13} /> Excel
+      <button
+        type="button"
+        className="mini att-export-btn"
+        onClick={() => run('xlsx')}
+        disabled={!rows.length}
+        title="Download Excel report"
+      >
+        <Icon name="download" size={14} />
+        <span>Excel</span>
       </button>
-      <button type="button" className="mini" onClick={() => run('pdf')} disabled={!rows.length}>
-        <Icon name="download" size={13} /> PDF
+      <button
+        type="button"
+        className="mini att-export-btn"
+        onClick={() => run('pdf')}
+        disabled={!rows.length}
+        title="Download PDF report"
+      >
+        <Icon name="download" size={14} />
+        <span>PDF</span>
       </button>
-      <button type="button" className="mini" onClick={() => printSheet()}>
-        <Icon name="printer" size={13} /> {t('staff_print', 'Print')}
+      <button
+        type="button"
+        className="mini att-export-btn"
+        onClick={() => printSheet()}
+        disabled={!rows.length}
+        title="Print report"
+      >
+        <Icon name="printer" size={14} />
+        <span>{t('staff_print', 'Print')}</span>
       </button>
     </div>
   );
