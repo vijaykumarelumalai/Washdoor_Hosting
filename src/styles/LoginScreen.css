@@ -52,8 +52,8 @@
   --wd-primary-soft: rgba(56, 189, 248, 0.12);
   --wd-shadow: 0 24px 80px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(148, 163, 184, 0.06);
   --wd-card-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-  --wd-input-bg: rgba(15, 23, 42, 0.72);
-  --wd-input-border: rgba(148, 163, 184, 0.22);
+  --wd-input-bg: #0c172a;
+  --wd-input-border: rgba(148, 163, 184, 0.24);
   --wd-danger-bg: rgba(127, 29, 29, 0.25);
   --wd-danger-border: rgba(248, 113, 113, 0.25);
   --wd-danger-text: #fca5a5;
@@ -61,7 +61,7 @@
   --wd-info-border: rgba(96, 165, 250, 0.25);
   --wd-info-text: #93c5fd;
   --wd-focus: 0 0 0 4px rgba(56, 189, 248, 0.16);
-  --wd-autofill-bg: #16243a;
+  --wd-autofill-bg: #0c172a;
   --wd-autofill-text: #f8fafc;
   background: radial-gradient(ellipse at top left, #13233d 0%, #091423 45%, #050b14 100%);
   color-scheme: dark;
@@ -217,37 +217,70 @@
   margin: 0 !important; padding: 0 !important; line-height: 0;
 }
 .wd-login-page .wd-input-wrap .wd-input-icon svg { width: 20px; height: 20px; display: block; flex-shrink: 0; }
-.wd-login-page .wd-input-wrap input {
-  display: block; width: 100%; height: 48px; border-radius: 12px; border: 1px solid var(--wd-input-border);
-  background: var(--wd-input-bg) !important; color: var(--wd-text) !important; font-size: 14px; line-height: normal !important;
-  padding: 0 14px 0 44px !important; padding-inline-start: 14px !important; padding-inline-end: 14px !important;
-  text-indent: 0 !important; outline: none; transition: border-color .15s, box-shadow .15s, background .15s;
-  appearance: none; -webkit-appearance: none; caret-color: var(--wd-primary); position: relative; z-index: 1;
+#root .wd-login-page[data-theme] .wd-input-wrap input,
+.wd-login-page.wd-login-page[data-theme] .wd-login-card .wd-login-form .wd-field .wd-input-wrap input {
+  display: block;
+  width: 100%;
+  height: 48px !important;
+  min-height: 48px !important;
+  border-radius: 12px !important;
+  border: 1.5px solid var(--wd-input-border) !important;
+  background: var(--wd-input-bg) !important;
+  background-color: var(--wd-input-bg) !important;
+  color: var(--wd-text) !important;
+  font-size: 14px !important;
+  line-height: normal !important;
+  padding: 0 14px !important;
+  padding-inline-start: 14px !important;
+  padding-inline-end: 14px !important;
+  text-indent: 0 !important;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+  appearance: none;
+  -webkit-appearance: none;
+  caret-color: var(--wd-primary);
+  position: relative;
+  z-index: 1;
 }
-.wd-input-wrap input::placeholder { color: var(--wd-muted); opacity: .85; }
-.wd-input-wrap input:focus { border-color: var(--wd-primary); box-shadow: var(--wd-focus); }
-.wd-input-wrap:focus-within .wd-input-icon { color: var(--wd-primary); }
-.wd-input-wrap.has-error input { border-color: #ef4444; }
-.wd-input-wrap.has-error input:focus { box-shadow: 0 0 0 4px rgba(239,68,68,0.12); }
-.wd-login-page .wd-input-wrap input[type="password"],
-.wd-login-page .wd-input-wrap input[type="text"] {
-  padding-right: 46px !important; padding-inline-end: 46px !important;
+#root .wd-login-page[data-theme] .wd-input-wrap input::placeholder { color: var(--wd-muted) !important; opacity: .85; }
+#root .wd-login-page[data-theme] .wd-input-wrap input:hover {
+  border-color: var(--wd-border-strong) !important;
+  background-color: var(--wd-input-bg) !important;
+}
+#root .wd-login-page[data-theme] .wd-input-wrap input:focus {
+  border-color: var(--wd-primary) !important;
+  background-color: var(--wd-input-bg) !important;
+  box-shadow: var(--wd-focus) !important;
+  outline: none !important;
+}
+#root .wd-login-page[data-theme] .wd-input-wrap:focus-within .wd-input-icon { color: var(--wd-primary); }
+#root .wd-login-page[data-theme] .wd-input-wrap.has-error input { border-color: #ef4444 !important; }
+#root .wd-login-page[data-theme] .wd-input-wrap.has-error input:focus {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 0 4px rgba(239,68,68,0.14) !important;
+}
+#root .wd-login-page[data-theme] .wd-input-wrap input[type="password"],
+#root .wd-login-page[data-theme] .wd-input-wrap input[type="text"] {
+  padding-right: 46px !important;
+  padding-inline-end: 46px !important;
 }
 
-/* Autofill: prevent browser yellow/white overlays and keep icon/text visible */
-.wd-login-page .wd-input-wrap input:-webkit-autofill,
-.wd-login-page .wd-input-wrap input:-webkit-autofill:hover,
-.wd-login-page .wd-input-wrap input:-webkit-autofill:focus,
-.wd-login-page .wd-input-wrap input:-webkit-autofill:active {
-  padding-left: 44px !important; padding-inline-start: 44px !important;
+/* Autofill: prevent browser yellow/white overlays and keep padding/text aligned */
+#root .wd-login-page[data-theme] .wd-input-wrap input:-webkit-autofill,
+#root .wd-login-page[data-theme] .wd-input-wrap input:-webkit-autofill:hover,
+#root .wd-login-page[data-theme] .wd-input-wrap input:-webkit-autofill:focus,
+#root .wd-login-page[data-theme] .wd-input-wrap input:-webkit-autofill:active {
+  padding-left: 14px !important;
+  padding-inline-start: 14px !important;
   -webkit-text-fill-color: var(--wd-autofill-text) !important;
   -webkit-box-shadow: 0 0 0 1000px var(--wd-autofill-bg) inset !important;
   box-shadow: 0 0 0 1000px var(--wd-autofill-bg) inset !important;
   transition: background-color 9999s ease-out 0s;
   caret-color: var(--wd-primary);
 }
-.wd-login-page .wd-input-wrap input:autofill {
-  padding-left: 44px !important; padding-inline-start: 44px !important;
+#root .wd-login-page[data-theme] .wd-input-wrap input:autofill {
+  padding-left: 14px !important;
+  padding-inline-start: 14px !important;
   color: var(--wd-autofill-text) !important;
   background: var(--wd-autofill-bg) !important;
 }
@@ -267,6 +300,7 @@
 .wd-login-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -2px; min-height: 24px; }
 .wd-remember { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--wd-muted-2); cursor: pointer; user-select: none; }
 .wd-remember input { width: 18px; height: 18px; margin: 0; accent-color: var(--wd-primary); cursor: pointer; flex-shrink: 0; }
+.wd-login-page[data-theme="dark"] .wd-remember input { color-scheme: dark; }
 .wd-link-btn, .wd-back-link {
   background: transparent; border: 0; padding: 0; color: var(--wd-primary); font-size: 13px; font-weight: 600;
   cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; line-height: 1.4;
@@ -366,13 +400,13 @@
   .wd-login-page *, .wd-login-page *::before, .wd-login-page *::after { animation: none !important; transition: none !important; }
 }
 
-/* Password field only: remove the 44px left gap when autofilled */
-.wd-login-page .wd-input-wrap input[type="password"],
-.wd-login-page .wd-input-wrap input[type="password"]:-webkit-autofill,
-.wd-login-page .wd-input-wrap input[type="password"]:-webkit-autofill:hover,
-.wd-login-page .wd-input-wrap input[type="password"]:-webkit-autofill:focus,
-.wd-login-page .wd-input-wrap input[type="password"]:-webkit-autofill:active,
-.wd-login-page .wd-input-wrap input[type="password"]:autofill {
+/* Password field only: keep room for the eye icon on right and 14px left padding */
+#root .wd-login-page[data-theme] .wd-input-wrap input[type="password"],
+#root .wd-login-page[data-theme] .wd-input-wrap input[type="password"]:-webkit-autofill,
+#root .wd-login-page[data-theme] .wd-input-wrap input[type="password"]:-webkit-autofill:hover,
+#root .wd-login-page[data-theme] .wd-input-wrap input[type="password"]:-webkit-autofill:focus,
+#root .wd-login-page[data-theme] .wd-input-wrap input[type="password"]:-webkit-autofill:active,
+#root .wd-login-page[data-theme] .wd-input-wrap input[type="password"]:autofill {
   padding-left: 14px !important;
   padding-inline-start: 14px !important;
   padding-right: 46px !important;      /* keeps room for the eye icon */

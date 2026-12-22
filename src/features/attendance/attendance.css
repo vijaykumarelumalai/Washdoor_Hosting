@@ -375,6 +375,35 @@
   white-space: nowrap;
 }
 
+.att-head-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink) !important;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+
+.att-count-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* cards */
 .att-card {
   padding: 18px 20px;
@@ -382,6 +411,11 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: var(--shadow);
+}
+
+.att:not(.staff-root):not(.exp-root) .att-card > header {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }
 
 .att-card > header {
@@ -1856,6 +1890,34 @@
 
 .att-register-filters .att-form {
   margin-bottom: 0;
+  gap: 10px;
+}
+
+.att-register-search,
+.att-activity-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.att-register-search svg,
+.att-activity-search svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--mut);
+  pointer-events: none;
+}
+
+.att-register-search input,
+.att-activity-search input {
+  width: 100%;
+  padding-left: 32px;
+}
+
+.att-activity-search {
+  min-width: 220px;
 }
 
 .att-register-table table {

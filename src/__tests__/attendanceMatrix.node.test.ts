@@ -30,7 +30,6 @@ const {
   dayClosureKey,
   isDayClosed,
   getDayClosure,
-  empOf,
   shiftOf,
 } = await import('../features/attendance/attendanceEngine.ts');
 
@@ -70,15 +69,15 @@ test('getMatrixCellStatus maps Present (X), Absent (A), Half-day (/), and No Ent
   assert.equal(a.status, 'Absent');
   assert.equal(h.symbol, '/');
   assert.equal(h.status, 'Half-day');
-  assert.equal(emptyFuture.symbol, '?');
+  assert.equal(emptyFuture.symbol, '—');
   assert.equal(emptyFuture.status, 'No Entry');
-  assert.equal(emptyUnrecordedPast.symbol, '?');
+  assert.equal(emptyUnrecordedPast.symbol, '—');
   assert.equal(emptyUnrecordedPast.status, 'No Entry');
-  assert.equal(otherSameDateAsPresent.symbol, '?');
+  assert.equal(otherSameDateAsPresent.symbol, '—');
   assert.equal(otherSameDateAsPresent.status, 'No Entry');
-  assert.equal(otherSameDateAsAbsent.symbol, '?');
+  assert.equal(otherSameDateAsAbsent.symbol, '—');
   assert.equal(otherSameDateAsAbsent.status, 'No Entry');
-  assert.equal(otherPastUnmarked.symbol, '?');
+  assert.equal(otherPastUnmarked.symbol, '—');
   assert.equal(otherPastUnmarked.status, 'No Entry');
 });
 

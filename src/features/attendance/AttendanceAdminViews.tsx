@@ -135,7 +135,7 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
   return (
     <>
       <div className="att-grid2">
-        <Card title="Default weekly off days">
+        <Card title="Default weekly off days" icon={<Icon name="holidays" size={16} />}>
           <div className="att-chips">
             {DAYS.map((n, i) => (
               <label key={n} className={db.settings.weeklyOff.includes(i) ? 'on' : ''}>
@@ -147,6 +147,7 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
 
         <Card
           title="Employee-wise weekly off"
+          icon={<Icon name="daily" size={16} />}
           right={<EmpSelect db={db} value={selectedEmpOffId} onChange={setEmpOffId} />}
         >
           <div className="att-chips">
@@ -179,7 +180,7 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
       </div>
 
       <div className="att-grid2">
-        <Card title="Public & festival holidays" right={holCols.control}>
+        <Card title="Public & festival holidays" icon={<Icon name="holidays" size={16} />} right={holCols.control}>
           <div className="att-form">
             <Fld label="Date"><input type="date" value={h.date} onChange={e => setH({ ...h, date: e.target.value })} /></Fld>
             <Fld label="Holiday name"><input value={h.name} onChange={e => setH({ ...h, name: e.target.value })} placeholder="e.g. Pongal, Republic Day" /></Fld>
@@ -577,7 +578,7 @@ export function Branches({ db }: ViewProps): ReactNode {
 
   return (
     <>
-      <Card title="Branches & employee branch assignments">
+      <Card title="Branches & employee branch assignments" icon={<Icon name="branches" size={16} />}>
         <p className="att-note">
           Branches (stores) and employee primary branch assignments are managed centrally in Store Settings and Staff Management.
         </p>
@@ -585,6 +586,7 @@ export function Branches({ db }: ViewProps): ReactNode {
 
       <Card
         title="Branch-wise attendance summary"
+        icon={<Icon name="branches" size={16} />}
         right={
           <div className="att-inline">
             {branchCols.control}
@@ -610,6 +612,7 @@ export function Branches({ db }: ViewProps): ReactNode {
 
       <Card
         title="Department-wise attendance"
+        icon={<Icon name="daily" size={16} />}
         right={
           <div className="att-inline">
             {deptCols.control}
@@ -1311,13 +1314,18 @@ export function Activity({ db }: ViewProps): ReactNode {
   return (
     <Card
       title="Activity & audit history"
+      icon={<Icon name="activity" size={16} />}
       right={
         <div className="att-inline">
+          <span className="att-count-pill">{filtered.length} logs</span>
           {activityCols.control}
           <select value={cat} onChange={e => setCat(e.target.value as '' | ActivityCategory)} aria-label="Filter activity by category">
             {categories.map(c => <option key={c || 'all'} value={c}>{c || 'All categories'}</option>)}
           </select>
-          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search logs, reason, actor..." aria-label="Filter activity history" />
+          <div className="att-activity-search">
+            <Icon name="search" size={14} />
+            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search logs, reason, actor..." aria-label="Filter activity history" />
+          </div>
         </div>
       }
     >
