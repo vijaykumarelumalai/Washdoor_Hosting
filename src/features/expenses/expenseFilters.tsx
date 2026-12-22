@@ -401,7 +401,10 @@ export function ColumnFilterPopover<K extends string = RegisterColumnKey>({
   const [err, setErr] = useState('');
   const popRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number }>(() => {
-    const rect = anchorEl.getBoundingClientRect();
+    const rect = anchorEl?.getBoundingClientRect?.();
+    if (!rect) {
+      return { top: 0, left: 8, width: 260, maxHeight: 300 };
+    }
     const width = Math.min(284, Math.max(220, window.innerWidth - 16));
     const left = Math.min(Math.max(8, rect.left - 8), window.innerWidth - width - 8);
     const spaceBelow = window.innerHeight - rect.bottom - 12;
@@ -414,8 +417,8 @@ export function ColumnFilterPopover<K extends string = RegisterColumnKey>({
 
   useEffect(() => {
     const updatePosition = (): void => {
-      const rect = anchorEl.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) {
+      const rect = anchorEl?.getBoundingClientRect?.();
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
         onClose();
         return;
       }
@@ -433,7 +436,7 @@ export function ColumnFilterPopover<K extends string = RegisterColumnKey>({
 
     const onDown = (ev: MouseEvent): void => {
       const target = ev.target as Node | null;
-      if (anchorEl.contains(target) || popRef.current?.contains(target)) return;
+      if (anchorEl?.contains?.(target) || popRef.current?.contains(target)) return;
       onClose();
     };
     const onKey = (ev: KeyboardEvent): void => {

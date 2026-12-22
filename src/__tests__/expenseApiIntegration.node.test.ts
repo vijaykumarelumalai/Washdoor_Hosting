@@ -593,3 +593,17 @@ test('computeExpenseStats separates Store vs Business/Owner expenses and Cash/Ba
   assert.match(pageSrc, /Store Cash & Bank Outflow/);
   assert.match(pageSrc, /Owner Cash & Bank Outflow/);
 });
+
+test('Expenses Activity History column filter captures currentTarget synchronously and ColumnFilterPopover guards null anchorEl', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
+  const filterSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/expenseFilters.tsx'), 'utf8');
+
+  assert.doesNotMatch(
+    pageSrc,
+    /setOpenActColFilter\(\s*prev\s*=>[\s\S]{0,120}ev\.currentTarget/,
+    'ev.currentTarget must be captured before setOpenActColFilter functional updater'
+  );
+  assert.match(pageSrc, /const btn = ev\.currentTarget;\s*setOpenActColFilter/);
+  assert.match(filterSrc, /anchorEl\?\.getBoundingClientRect\?\.\(\)/);
+});

@@ -11,7 +11,6 @@ import {
   deleteExpenseAttachment,
   deleteSubcategory,
   downloadExpenseAttachment,
-  exportExpenseReportCsv,
   exportExpensesCsv,
   finalizePeriod,
   getClosingAudit,
@@ -1711,44 +1710,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     }
   };
 
-  const handleExportReportExpensesCsv = async (): Promise<void> => {
-    try {
-      const branchId =
-        repApplied.store && repApplied.store !== BUSINESS_SCOPE_ID ? repApplied.store : undefined;
-      const scope =
-        repApplied.store === BUSINESS_SCOPE_ID ? 'Business' : repApplied.scope || undefined;
-      const blob = await exportExpensesCsv({
-        from: repApplied.from || undefined,
-        to: repApplied.to || undefined,
-        branchId,
-        scope,
-        categoryId: repApplied.categoryId || undefined,
-        subcategoryId: repApplied.subcategoryId || undefined,
-        paidVia: repApplied.paidVia || undefined,
-        status: repApplied.status || undefined,
-        q: repApplied.q.trim() || undefined,
-      });
-      triggerBlobDownload(blob, `expense_report_${repApplied.from}_${repApplied.to}.csv`);
-    } catch (err) {
-      setToast(extractExpenseApiError(err, 'Failed to export report CSV.').message);
-    }
-  };
-
-  const handleExportReportSummaryCsv = async (): Promise<void> => {
-    try {
-      const branchId =
-        repApplied.store && repApplied.store !== BUSINESS_SCOPE_ID ? repApplied.store : undefined;
-      const blob = await exportExpenseReportCsv({
-        from: repApplied.from || undefined,
-        to: repApplied.to || undefined,
-        branchId,
-      });
-      triggerBlobDownload(blob, `expense_summary_${repApplied.from}_${repApplied.to}.csv`);
-    } catch (err) {
-      setToast(extractExpenseApiError(err, 'Failed to export summary CSV.').message);
-    }
-  };
-
   const currentTitle = TABS.find(t => t.key === tab)?.label || 'Expenses';
   const currentDesc = TABS.find(t => t.key === tab)?.desc || '';
 
@@ -2844,6 +2805,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
           <>
             <div className="exp-inline-form wrap">
               <input
+                className="exp-inline-code"
                 value={catCode}
                 maxLength={40}
                 onChange={e => setCatCode(e.target.value)}
@@ -2958,6 +2920,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 ))}
               </select>
               <input
+                className="exp-inline-code"
                 value={subCode}
                 maxLength={40}
                 onChange={e => setSubCode(e.target.value)}
@@ -3614,26 +3577,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 <button
                   type="button"
                   className="mini exp-report-btn"
-                  disabled={repLoading}
-                  onClick={() => void handleExportReportExpensesCsv()}
-                  title="Download Expense Rows CSV"
-                >
-                  <Icon name="download" size={14} />
-                  <span>Export Rows CSV</span>
-                </button>
-                <button
-                  type="button"
-                  className="mini exp-report-btn"
-                  disabled={repLoading}
-                  onClick={() => void handleExportReportSummaryCsv()}
-                  title="Download Expense Summary CSV"
-                >
-                  <Icon name="download" size={14} />
-                  <span>Export Summary CSV</span>
-                </button>
-                <button
-                  type="button"
-                  className="mini exp-report-btn"
                   disabled={repLoading || (!reportFiltered.length && !repSummary)}
                   onClick={handleExportReportExcel}
                   title="Download Expense Report Excel (.xlsx)"
@@ -3873,9 +3816,10 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             aria-expanded={isOpen}
             aria-haspopup="dialog"
             title={active ? `${label} filter active` : `Filter ${label}`}
-            onClick={ev =>
-              setOpenActColFilter(prev => (prev?.col === colKey ? null : { col: colKey, anchorEl: ev.currentTarget }))
-            }
+            onClick={ev => {
+              const btn = ev.currentTarget;
+              setOpenActColFilter(prev => (prev?.col === colKey ? null : { col: colKey, anchorEl: btn }));
+            }}
           >
             <FilterFunnelIcon active={active} />
           </button>
