@@ -39,9 +39,10 @@ test('formatDateDDMMYYYY converts ISO YYYY-MM-DD to DD-MM-YYYY', () => {
   assert.equal(formatDateDDMMYYYY('2026-01-03'), '03-01-2026');
 });
 
-test('getMatrixCellStatus maps Present (X), Absent (A), Half-day (/), and No Entry (—)', () => {
+test('getMatrixCellStatus maps Present (X), Absent (A), Half-day (/), and No Entry (-) only for explicit records', () => {
   const db = seed();
   const emp = db.employees[0];
+  const other = db.employees[1];
   const today = '2026-12-08';
 
   const withRecDb = {
@@ -58,6 +59,10 @@ test('getMatrixCellStatus maps Present (X), Absent (A), Half-day (/), and No Ent
   const h = getMatrixCellStatus(withRecDb, emp, '2026-12-03', today);
   const emptyFuture = getMatrixCellStatus(withRecDb, emp, '2026-12-25', today);
   const emptyUnrecordedPast = getMatrixCellStatus(withRecDb, emp, '2026-11-15', today);
+  // Another employee has no record for a date where emp DOES have a record: must remain No Entry (never auto-Absent).
+  const otherSameDateAsPresent = getMatrixCellStatus(withRecDb, other, '2026-12-01', today);
+  const otherSameDateAsAbsent = getMatrixCellStatus(withRecDb, other, '2026-12-02', today);
+  const otherPastUnmarked = getMatrixCellStatus(withRecDb, other, '2026-05-10', '2026-12-08');
 
   assert.equal(p.symbol, 'X');
   assert.equal(p.status, 'Present');
@@ -65,10 +70,16 @@ test('getMatrixCellStatus maps Present (X), Absent (A), Half-day (/), and No Ent
   assert.equal(a.status, 'Absent');
   assert.equal(h.symbol, '/');
   assert.equal(h.status, 'Half-day');
-  assert.equal(emptyFuture.symbol, '—');
+  assert.equal(emptyFuture.symbol, '?');
   assert.equal(emptyFuture.status, 'No Entry');
-  assert.equal(emptyUnrecordedPast.symbol, '—');
+  assert.equal(emptyUnrecordedPast.symbol, '?');
   assert.equal(emptyUnrecordedPast.status, 'No Entry');
+  assert.equal(otherSameDateAsPresent.symbol, '?');
+  assert.equal(otherSameDateAsPresent.status, 'No Entry');
+  assert.equal(otherSameDateAsAbsent.symbol, '?');
+  assert.equal(otherSameDateAsAbsent.status, 'No Entry');
+  assert.equal(otherPastUnmarked.symbol, '?');
+  assert.equal(otherPastUnmarked.status, 'No Entry');
 });
 
 test('monthRange and range generate full month date columns dynamically', () => {

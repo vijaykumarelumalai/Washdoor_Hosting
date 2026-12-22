@@ -742,9 +742,8 @@ export function getMatrixCellStatus(
     }
     return { symbol: 'X', status: 'Present', tone: 'present', detail };
   }
-  if (date <= today && detail.label === 'Absent' && db.records.some(r => r.date === date)) {
-    return { symbol: 'A', status: 'Absent', tone: 'absent', detail };
-  }
+  // Never auto-convert an unmarked employee to Absent. Absence is shown only when
+  // an explicit Absent record exists (handled above). Unmarked past/future dates remain No Entry.
   return { symbol: '—', status: 'No Entry', tone: 'empty', detail };
 }
 
@@ -892,27 +891,27 @@ export function upsertOvertimeRequest(
     resolvedStatus === 'Pending'
       ? undefined
       : (existing?.status === resolvedStatus && existing?.decidedAt
-          ? existing.decidedAt
-          : new Date().toLocaleString());
+        ? existing.decidedAt
+        : new Date().toLocaleString());
   const nextItem: OvertimeRequest = existing
     ? {
-        ...existing,
-        minutes: req.minutes,
-        reason: cleanReason,
-        status: resolvedStatus,
-        decisionReason: nextDecisionReason,
-        decidedAt: nextDecidedAt,
-      }
+      ...existing,
+      minutes: req.minutes,
+      reason: cleanReason,
+      status: resolvedStatus,
+      decisionReason: nextDecisionReason,
+      decidedAt: nextDecidedAt,
+    }
     : {
-        id: uid(),
-        empId: req.empId,
-        date: req.date,
-        minutes: req.minutes,
-        reason: cleanReason,
-        status: resolvedStatus,
-        decisionReason: nextDecisionReason,
-        decidedAt: nextDecidedAt,
-      };
+      id: uid(),
+      empId: req.empId,
+      date: req.date,
+      minutes: req.minutes,
+      reason: cleanReason,
+      status: resolvedStatus,
+      decisionReason: nextDecisionReason,
+      decidedAt: nextDecidedAt,
+    };
   return {
     ...d,
     otRequests: [nextItem, ...remaining],

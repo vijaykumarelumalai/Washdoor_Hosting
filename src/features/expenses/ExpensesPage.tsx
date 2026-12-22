@@ -3150,7 +3150,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               {closingLoading ? 'Loading...' : 'Refresh'}
             </button>
           </div>
-          <div className="att-inline">
+          {/* <div className="att-inline">
             {perms.canUpdate && (
               <button
                 type="button"
@@ -3179,7 +3179,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             >
               {isFinalized ? 'Finalized' : isDayLocked ? 'Unlock Day' : 'Lock Day'}
             </button>
-          </div>
+          </div> */}
         </div>
 
         {closingError && (
@@ -3232,7 +3232,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
           </div>
         </Card>
 
-        <Card
+        {/* <Card
           title="Lock / Audit"
           icon={<Icon name="activity" size={18} />}
           right={<div className="att-inline">{lockAuditCols.control}</div>}
@@ -3256,9 +3256,9 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             )}
             empty="No lock/unlock audit events recorded for this date yet."
           />
-        </Card>
+        </Card> */}
 
-        <Card
+        {/* <Card
           title="Financial Period Finalization"
           icon={<Icon name="lock" size={18} />}
           right={periodCols.control}
@@ -3318,7 +3318,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             )}
             empty="No finalized periods recorded."
           />
-        </Card>
+        </Card> */}
       </>
     );
   };

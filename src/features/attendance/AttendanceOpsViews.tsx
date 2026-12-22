@@ -840,9 +840,9 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
             const refDate = applied.from === applied.to
               ? applied.from
               : (today >= applied.from && today <= applied.to ? today : applied.to);
-            const hasAnyInPeriod = dates.some(d => getMatrixCellStatus(db, e, d, today).status !== 'No Entry');
             const refDay = dayStatus(db, e, refDate);
-            const rowStatusLabel = !hasAnyInPeriod && !refDay.rec && !refDay.leave ? 'No Entry' : refDay.label;
+            // Do not auto-mark unmarked employees as Absent; only explicit records/leaves/holidays/week-offs carry a status.
+            const rowStatusLabel = (!refDay.rec && refDay.label === 'Absent') ? 'No Entry' : refDay.label;
             const empShift = shiftOf(db, e);
             const empReqMin = requiredShiftMinutes(db, e);
             const dateCells = dates.map(d => {
