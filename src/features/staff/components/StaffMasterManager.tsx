@@ -45,9 +45,7 @@ export default function StaffMasterManager({ showToast }) {
   const loadRecords = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const res = isPickup
-      ? await fetchAllPickupDeliveryMaster()
-      : await fetchAllStaffMaster();
+    const res = isPickup ? await fetchAllPickupDeliveryMaster() : await fetchAllStaffMaster();
     setLoading(false);
     if (res.error) {
       setError(res.error);
@@ -94,7 +92,7 @@ export default function StaffMasterManager({ showToast }) {
     setZone(rec.zone || '');
     setCity(rec.city || '');
     setPhone(rec.phone || '');
-    setExtraField(isPickup ? (rec.vehicleInfo || '') : (rec.role || 'Counter Staff'));
+    setExtraField(isPickup ? rec.vehicleInfo || '' : rec.role || 'Counter Staff');
     setStatus(rec.status || 'Active');
   };
 
@@ -130,7 +128,9 @@ export default function StaffMasterManager({ showToast }) {
       city: city.trim(),
       phone: phone.trim(),
       status,
-      ...(isPickup ? { vehicleInfo: extraField.trim() } : { role: extraField.trim() || 'Counter Staff' }),
+      ...(isPickup
+        ? { vehicleInfo: extraField.trim() }
+        : { role: extraField.trim() || 'Counter Staff' }),
     };
 
     const res = isPickup
@@ -149,9 +149,7 @@ export default function StaffMasterManager({ showToast }) {
         : `✅ Added ${payload.name} (${payload.uniqueId}) to ${isPickup ? 'Pickup & Delivery Master' : 'Staff Master'}`
     );
 
-    const refreshed = isPickup
-      ? await fetchAllPickupDeliveryMaster()
-      : await fetchAllStaffMaster();
+    const refreshed = isPickup ? await fetchAllPickupDeliveryMaster() : await fetchAllStaffMaster();
     const nextList = refreshed.data || [];
     setRecords(nextList);
     resetForm(nextList);
@@ -173,19 +171,34 @@ export default function StaffMasterManager({ showToast }) {
     if (!q) return records;
     return records.filter(
       (r) =>
-        String(r.name || '').toLowerCase().includes(q) ||
-        String(r.uniqueId || '').toLowerCase().includes(q) ||
-        String(r.zone || '').toLowerCase().includes(q)
+        String(r.name || '')
+          .toLowerCase()
+          .includes(q) ||
+        String(r.uniqueId || '')
+          .toLowerCase()
+          .includes(q) ||
+        String(r.zone || '')
+          .toLowerCase()
+          .includes(q)
     );
   }, [records, searchTerm]);
 
   return (
     <div className="settings-card-section">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          flexWrap: 'wrap',
+          gap: '12px',
+        }}
+      >
         <div>
           <h2 className="settings-section-title">Staff &amp; Pickup/Delivery Master</h2>
           <p className="settings-section-subtitle" style={{ marginBottom: '12px' }}>
-            Create and manage active staff and pickup/delivery employees shown in the Create Order modal dropdowns.
+            Create and manage active staff and pickup/delivery employees shown in the Create Order
+            modal dropdowns.
           </p>
         </div>
 
@@ -250,7 +263,14 @@ export default function StaffMasterManager({ showToast }) {
           background: 'rgba(37, 99, 235, 0.03)',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '12px',
+          }}
+        >
           <strong style={{ fontSize: '14px' }}>
             {editingId
               ? `Edit ${isPickup ? 'Pickup & Delivery Person' : 'Staff Member'}`
@@ -367,25 +387,31 @@ export default function StaffMasterManager({ showToast }) {
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '14px' }}>
-          <button
-            type="submit"
-            className="settings-save-btn"
-            disabled={saving}
-          >
+          <button type="submit" className="settings-save-btn" disabled={saving}>
             {saving
               ? 'Saving...'
               : editingId
-              ? 'Update Record'
-              : `+ Save ${isPickup ? 'Pickup Person' : 'Staff Member'}`}
+                ? 'Update Record'
+                : `+ Save ${isPickup ? 'Pickup Person' : 'Staff Member'}`}
           </button>
         </div>
       </form>
 
       {/* Existing Records List */}
       <div style={{ marginTop: '20px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '10px', flexWrap: 'wrap' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            marginBottom: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
           <strong style={{ fontSize: '14px' }}>
-            {isPickup ? 'Pickup & Delivery Master Records' : 'Staff Master Records'} ({filteredRecords.length})
+            {isPickup ? 'Pickup & Delivery Master Records' : 'Staff Master Records'} (
+            {filteredRecords.length})
           </strong>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             <input
@@ -408,8 +434,17 @@ export default function StaffMasterManager({ showToast }) {
         </div>
 
         {error ? (
-          <div style={{ padding: '14px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', fontSize: '13px' }}>
-            ⚠️ {error} — Make sure you ran <code>supabase/staff_and_pickup_master.sql</code> in Supabase SQL Editor.
+          <div
+            style={{
+              padding: '14px',
+              borderRadius: '10px',
+              background: 'rgba(239, 68, 68, 0.1)',
+              color: '#ef4444',
+              fontSize: '13px',
+            }}
+          >
+            ⚠️ {error} — Make sure you ran <code>supabase/staff_and_pickup_master.sql</code> in
+            Supabase SQL Editor.
           </div>
         ) : loading ? (
           <div style={{ padding: '18px', textAlign: 'center', fontSize: '13px', opacity: 0.75 }}>
@@ -420,14 +455,22 @@ export default function StaffMasterManager({ showToast }) {
             No records found. Use the form above to add one.
           </div>
         ) : (
-          <div style={{ overflowX: 'auto', border: '1px solid rgba(148, 163, 184, 0.25)', borderRadius: '10px' }}>
+          <div
+            style={{
+              overflowX: 'auto',
+              border: '1px solid rgba(148, 163, 184, 0.25)',
+              borderRadius: '10px',
+            }}
+          >
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
               <thead>
                 <tr style={{ background: 'rgba(148, 163, 184, 0.1)', textAlign: 'left' }}>
                   <th style={{ padding: '10px 12px' }}>{isPickup ? 'Employee ID' : 'Staff ID'}</th>
                   <th style={{ padding: '10px 12px' }}>Name</th>
                   <th style={{ padding: '10px 12px' }}>Zone</th>
-                  <th style={{ padding: '10px 12px' }}>{isPickup ? 'Vehicle / City' : 'Role / City'}</th>
+                  <th style={{ padding: '10px 12px' }}>
+                    {isPickup ? 'Vehicle / City' : 'Role / City'}
+                  </th>
                   <th style={{ padding: '10px 12px' }}>Status</th>
                   <th style={{ padding: '10px 12px', textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -435,9 +478,14 @@ export default function StaffMasterManager({ showToast }) {
               <tbody>
                 {filteredRecords.map((rec) => {
                   const isActive = rec.status === 'Active';
-                  const meta = [isPickup ? rec.vehicleInfo : rec.role, rec.city].filter(Boolean).join(' • ') || '—';
+                  const meta =
+                    [isPickup ? rec.vehicleInfo : rec.role, rec.city].filter(Boolean).join(' • ') ||
+                    '—';
                   return (
-                    <tr key={rec.id || rec.uniqueId} style={{ borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
+                    <tr
+                      key={rec.id || rec.uniqueId}
+                      style={{ borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}
+                    >
                       <td style={{ padding: '10px 12px', fontWeight: 700 }}>{rec.uniqueId}</td>
                       <td style={{ padding: '10px 12px', fontWeight: 600 }}>{rec.name}</td>
                       <td style={{ padding: '10px 12px' }}>{rec.zone}</td>
@@ -450,14 +498,18 @@ export default function StaffMasterManager({ showToast }) {
                             borderRadius: '999px',
                             fontSize: '11.5px',
                             fontWeight: 700,
-                            background: isActive ? 'rgba(22, 163, 74, 0.14)' : 'rgba(148, 163, 184, 0.2)',
+                            background: isActive
+                              ? 'rgba(22, 163, 74, 0.14)'
+                              : 'rgba(148, 163, 184, 0.2)',
                             color: isActive ? '#16a34a' : '#64748b',
                           }}
                         >
                           {rec.status}
                         </span>
                       </td>
-                      <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <td
+                        style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}
+                      >
                         <button
                           type="button"
                           onClick={() => handleEdit(rec)}

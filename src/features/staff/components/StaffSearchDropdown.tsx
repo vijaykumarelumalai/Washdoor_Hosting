@@ -134,8 +134,12 @@ export default function StaffSearchDropdown({
     const q = isSearching ? searchQuery.trim().toLowerCase() : '';
     if (!q) return options;
     return options.filter((opt) => {
-      const nameMatch = String(opt.name || '').toLowerCase().includes(q);
-      const idMatch = String(opt.uniqueId || '').toLowerCase().includes(q);
+      const nameMatch = String(opt.name || '')
+        .toLowerCase()
+        .includes(q);
+      const idMatch = String(opt.uniqueId || '')
+        .toLowerCase()
+        .includes(q);
       return nameMatch || idMatch;
     });
   }, [options, isSearching, searchQuery]);
@@ -285,7 +289,9 @@ export default function StaffSearchDropdown({
   return (
     <div className="staff-dropdown-wrap" ref={containerRef}>
       <div className={`staff-dropdown-box ${isOpen ? 'open' : ''}`}>
-        <span className={`staff-dropdown-leading-icon ${variant === 'pickup' ? 'is-pickup' : 'is-staff'}`}>
+        <span
+          className={`staff-dropdown-leading-icon ${variant === 'pickup' ? 'is-pickup' : 'is-staff'}`}
+        >
           <LeadingIcon />
         </span>
 
@@ -318,7 +324,16 @@ export default function StaffSearchDropdown({
             onMouseDown={(e) => e.preventDefault()}
             onClick={handleClear}
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
@@ -352,93 +367,95 @@ export default function StaffSearchDropdown({
         </button>
       </div>
 
-      {isOpen && createPortal(
-        <div
-          id={`${id}-listbox`}
-          role="listbox"
-          ref={listRef}
-          className="staff-dropdown-menu"
-          style={menuStyle || undefined}
-        >
-          {loading ? (
-            <div className="staff-dropdown-state">
-              <span className="staff-dropdown-spinner" aria-hidden="true" />
-              <span>Loading active records...</span>
-            </div>
-          ) : error ? (
-            <div className="staff-dropdown-state is-error">
-              <span>{error}</span>
-              {onRetry && (
+      {isOpen &&
+        createPortal(
+          <div
+            id={`${id}-listbox`}
+            role="listbox"
+            ref={listRef}
+            className="staff-dropdown-menu"
+            style={menuStyle || undefined}
+          >
+            {loading ? (
+              <div className="staff-dropdown-state">
+                <span className="staff-dropdown-spinner" aria-hidden="true" />
+                <span>Loading active records...</span>
+              </div>
+            ) : error ? (
+              <div className="staff-dropdown-state is-error">
+                <span>{error}</span>
+                {onRetry && (
+                  <button
+                    type="button"
+                    className="staff-dropdown-action-btn"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onRetry}
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            ) : options.length === 0 ? (
+              <div className="staff-dropdown-state">
+                <span>{emptyMessage}</span>
+              </div>
+            ) : filteredOptions.length === 0 ? (
+              <div className="staff-dropdown-state">
+                <span>No matches for &ldquo;{searchQuery}&rdquo;</span>
                 <button
                   type="button"
                   className="staff-dropdown-action-btn"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={onRetry}
+                  onClick={() => {
+                    setIsSearching(false);
+                    setSearchQuery('');
+                    inputRef.current?.focus();
+                  }}
                 >
-                  Retry
+                  Show all
                 </button>
-              )}
-            </div>
-          ) : options.length === 0 ? (
-            <div className="staff-dropdown-state">
-              <span>{emptyMessage}</span>
-            </div>
-          ) : filteredOptions.length === 0 ? (
-            <div className="staff-dropdown-state">
-              <span>No matches for &ldquo;{searchQuery}&rdquo;</span>
-              <button
-                type="button"
-                className="staff-dropdown-action-btn"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setIsSearching(false);
-                  setSearchQuery('');
-                  inputRef.current?.focus();
-                }}
-              >
-                Show all
-              </button>
-            </div>
-          ) : (
-            filteredOptions.map((item, idx) => {
-              const isSelected = selectedOption
-                ? selectedOption.uniqueId === item.uniqueId
-                : String(value) === String(item.uniqueId);
-              const isHighlighted = idx === highlightedIndex;
-              const accentClass = variant === 'pickup'
-                ? PICKUP_ACCENTS[idx % PICKUP_ACCENTS.length]
-                : (isSelected ? 'accent-primary' : 'accent-staff');
-              const zoneMeta = item.city ? `${item.zone} • ${item.city}` : item.zone;
+              </div>
+            ) : (
+              filteredOptions.map((item, idx) => {
+                const isSelected = selectedOption
+                  ? selectedOption.uniqueId === item.uniqueId
+                  : String(value) === String(item.uniqueId);
+                const isHighlighted = idx === highlightedIndex;
+                const accentClass =
+                  variant === 'pickup'
+                    ? PICKUP_ACCENTS[idx % PICKUP_ACCENTS.length]
+                    : isSelected
+                      ? 'accent-primary'
+                      : 'accent-staff';
+                const zoneMeta = item.city ? `${item.zone} • ${item.city}` : item.zone;
 
-              return (
-                <button
-                  key={item.uniqueId || item.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  className={`staff-dropdown-option ${isSelected ? 'selected' : ''} ${isHighlighted ? 'highlighted' : ''}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setHighlightedIndex(idx)}
-                  onClick={() => handleSelect(item)}
-                >
-                  <span className={`staff-dropdown-avatar ${accentClass}`}>
-                    <LeadingIcon />
-                  </span>
-                  <span className="staff-dropdown-option-text">
-                    <span className="staff-dropdown-option-title">
-                      {item.name} ({item.uniqueId})
+                return (
+                  <button
+                    key={item.uniqueId || item.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    className={`staff-dropdown-option ${isSelected ? 'selected' : ''} ${isHighlighted ? 'highlighted' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    onClick={() => handleSelect(item)}
+                  >
+                    <span className={`staff-dropdown-avatar ${accentClass}`}>
+                      <LeadingIcon />
                     </span>
-                    <span className="staff-dropdown-option-sub">
-                      {zoneMeta || 'Active'}
+                    <span className="staff-dropdown-option-text">
+                      <span className="staff-dropdown-option-title">
+                        {item.name} ({item.uniqueId})
+                      </span>
+                      <span className="staff-dropdown-option-sub">{zoneMeta || 'Active'}</span>
                     </span>
-                  </span>
-                </button>
-              );
-            })
-          )}
-        </div>,
-        document.body
-      )}
+                  </button>
+                );
+              })
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

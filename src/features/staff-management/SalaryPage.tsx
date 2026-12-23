@@ -4,6 +4,7 @@ import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
 import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
 import StaffSelect from './StaffSelect';
+import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import {
   cleanPhoneInput,
@@ -100,7 +101,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
   const bankMiss = staff.length - bankOk;
   const shown = staff.filter(s =>
     (!onlyMissing || !hasBank(s)) &&
-    (!q || (s.name + s.code).toLowerCase().includes(q.toLowerCase()))
+    matchesSearch(q, [s.name, s.code, s.salaryType, s.baseSalary, money(s.baseSalary, s.salaryType), s.pfApplicable === 'Yes' ? 'PF' : '', s.esiApplicable === 'Yes' ? 'ESI' : '', s.bankName || 'Not added', displayAccountNo(s.accountNo), s.ifsc, s.upiId])
   );
   const editing = staff.find(s => s.id === editId);
 

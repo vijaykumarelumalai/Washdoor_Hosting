@@ -8,6 +8,7 @@ import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import { useOrg } from './orgStore';
 import { staffBranchLabel } from './staffApiAdapter';
 import StaffSelect from './StaffSelect';
+import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffDocument, StaffMember } from './staff.types';
 
@@ -102,7 +103,7 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
     (!dept || r.s.dept === dept) &&
     (!branch || r.s.branchId === branch) &&
     (!st || r.status === st) &&
-    (!q || (r.s.name + r.s.code + r.type + (r.doc?.fileName ?? '')).toLowerCase().includes(q.toLowerCase()))
+    matchesSearch(q, [r.s.name, r.s.code, r.type, r.doc?.fileName, r.doc?.expiry, r.doc?.expiry?.split('-').reverse().join('-'), r.status, t(DOC_STATUS_KEYS[r.status] || r.status, r.status)])
   );
   const hasFilter = Boolean(q || docType || dept || branch || st);
   const clearFilters = (): void => {

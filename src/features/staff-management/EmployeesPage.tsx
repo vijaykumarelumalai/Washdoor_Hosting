@@ -7,6 +7,7 @@ import { nextStaffCode, useStaff } from './staffStore';
 import EmployeeForm from './EmployeeForm';
 import EmployeeViewProfile from './EmployeeViewProfile';
 import StaffSelect from './StaffSelect';
+import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import { useOrg } from './orgStore';
 import { staffBranchLabel } from './staffApiAdapter';
@@ -116,7 +117,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
     (!branch || s.branchId === branch) &&
     (!salType || s.salaryType === salType) &&
     (!status || s.status === status) &&
-    (!q || (s.name + s.code + s.phone).toLowerCase().includes(q.toLowerCase()))
+    matchesSearch(q, [s.name, s.code, s.phone, staffBranchLabel(s.branchId, db, stores), s.role, s.dept, s.salaryType, s.baseSalary, formatMoney(s.baseSalary), s.status, t(STATUS_KEYS[s.status], s.status)])
   );
 
   const exportHead = ['Code', 'Name', 'Branch', 'Designation', 'Department', 'Salary Type', 'Salary', 'Status', 'Phone'];

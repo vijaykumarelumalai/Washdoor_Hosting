@@ -8,6 +8,7 @@ import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
 import { mapStaffAuditDtoToEntry, type AuditEntry } from './auditStore';
 import StaffSelect from './StaffSelect';
+import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 
 let cachedAuditList: AuditEntry[] | null = null;
@@ -93,10 +94,9 @@ export default function AuditPage(): ReactNode {
   };
 
   const actions = [...new Set([...KNOWN_ACTIONS, ...list.map(e => e.action)])];
-  const needle = q.trim().toLowerCase();
   const shown = list.filter(e =>
     (!act || e.action === act) &&
-    (!needle || [e.target, e.detail, e.who, e.action, e.employeeCode ?? ''].join(' ').toLowerCase().includes(needle)),
+    matchesSearch(q, [when(e.at), e.action, e.target, e.detail, e.who, e.employeeCode]),
   );
   const todayKey = toLocalDateKey(new Date());
 

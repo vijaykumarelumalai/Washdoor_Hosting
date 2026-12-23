@@ -16,6 +16,7 @@ import {
 import { staffBranchLabel, toPerformanceRequest } from './staffApiAdapter';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import StaffSelect from './StaffSelect';
+import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffMember } from './staff.types';
 
@@ -121,8 +122,8 @@ export default function PerformancePage({
     if (deptFilter && s.dept !== deptFilter) return false;
     if (q) {
       const bName = staffBranchLabel(s.branchId, attDb, stores);
-      const hay = `${s.name} ${s.code} ${s.dept} ${s.role} ${bName}`.toLowerCase();
-      if (!hay.includes(q.toLowerCase())) return false;
+      const r = reviewOf(s.id);
+      if (!matchesSearch(q, [s.name, s.code, s.dept, s.role, bName, attendanceSummary(s).pctText, r?.orders, r ? `${r.onTime}%` : '', r ? `${displayScore(r).toFixed(1)} · ${grade(displayScore(r))[0]}` : 'Pending'])) return false;
     }
     return true;
   });

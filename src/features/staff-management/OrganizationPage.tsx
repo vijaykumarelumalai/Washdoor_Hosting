@@ -7,6 +7,7 @@ import type { ActFn, AttendanceDb, ViewProps } from '../attendance/attendance.ty
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
+import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import type { CrmLevel } from './orgStore';
 import type { StaffMember } from './staff.types';
@@ -100,7 +101,7 @@ export default function OrganizationPage({
 
   const selected = groups.find(g => g.id === selId) ?? groups[0];
   const members = selected ? staff.filter(s => belongs(s, selected.key)) : [];
-  const shown = members.filter(s => !q || (s.name + s.code).toLowerCase().includes(q.toLowerCase()));
+  const shown = members.filter(s => matchesSearch(q, [s.name, s.code, s.role, s.dept, statusOf(s), kind === 'branches' ? staffBranchLabel(s.branchId, db, org.stores) : '']));
 
   const presentIn = (list: StaffMember[]): number => list.filter(s => PRESENT.includes(statusOf(s))).length;
   const presentNow = presentIn(members);
