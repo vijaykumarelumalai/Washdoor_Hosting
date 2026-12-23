@@ -75,19 +75,24 @@ export async function listAllStaffAuditLogs(
   const items = [...first.items];
   onProgress?.([...items]);
   const totalPages = Math.max(1, first.totalPages ?? 1);
-  const BATCH_SIZE = 5;
+  const BATCH_SIZE = 3;
   for (let start = 2; start <= totalPages; start += BATCH_SIZE) {
     const pageNumbers: number[] = [];
     for (let page = start; page < start + BATCH_SIZE && page <= totalPages; page += 1) {
       pageNumbers.push(page);
     }
-    const batch = await Promise.all(
+    const batch = await Promise.allSettled(
       pageNumbers.map(pageNumber => listStaffAuditLogs({ ...filters, pageNumber, pageSize }, requestOptions)),
     );
-    for (const pageRes of batch) {
-      items.push(...pageRes.items);
+    let anyLoaded = false;
+    for (const res of batch) {
+      if (res.status === 'fulfilled') {
+        items.push(...res.value.items);
+        anyLoaded = true;
+      }
     }
-    onProgress?.([...items]);
+    if (anyLoaded) onProgress?.([...items]);
+    else break;
   }
   return items;
 }

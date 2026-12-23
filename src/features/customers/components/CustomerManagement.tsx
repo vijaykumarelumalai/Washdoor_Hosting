@@ -7,6 +7,8 @@ import CustomerForm from './CustomerForm';
 import { friendlySupabaseError, formatPhoneDisplay, isMobileNumberQuery, formatDOB, getAgeFromDOB, normalizeMobileNumber, isValidEmailAddress, buildGmailComposeUrl } from '@/utils/validation';
 import { useLanguage } from '@/context/LanguageContext';
 
+const formatPhoneContinuous = (phone) => formatPhoneDisplay(phone).replace(/\s+/g, '');
+
 export default function CustomerManagement({ showToast, searchQuery = '', onSearchChange }) {
   const { t } = useLanguage();
   // Stale-while-revalidate: instant local cache for 0ms load time
@@ -409,12 +411,6 @@ export default function CustomerManagement({ showToast, searchQuery = '', onSear
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', whiteSpace: 'nowrap' }}>
-          <span className="cust-count-badge">
-            {customers.length === 1
-              ? t('cust_records_loaded', { count: customers.length })
-              : t('cust_records_loaded_plural', { count: customers.length })
-            }{custTotalPages > 1 ? ` · ${t('page_info', { current: custPage, total: custTotalPages })}` : ''}
-          </span>
           <button
             type="button"
             className="secondary"
@@ -601,7 +597,7 @@ export default function CustomerManagement({ showToast, searchQuery = '', onSear
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       {custId && <span className="cust-id-pill">{custId}</span>}
                       <strong className="cust-name-text" style={{ fontSize: '15.5px' }}>{name}</strong>
-                      <span className="phone" style={{ fontSize: '13.5px' }}>{formatPhoneDisplay(c.mobile_number || c.mobileNumber)}</span>
+                      <span className="phone" style={{ fontSize: '13.5px' }}>{formatPhoneContinuous(c.mobile_number || c.mobileNumber)}</span>
                       {status && (
                         <span className="badge-tag badge-status">
                           {status.toLowerCase() === 'active' ? t('badge_active') : status.toLowerCase() === 'inactive' ? t('badge_inactive') : status}
@@ -618,7 +614,7 @@ export default function CustomerManagement({ showToast, searchQuery = '', onSear
                     <div className="muted" style={{ marginTop: '4px', fontSize: '12.5px', display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                       {locationParts.length > 0 && <span>📍 {locationParts.join(', ')}</span>}
                       {email && <span>✉️ {email}</span>}
-                      {altPhone && <span>📞 {t('alt_phone_prefix')} {formatPhoneDisplay(altPhone)}</span>}
+                      {altPhone && <span>📞 {t('alt_phone_prefix')} {formatPhoneContinuous(altPhone)}</span>}
                       {company && <span>🏢 {company} {gst ? `(GST: ${gst})` : ''}</span>}
                       {Array.isArray(c.additional_addresses) && c.additional_addresses.length > 0 && (
                         <span className="additional-addr-count">
@@ -858,11 +854,11 @@ export default function CustomerManagement({ showToast, searchQuery = '', onSear
                         <div className="cust-bento-body">
                           <div className="cust-bento-item">
                             <span className="lbl">Primary Mobile</span>
-                            <span className="val">{formatPhoneDisplay(c.mobile_number || c.mobileNumber)}</span>
+                            <span className="val">{formatPhoneContinuous(c.mobile_number || c.mobileNumber)}</span>
                           </div>
                           <div className="cust-bento-item">
                             <span className="lbl">Alternate Phone</span>
-                            <span className="val">{altPhone ? formatPhoneDisplay(altPhone) : <span className="muted-dash">—</span>}</span>
+                            <span className="val">{altPhone ? formatPhoneContinuous(altPhone) : <span className="muted-dash">—</span>}</span>
                           </div>
                           <div className="cust-bento-item">
                             <span className="lbl">Email Address</span>

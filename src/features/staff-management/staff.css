@@ -2279,10 +2279,13 @@
   .att.staff-root,
   .att.staff-root.is-side-collapsed {
     grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: start;
     gap: 16px;
   }
   .att.staff-root .att-side {
     position: static;
+    height: auto;
     max-height: none;
   }
   .att.staff-root .att-side-toggle {
