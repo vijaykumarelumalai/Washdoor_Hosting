@@ -227,9 +227,6 @@ export function toCompensationRequest(
   rowVersion: number,
 ): UpdateCompensationRequest {
   const accountNumber = data.accountNo.trim();
-  if (isMaskedSecret(accountNumber)) {
-    throw new Error('Bank account number is masked. Re-enter the full account number before saving.');
-  }
   return {
     salaryType: data.salaryType,
     baseSalary: Number(data.baseSalary) || 0,
@@ -248,7 +245,7 @@ export function toCompensationRequest(
     defaultAllowance: Math.max(0, Number(data.allowance ?? 0) || 0),
     bankName: data.bankName.trim() || undefined,
     accountHolder: data.accountHolder?.trim() || undefined,
-    accountNumber,
+    accountNumber: isMaskedSecret(accountNumber) ? undefined : accountNumber,
     ifscCode: data.ifsc.trim().toUpperCase(),
     bankBranch: data.bankBranch?.trim() || undefined,
     upiApp: data.upiApp || undefined,

@@ -32,7 +32,7 @@ interface Draft {
   upiApp: string; upiId: string; upiMobile: string;
 }
 
-const masked = (a: string): string => (a ? '**** ' + a.slice(-4) : '-');
+const displayAccountNo = (a: string): string => a || '-';
 const hasBank = (s: StaffMember): boolean => Boolean((s.bankName && s.accountNo && s.ifsc) || s.upiId);
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
@@ -167,9 +167,12 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     const esiErr = validateEsiNumber(draft.esiNumber, draft.esiApplicable);
     if (esiErr) nextErrs.esiNumber = esiErr;
     if (!bankName) nextErrs.bankName = 'Bank name is required.';
-    const accErr = validateBankAccountNo(acc);
-    if (accErr) nextErrs.accountNo = accErr;
-    else if (!acc) nextErrs.accountNo = 'Account number is required.';
+    const unchangedMaskedAcc = Boolean(editing.accountNo) && acc.includes('*') && acc === editing.accountNo.trim();
+    if (!acc) nextErrs.accountNo = 'Account number is required.';
+    else if (!unchangedMaskedAcc) {
+      const accErr = validateBankAccountNo(acc);
+      if (accErr) nextErrs.accountNo = accErr;
+    }
     const ifscErr = validateIfscCode(ifsc);
     if (ifscErr) nextErrs.ifsc = ifscErr;
     else if (!ifsc) nextErrs.ifsc = 'IFSC code is required.';
@@ -352,7 +355,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
               money(s.baseSalary, s.salaryType),
               statTag ? <span className="att-badge t-present">{statTag}</span> : <span className="att-mut">-</span>,
               s.bankName || <span className="att-badge t-absent">{t('staff_not_added', 'Not added')}</span>,
-              masked(s.accountNo),
+              displayAccountNo(s.accountNo),
               s.ifsc || '-',
               s.upiId || '-',
               <button type="button" className="mini" onClick={() => { void startEdit(s); }}>

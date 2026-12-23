@@ -26,6 +26,13 @@ import type { EmploymentType, SalaryType, StaffDocument, StaffMember, StaffStatu
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isUuid = (value: string): boolean => UUID_RE.test(value.trim());
 
+function maxDob(): string {
+  const now = new Date();
+  const d = new Date(now.getFullYear() - 18, now.getMonth(), now.getDate());
+  if (d.getMonth() !== now.getMonth()) d.setDate(0);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export type StaffFormData = Omit<StaffMember, 'id'>;
 
 const MODULES = ['Dashboard', 'Orders & POS', 'Customers', 'Attendance', 'Payroll', 'Staff Management', 'Reports', 'Audit Log', 'Account'];
@@ -118,7 +125,7 @@ interface Props {
 }
 
 export default function EmployeeForm({ initial, defaultCode, existingCodes, existingUsernames = [], onSave, onCancel }: Props): ReactNode {
-  const { db, act } = useAttendanceDb();
+  const { db } = useAttendanceDb();
   const { departments, roles, stores, reloadStores, createBranch, saveDepartment, saveRole } = useOrg();
   const { currencySymbol, t } = useStaffPrefs();
   const [f, setF] = useState<StaffFormData>(() => {
@@ -170,14 +177,14 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       if (cancelled) return;
       setF(prev => ({
         ...prev,
-        divisor: initial?.divisor != null || prev.divisor !== seed.divisor ? prev.divisor : defaults.monthDays,
-        weekWorkingDaysDivisor: initial?.weekWorkingDaysDivisor != null || prev.weekWorkingDaysDivisor !== seed.weekWorkingDaysDivisor
+        divisor: (initial?.divisor !== undefined && initial.divisor !== null) || prev.divisor !== seed.divisor ? prev.divisor : defaults.monthDays,
+        weekWorkingDaysDivisor: (initial?.weekWorkingDaysDivisor !== undefined && initial.weekWorkingDaysDivisor !== null) || prev.weekWorkingDaysDivisor !== seed.weekWorkingDaysDivisor
           ? prev.weekWorkingDaysDivisor : defaults.weekWorkingDaysDivisor,
-        otMultiplier: initial?.otMultiplier != null || prev.otMultiplier !== seed.otMultiplier
+        otMultiplier: (initial?.otMultiplier !== undefined && initial.otMultiplier !== null) || prev.otMultiplier !== seed.otMultiplier
           ? prev.otMultiplier : defaults.otMultiplier,
-        pfPercent: initial?.pfPercent != null || prev.pfPercent !== seed.pfPercent
+        pfPercent: (initial?.pfPercent !== undefined && initial.pfPercent !== null) || prev.pfPercent !== seed.pfPercent
           ? prev.pfPercent : defaults.pfPercent,
-        esiPercent: initial?.esiPercent != null || prev.esiPercent !== seed.esiPercent
+        esiPercent: (initial?.esiPercent !== undefined && initial.esiPercent !== null) || prev.esiPercent !== seed.esiPercent
           ? prev.esiPercent : defaults.esiPercent,
       }));
     }).catch(() => undefined);
@@ -194,12 +201,13 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     if (key === 'phone') {
       const digits = cleanPhoneInput(data.phone);
       if (!digits) return 'Mobile number is required.';
-      if (!isValidMobile10(digits)) return 'Enter a valid 10-digit mobile number (starting with 6â€“9).';
+      if (!isValidMobile10(digits)) return 'Enter a valid 10-digit mobile number (starting with 6–9).';
     }
     if (key === 'email') return validateEmailAddress(data.email);
     if (key === 'dob' && data.dob) {
       const today = new Date().toISOString().slice(0, 10);
       if (data.dob > today) return 'Date of birth cannot be in the future.';
+      if (data.dob > maxDob()) return 'Employee must be at least 18 years old.';
       if (data.joinDate && data.dob >= data.joinDate) return 'Date of birth must be before joining date.';
     }
     if (key === 'refPhone' && data.refPhone?.trim() && !isValidMobile10(data.refPhone)) {
@@ -246,10 +254,13 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     }
     if (key === 'accountNo') {
       const v = data.accountNo.trim();
+      const unchangedMasked = Boolean(initial?.accountNo) && v.includes('*') && v === initial?.accountNo?.trim();
       if (!v) return 'Account number is required.';
-      if (v.includes('*')) return 'Enter the full bank account number (masked value cannot be saved).';
-      const fmt = validateBankAccountNo(v);
-      if (fmt) return fmt;
+      if (!unchangedMasked) {
+        if (v.includes('*')) return 'Enter the full bank account number (masked value cannot be saved).';
+        const fmt = validateBankAccountNo(v);
+        if (fmt) return fmt;
+      }
     }
     if (key === 'ifsc') {
       const v = data.ifsc.trim();
@@ -507,7 +518,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     >
       <div className="att-modal staff-emp-modal staff-emp-dialog" onClick={e => e.stopPropagation()}>
         <div className="att-modal-head">
-          <h3>{initial ? `${t('staff_edit_employee', 'Edit Employee')} Â· ${initial.name}` : t('staff_add_employee', 'Add Employee')}</h3>
+          <h3>{initial ? `${t('staff_edit_employee', 'Edit Employee')} · ${initial.name}` : t('staff_add_employee', 'Add Employee')}</h3>
           <button type="button" className="att-modal-close" onClick={onCancel} aria-label="Close">
             <Icon name="close" size={16} />
           </button>
@@ -519,7 +530,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             <strong>Fields in bold with <span className="staff-req-mark">*</span> are required.</strong>
           </div>
 
-          <h4 className="staff-sec-head first">{t('staff_sec_personal', '01 Â· Personal Details')}</h4>
+          <h4 className="staff-sec-head first">{t('staff_sec_personal', '01 · Personal Details')}</h4>
           <div className="staff-modal-grid">
             <div className="staff-field-wrap" data-field="code">
               <StaffFld label="Employee ID" required>
@@ -583,7 +594,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             </div>
           </div>
 
-          <h4 className="staff-sec-head">{t('staff_sec_job', '02 Â· Job Details')}</h4>
+          <h4 className="staff-sec-head">{t('staff_sec_job', '02 · Job Details')}</h4>
           <div className="staff-modal-grid">
             <div className="staff-field-wrap" data-field="dept">
               <StaffFld label="Department" required>
@@ -715,7 +726,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             </div>
           </div>
 
-          <h4 className="staff-sec-head">{t('staff_sec_docs', '03 Â· Documents')}</h4>
+          <h4 className="staff-sec-head">{t('staff_sec_docs', '03 · Documents')}</h4>
           <div className="staff-doc-grid">
             {DOC_TYPES.map(d => {
               const doc = f.documents.find(x => x.type === d.type);
@@ -766,7 +777,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             })()}
           </p>
 
-          <h4 className="staff-sec-head">{t('staff_sec_salary', '04 Â· Salary & Bank Details')}</h4>
+          <h4 className="staff-sec-head">{t('staff_sec_salary', '04 · Salary & Bank Details')}</h4>
           <div className="staff-subsec">Salary Settings</div>
           <div className="staff-modal-grid">
             <StaffFld label="Salary Type" required>
@@ -870,7 +881,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             </StaffFld>
             <div className="staff-field-wrap" data-field="esiNumber">
               <StaffFld label="ESI Number" required={f.esiApplicable === 'Yes'}>
-                <input className={cls('esiNumber')} maxLength={17} inputMode="numeric" placeholder="10â€“17 digit ESI number" value={f.esiNumber ?? ''} onChange={e => set('esiNumber', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('esiNumber')} />
+                <input className={cls('esiNumber')} maxLength={17} inputMode="numeric" placeholder="10–17 digit ESI number" value={f.esiNumber ?? ''} onChange={e => set('esiNumber', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('esiNumber')} />
               </StaffFld>
               {errMsg('esiNumber')}
             </div>
@@ -925,7 +936,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             </div>
           </div>
 
-          <h4 className="staff-sec-head">{t('staff_sec_crm', '05 Â· CRM Access')}</h4>
+          <h4 className="staff-sec-head">{t('staff_sec_crm', '05 · CRM Access')}</h4>
           <label className="staff-check" style={{ marginBottom: f.crmAccess ? 12 : 0 }}>
             <input type="checkbox" checked={f.crmAccess} onChange={e => set('crmAccess', e.target.checked)} />
             <b>Allow this employee to log in to the CRM</b>
