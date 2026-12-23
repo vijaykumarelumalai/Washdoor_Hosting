@@ -7,6 +7,7 @@ import type { ActFn, AttendanceDb, ViewProps } from '../attendance/attendance.ty
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
+import { confirmDialog } from './confirmDialog';
 import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import type { CrmLevel } from './orgStore';
@@ -196,6 +197,7 @@ export default function OrganizationPage({
   async function remove(g: Group): Promise<void> {
     const used = staff.filter(s => belongs(s, g.key)).length;
     if (used > 0) { onNotify?.(`${g.name} still has ${used} employee(s). Move them first.`); return; }
+    if (!(await confirmDialog(`Delete ${g.name}? This cannot be undone.`))) return;
     try {
       if (kind === 'departments') await org.removeDepartment(g.id);
       else if (kind === 'roles') await org.removeRole(g.id);

@@ -8,6 +8,7 @@ import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import { useOrg } from './orgStore';
 import { staffBranchLabel } from './staffApiAdapter';
 import StaffSelect from './StaffSelect';
+import { showMessage } from './confirmDialog';
 import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffDocument, StaffMember } from './staff.types';
@@ -128,6 +129,10 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
 
   async function upload(s: StaffMember, type: string, file?: File): Promise<void> {
     if (!file) return;
+    if (file.size > 800 * 1024) {
+      void showMessage('File is larger than 800 KB. Choose a smaller file.');
+      return;
+    }
     try {
       const stored = await uploadFile(file);
       await saveDoc(s, type, {

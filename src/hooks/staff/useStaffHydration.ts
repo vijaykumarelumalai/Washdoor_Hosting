@@ -213,10 +213,25 @@ export function useStaffHydration(): {
       if (!current) throw new Error('Employee not found.');
       const hydration = hydrationFor(id);
       const merged: StaffMember = { ...current, ...changes };
-      const employee = await employeesHook.update(
-        id,
-        toUpdateEmployeeRequest(merged, resolveReferenceIds(merged, hydration), current.rowVersion ?? 0),
-      );
+      const runEmployeeUpdate = async (targetCurrent: StaffMember, targetHydration: ReturnType<typeof hydrationFor>) =>
+        employeesHook.update(
+          id,
+          toUpdateEmployeeRequest(
+            { ...targetCurrent, ...changes },
+            resolveReferenceIds({ ...targetCurrent, ...changes }, targetHydration),
+            targetCurrent.rowVersion ?? 0,
+          ),
+        );
+      let employee: Awaited<ReturnType<typeof employeesHook.update>>;
+      try {
+        employee = await runEmployeeUpdate(current, hydration);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        if (!/row version mismatch|409|conflict/i.test(msg)) throw err;
+        await reload();
+        const freshCurrent = staff.find(member => member.id === id) ?? current;
+        employee = await runEmployeeUpdate(freshCurrent, hydrationFor(id));
+      }
 
       const [latestComp, latestPf, latestEsi] = await Promise.all([
         getCompensation(id).catch(() => undefined),
@@ -225,7 +240,7 @@ export function useStaffHydration(): {
       ]);
 
       const promises: Promise<unknown>[] = [];
-      const compKeys = ['salaryType','baseSalary','payMode','divisor','otRate','allowance','bankName','accountHolder','accountNo','ifsc','bankBranch','upiApp','upiId','upiMobile'] as const;
+      const compKeys = ['salaryType','baseSalary','payMode','divisor','otRate','allowance','bankName','accountHolder','accountNo','ifsc','bankBranch','upiApp','upiId','upiMobile','weekWorkingDaysDivisor','otMultiplier','pfPercent','esiPercent'] as const;
       const compTouched = compKeys.some(key => (merged as any)[key] !== (current as any)[key]);
       if (compTouched) {
         const compVersion = latestComp?.version ?? current.compensationVersion ?? 0;
@@ -262,7 +277,12 @@ export function useStaffHydration(): {
           const sameId = previous.find(doc => doc.id && doc.storedFileId === document.storedFileId);
           if (sameId?.id) {
             if ((sameId.expiryDate?.slice(0,10) ?? '') !== (document.expiry ?? '')) {
-              promises.push(updateDocument(id, sameId.id, { expiryDate: document.expiry || undefined }));
+              const trimmedExpiry = document.expiry ? String(document.expiry).trim() : '';
+              promises.push(updateDocument(id, sameId.id, {
+                expiryDate: trimmedExpiry || null,
+                clearExpiryDate: !trimmedExpiry,
+                rowVersion: sameId.version,
+              }));
             }
             continue;
           }

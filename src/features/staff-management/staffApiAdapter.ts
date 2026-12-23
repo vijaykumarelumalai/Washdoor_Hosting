@@ -283,6 +283,7 @@ export function toDocumentRequest(doc: StaffDocument): CreateEmployeeDocumentReq
     contentType: doc.contentType,
     fileSize: doc.fileSize,
     expiryDate: asDate(doc.expiry) || undefined,
+    clearExpiryDate: !doc.expiry || !String(doc.expiry).trim(),
     active: true,
   };
 }
@@ -302,8 +303,8 @@ export function toSalaryRevisionRequest(data: StaffEditData, reason?: string): C
 }
 
 export function toPerformanceRequest(
-  review: { period: string; orders: number; onTime: number; quality: number; punctuality: number; feedback: number; remarks: string },
-): CreatePerformanceReviewRequest {
+  review: { period: string; orders: number; onTime: number; quality: number; punctuality: number; feedback: number; remarks: string; rowVersion?: number },
+): CreatePerformanceReviewRequest & { rowVersion?: number } {
   return {
     period: review.period,
     ordersCompleted: review.orders,
@@ -312,6 +313,7 @@ export function toPerformanceRequest(
     punctualityRating: review.punctuality,
     feedbackRating: review.feedback,
     remarks: review.remarks.trim() || undefined,
+    ...(review.rowVersion !== undefined ? { rowVersion: review.rowVersion } : {}),
   };
 }
 

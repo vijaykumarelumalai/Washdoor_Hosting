@@ -12,25 +12,47 @@ export function isValidMobile10(raw: string): boolean {
 
 export function validateEmailAddress(raw: string): string {
   const v = raw.trim();
-  if (!v) return '';
+  if (!v || v.includes('*') || v.includes('•')) return '';
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? '' : 'Enter a valid email address.';
 }
 
 export function validateBankAccountNo(raw: string): string {
   const v = raw.trim();
-  if (!v) return '';
+  if (!v || v.includes('*') || v.includes('•')) return '';
   return /^\d{9,18}$/.test(v) ? '' : 'Account number must be 9 to 18 digits.';
 }
 
 export function validateIfscCode(raw: string): string {
   const v = raw.trim().toUpperCase();
-  if (!v) return '';
+  if (!v || v.includes('*') || v.includes('•')) return '';
   return /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v) ? '' : 'IFSC must be 11 characters (e.g. SBIN0001234).';
+}
+
+const BANK_IFSC_PREFIXES: [RegExp, string][] = [
+  [/^(sbi|state bank( of india)?)$/, 'SBIN'],
+  [/^indian bank$/, 'IDIB'],
+  [/^(iob|indian overseas bank)$/, 'IOBA'],
+  [/^hdfc( bank)?$/, 'HDFC'],
+  [/^icici( bank)?$/, 'ICIC'],
+  [/^axis( bank)?$/, 'UTIB'],
+  [/^canara( bank)?$/, 'CNRB'],
+  [/^(bob|bank of baroda)$/, 'BARB'],
+  [/^(pnb|punjab national bank)$/, 'PUNB'],
+  [/^union bank( of india)?$/, 'UBIN'],
+];
+
+/** Flags an IFSC that belongs to a different bank. Bank names not listed are not checked. */
+export function validateIfscBank(bankName: string, ifsc: string): string {
+  const name = bankName.trim().toLowerCase().replace(/\s+/g, ' ');
+  const code = ifsc.trim().toUpperCase();
+  const match = BANK_IFSC_PREFIXES.find(([pattern]) => pattern.test(name));
+  if (!match || !code || code.startsWith(match[1])) return '';
+  return `IFSC for ${bankName.trim()} must start with ${match[1]}.`;
 }
 
 export function validateUpiAddress(raw: string): string {
   const v = raw.trim();
-  if (!v) return '';
+  if (!v || v.includes('*') || v.includes('•')) return '';
   return /^[^\s@]+@[^\s@]+$/.test(v) ? '' : 'Enter a valid UPI ID (e.g. name@upi).';
 }
 

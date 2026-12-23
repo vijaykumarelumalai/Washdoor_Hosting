@@ -9,6 +9,7 @@ import { Fld, Icon } from '../attendance/attendanceUi';
 import { useAttendanceDb } from '../attendance/attendanceEngine';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
+import { showMessage } from './confirmDialog';
 import { useStaffPrefs } from './staffPrefs';
 import {
   cleanPhoneInput,
@@ -17,6 +18,7 @@ import {
   validateEmailAddress,
   validateEsiNumber,
   validateIfscCode,
+  validateIfscBank,
   validateUanNumber,
   validateUpiAddress,
 } from './staffValidation';
@@ -120,11 +122,13 @@ interface Props {
   defaultCode: string;
   existingCodes: string[];
   existingUsernames?: string[];
+  existingPhones?: string[];
+  existingEmails?: string[];
   onSave: (data: StaffFormData) => void | Promise<void>;
   onCancel: () => void;
 }
 
-export default function EmployeeForm({ initial, defaultCode, existingCodes, existingUsernames = [], onSave, onCancel }: Props): ReactNode {
+export default function EmployeeForm({ initial, defaultCode, existingCodes, existingUsernames = [], existingPhones = [], existingEmails = [], onSave, onCancel }: Props): ReactNode {
   const { db } = useAttendanceDb();
   const { departments, roles, stores, reloadStores, createBranch, saveDepartment, saveRole } = useOrg();
   const { currencySymbol, t } = useStaffPrefs();
@@ -146,6 +150,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     };
   });
   const [salaryInput, setSalaryInput] = useState<string>(() => (initial ? String(initial.baseSalary) : ''));
+  const [allowanceInput, setAllowanceInput] = useState<string>(() => (initial?.allowance ? String(initial.allowance) : ''));
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [inlineErr, setInlineErr] = useState<{ dept?: string; role?: string; branch?: string }>({});
   const [error, setError] = useState('');
@@ -202,6 +207,10 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       const digits = cleanPhoneInput(data.phone);
       if (!digits) return 'Mobile number is required.';
       if (!isValidMobile10(digits)) return 'Enter a valid 10-digit mobile number (starting with 6–9).';
+      if (existingPhones.some(p => cleanPhoneInput(p ?? '') === digits)) return 'This mobile number is already used by another employee.';
+    }
+    if (key === 'email' && data.email.trim() && existingEmails.some(e => (e ?? '').trim().toLowerCase() === data.email.trim().toLowerCase())) {
+      return 'This email ID is already used by another employee.';
     }
     if (key === 'email') return validateEmailAddress(data.email);
     if (key === 'dob' && data.dob) {
@@ -249,6 +258,8 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     }
     if (key === 'pfUan') return validateUanNumber(data.pfUan ?? '', data.pfApplicable);
     if (key === 'esiNumber') return validateEsiNumber(data.esiNumber ?? '', data.esiApplicable);
+    const isCash = (data.payMode ?? '').trim().toLowerCase() === 'cash';
+    if (isCash && (key === 'bankName' || key === 'accountNo' || key === 'ifsc')) return '';
     if (key === 'bankName' && !data.bankName.trim()) {
       return 'Bank name is required.';
     }
@@ -265,7 +276,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     if (key === 'ifsc') {
       const v = data.ifsc.trim();
       if (!v) return 'IFSC code is required.';
-      const fmt = validateIfscCode(v);
+      const fmt = validateIfscCode(v) || validateIfscBank(data.bankName, v);
       if (fmt) return fmt;
     }
     if (key === 'upiId') {
@@ -376,6 +387,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     if (!file) { setDoc(type, { fileName: '', dataUrl: '', storedFileId: undefined }); return; }
     if (file.size > MAX_DOC_BYTES) {
       setError('File is larger than 800 KB. Choose a smaller file or photo.');
+      void showMessage('File is larger than 800 KB. Choose a smaller file.');
       return;
     }
     try {
@@ -834,7 +846,20 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             </div>
             <div className="staff-field-wrap" data-field="allowance">
               <StaffFld label={`Default Allowance (${currencySymbol})`}>
-                <input className={cls('allowance')} type="number" min={0} value={f.allowance ?? 0} onChange={e => set('allowance', Number(e.target.value))} onBlur={() => blurCheck('allowance')} />
+                <input
+                  className={cls('allowance')}
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Enter allowance amount"
+                  value={allowanceInput}
+                  onChange={e => {
+                    const raw = e.target.value.replace(/,/g, '');
+                    if (!/^\d*\.?\d{0,2}$/.test(raw)) return;
+                    setAllowanceInput(raw);
+                    set('allowance', Number(raw) || 0);
+                  }}
+                  onBlur={() => blurCheck('allowance')}
+                />
               </StaffFld>
               {errMsg('allowance')}
             </div>
@@ -890,7 +915,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
           <div className="staff-subsec">Bank &amp; UPI Payment Details</div>
           <div className="staff-modal-grid">
             <div className="staff-field-wrap" data-field="bankName">
-              <StaffFld label="Bank Name" required>
+              <StaffFld label="Bank Name" required={(f.payMode ?? '').toLowerCase() !== 'cash'}>
                 <input className={cls('bankName')} placeholder="Bank name" value={f.bankName} onChange={e => set('bankName', e.target.value)} onBlur={() => blurCheck('bankName')} />
               </StaffFld>
               {errMsg('bankName')}
@@ -899,13 +924,25 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
               <input placeholder="Name as per bank account" value={f.accountHolder ?? ''} onChange={e => set('accountHolder', e.target.value)} />
             </StaffFld>
             <div className="staff-field-wrap" data-field="accountNo">
-              <StaffFld label="Bank Account Number" required>
-                <input className={cls('accountNo')} placeholder="Account number" value={f.accountNo} onChange={e => set('accountNo', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('accountNo')} />
+              <StaffFld label="Bank Account Number" required={(f.payMode ?? '').toLowerCase() !== 'cash'}>
+                <input
+                  className={cls('accountNo')}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="Enter full account number"
+                  value={f.accountNo}
+                  onFocus={() => { if (f.accountNo.includes('*')) set('accountNo', ''); }}
+                  onChange={e => set('accountNo', e.target.value.replace(/\D/g, ''))}
+                  onBlur={() => {
+                    if (!f.accountNo && initial?.accountNo.includes('*')) set('accountNo', initial.accountNo);
+                    else blurCheck('accountNo');
+                  }}
+                />
               </StaffFld>
               {errMsg('accountNo')}
             </div>
             <div className="staff-field-wrap" data-field="ifsc">
-              <StaffFld label="IFSC Code" required>
+              <StaffFld label="IFSC Code" required={(f.payMode ?? '').toLowerCase() !== 'cash'}>
                 <input className={cls('ifsc')} placeholder="IFSC code" value={f.ifsc} onChange={e => set('ifsc', e.target.value.toUpperCase())} onBlur={() => blurCheck('ifsc')} />
               </StaffFld>
               {errMsg('ifsc')}

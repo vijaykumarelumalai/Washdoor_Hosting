@@ -13,6 +13,7 @@ import {
   validateBankAccountNo,
   validateEsiNumber,
   validateIfscCode,
+  validateIfscBank,
   validateUanNumber,
   validateUpiAddress,
 } from './staffValidation';
@@ -166,16 +167,23 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     if (uanErr) nextErrs.pfUan = uanErr;
     const esiErr = validateEsiNumber(draft.esiNumber, draft.esiApplicable);
     if (esiErr) nextErrs.esiNumber = esiErr;
-    if (!bankName) nextErrs.bankName = 'Bank name is required.';
-    const unchangedMaskedAcc = Boolean(editing.accountNo) && acc.includes('*') && acc === editing.accountNo.trim();
-    if (!acc) nextErrs.accountNo = 'Account number is required.';
-    else if (!unchangedMaskedAcc) {
-      const accErr = validateBankAccountNo(acc);
-      if (accErr) nextErrs.accountNo = accErr;
+    const isCash = draft.payMode.trim().toLowerCase() === 'cash';
+    const unchangedMaskedAcc = Boolean(editing.accountNo) && (acc.includes('*') || acc.includes('•')) && acc === editing.accountNo.trim();
+    if (!isCash) {
+      if (!bankName) nextErrs.bankName = 'Bank name is required.';
+      if (!acc) nextErrs.accountNo = 'Account number is required.';
+      else if (!unchangedMaskedAcc) {
+        const accErr = validateBankAccountNo(acc);
+        if (accErr) nextErrs.accountNo = accErr;
+      }
+      const ifscErr = validateIfscCode(ifsc);
+      if (ifscErr) nextErrs.ifsc = ifscErr;
+      else if (!ifsc) nextErrs.ifsc = 'IFSC code is required.';
+      else {
+        const bankMatchErr = validateIfscBank(bankName, ifsc);
+        if (bankMatchErr) nextErrs.ifsc = bankMatchErr;
+      }
     }
-    const ifscErr = validateIfscCode(ifsc);
-    if (ifscErr) nextErrs.ifsc = ifscErr;
-    else if (!ifsc) nextErrs.ifsc = 'IFSC code is required.';
     const upiErr = validateUpiAddress(upiId);
     if (upiErr) nextErrs.upiId = upiErr;
     else if ((draft.upiApp.trim() || upiMob) && !upiId) nextErrs.upiId = 'UPI ID is required when UPI app or mobile is provided.';
@@ -513,16 +521,16 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
               <div className="staff-subsec">Bank &amp; UPI Payment Details</div>
               <div className="staff-modal-grid">
                 <div className="staff-field-wrap">
-                  <SalaryFld label="Bank name" required><input className={fieldErrs.bankName ? 'is-invalid' : ''} value={draft.bankName} onChange={e => { setDraft({ ...draft, bankName: e.target.value }); setFieldErrs(p => ({ ...p, bankName: undefined })); }} /></SalaryFld>
+                  <SalaryFld label="Bank name" required={draft.payMode.toLowerCase() !== 'cash'}><input className={fieldErrs.bankName ? 'is-invalid' : ''} value={draft.bankName} onChange={e => { setDraft({ ...draft, bankName: e.target.value }); setFieldErrs(p => ({ ...p, bankName: undefined })); }} /></SalaryFld>
                   {fieldErrs.bankName && <span className="staff-fld-err" role="alert">{fieldErrs.bankName}</span>}
                 </div>
                 <Fld label="Account holder name"><input value={draft.accountHolder} onChange={e => setDraft({ ...draft, accountHolder: e.target.value })} /></Fld>
                 <div className="staff-field-wrap">
-                  <SalaryFld label="Account number" required><input className={fieldErrs.accountNo ? 'is-invalid' : ''} value={draft.accountNo} onChange={e => { setDraft({ ...draft, accountNo: e.target.value.replace(/\D/g, '') }); setFieldErrs(p => ({ ...p, accountNo: undefined })); }} /></SalaryFld>
+                  <SalaryFld label="Account number" required={draft.payMode.toLowerCase() !== 'cash'}><input className={fieldErrs.accountNo ? 'is-invalid' : ''} value={draft.accountNo} onChange={e => { setDraft({ ...draft, accountNo: e.target.value.replace(/\D/g, '') }); setFieldErrs(p => ({ ...p, accountNo: undefined })); }} /></SalaryFld>
                   {fieldErrs.accountNo && <span className="staff-fld-err" role="alert">{fieldErrs.accountNo}</span>}
                 </div>
                 <div className="staff-field-wrap">
-                  <SalaryFld label="IFSC" required><input className={fieldErrs.ifsc ? 'is-invalid' : ''} value={draft.ifsc} onChange={e => { setDraft({ ...draft, ifsc: e.target.value.toUpperCase() }); setFieldErrs(p => ({ ...p, ifsc: undefined })); }} /></SalaryFld>
+                  <SalaryFld label="IFSC" required={draft.payMode.toLowerCase() !== 'cash'}><input className={fieldErrs.ifsc ? 'is-invalid' : ''} value={draft.ifsc} onChange={e => { setDraft({ ...draft, ifsc: e.target.value.toUpperCase() }); setFieldErrs(p => ({ ...p, ifsc: undefined })); }} /></SalaryFld>
                   {fieldErrs.ifsc && <span className="staff-fld-err" role="alert">{fieldErrs.ifsc}</span>}
                 </div>
                 <Fld label="Bank branch"><input value={draft.bankBranch} onChange={e => setDraft({ ...draft, bankBranch: e.target.value })} /></Fld>

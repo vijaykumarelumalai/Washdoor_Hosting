@@ -282,7 +282,7 @@ export default function StaffSearchDropdown({
     }
   };
 
-  const inputValue = isSearching ? searchQuery : selectedDisplayLabel;
+  const inputValue = isSearching ? searchQuery : (selectedDisplayLabel ?? '').trim();
   const hasValue = Boolean(inputValue || value || fallbackName);
   const LeadingIcon = variant === 'pickup' ? DeliveryTruckIcon : StaffIcon;
 

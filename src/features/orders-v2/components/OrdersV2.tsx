@@ -413,7 +413,7 @@ export function OrdersV2({
         onClose={() => setSnack({ ...snack, open: false })}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >
-        <Alert onClose={() => setSnack({ ...snack, open: false })} severity={snack.severity} sx={{ width: '100%' }}>
+        <Alert onClose={() => setSnack({ ...snack, open: false })} severity={snack.severity} sx={{ width: '100%', bgcolor: '#fff', color: '#1f2937', border: '1px solid #e5e7eb', borderLeft: '4px solid', borderLeftColor: snack.severity === 'error' ? '#dc2626' : '#2563eb', borderRadius: '12px', boxShadow: 6, '& .MuiAlert-icon': { color: snack.severity === 'error' ? '#dc2626' : '#2563eb' } }}>
           {snack.message}
         </Alert>
       </Snackbar>

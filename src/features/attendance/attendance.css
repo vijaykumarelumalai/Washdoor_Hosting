@@ -3395,3 +3395,15 @@
 .att-time-cell-btn:hover:not(:disabled){background:var(--soft);color:var(--brand);text-decoration:underline}
 .att-time-cell-btn:disabled{cursor:default;opacity:.85}
 .att-time-cell-btn:focus-visible{outline:2px solid rgba(29,100,242,.35);outline-offset:1px}
+
+/* Cleaner update popup */
+.att-toast {
+  background: var(--card, #ffffff);
+  color: var(--ink, #1f2937);
+  border: 1px solid var(--line, #e5e7eb);
+  border-left: 4px solid #2563eb;
+  border-radius: 12px;
+  padding: 14px 18px;
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}

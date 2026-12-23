@@ -7,6 +7,7 @@ import { nextStaffCode, useStaff } from './staffStore';
 import EmployeeForm from './EmployeeForm';
 import EmployeeViewProfile from './EmployeeViewProfile';
 import StaffSelect from './StaffSelect';
+import { confirmDialog } from './confirmDialog';
 import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import { useOrg } from './orgStore';
@@ -96,6 +97,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
     }
   };
   const handleRemove = async (id: string, name: string): Promise<void> => {
+    if (!(await confirmDialog(`Delete ${name}? This cannot be undone.`))) return;
     try {
       await removeStaff(id);
       onNotify?.(`${name} deleted.`);
@@ -261,6 +263,8 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
           defaultCode={defaultCode}
           existingCodes={existingCodes}
           existingUsernames={existingUsernames}
+          existingPhones={staff.filter(s => s.id !== editing?.id).map(s => s.phone)}
+          existingEmails={staff.filter(s => s.id !== editing?.id).map(s => s.email)}
           onSave={handleSave}
           onCancel={() => setFormModal({ open: false })}
         />

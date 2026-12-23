@@ -3499,3 +3499,54 @@
     color: #000000 !important;
   }
 }
+
+/* Add/Edit Employee: selected values */
+.att.staff-root .staff-emp-modal .staff-select-btn:not(.is-placeholder),
+.att.staff-root .staff-emp-modal input,
+.att.staff-root .staff-emp-modal textarea {
+  color: var(--ink) !important;
+  font-weight: 600 !important;
+}
+.att.staff-root .staff-emp-modal .staff-select-btn.is-placeholder,
+.att.staff-root .staff-emp-modal input::placeholder,
+.att.staff-root .staff-emp-modal textarea::placeholder {
+  color: var(--mut) !important;
+  font-weight: 400 !important;
+}
+
+/* Selected values: same look as the "+ Add Department" button */
+.staff-emp-modal .staff-select-btn.staff-select-btn.staff-select-btn:not(.is-placeholder),
+.staff-emp-modal.staff-emp-modal.staff-emp-modal.staff-emp-modal input,
+.staff-emp-modal.staff-emp-modal.staff-emp-modal.staff-emp-modal textarea {
+  color: var(--ink) !important;
+  font-weight: 500 !important;
+}
+
+/* Members table: fit at 1280px */
+@media (min-width: 1121px) and (max-width: 1400px) {
+  .att.staff-root .staff-split .staff-tbl table { width: 100%; min-width: 0 !important; table-layout: fixed; }
+  .att.staff-root .staff-split .staff-tbl th:nth-child(1) { width: 26%; }
+  .att.staff-root .staff-split .staff-tbl th:nth-child(3) { width: 80px; }
+  .att.staff-root .staff-split .staff-tbl th:nth-child(4) { width: 28%; }
+  .att.staff-root .staff-split .staff-tbl th:nth-child(5) { width: 76px; }
+  .att.staff-root .staff-split .staff-tbl th,
+  .att.staff-root .staff-split .staff-tbl td { padding-left: 6px !important; padding-right: 6px !important; white-space: normal !important; overflow-wrap: anywhere; }
+  .att.staff-root .staff-split .staff-tbl td .staff-select-btn.is-sm { min-width: 0 !important; width: 100%; padding: 0 6px; }
+  .att.staff-root .staff-split .staff-tbl td button.mini { padding: 0 6px; white-space: nowrap; }
+  .att.staff-root .staff-split .staff-tbl .staff-avatar { display: none; }
+}
+
+/* Performance table: fit at 1280px */
+@media (max-width: 1400px) {
+  .att.staff-root .staff-perf-tbl table { width: 100% !important; min-width: 0 !important; }
+  .att.staff-root .staff-perf-tbl th,
+  .att.staff-root .staff-perf-tbl td { white-space: normal !important; overflow-wrap: anywhere; padding-left: 6px !important; padding-right: 6px !important; }
+  .att.staff-root .staff-perf-tbl td input,
+  .att.staff-root .staff-perf-tbl td select,
+  .att.staff-root .staff-perf-tbl td textarea,
+  .att.staff-root .staff-perf-tbl td .staff-select-btn { min-width: 0 !important; max-width: 100%; box-sizing: border-box; }
+  .att.staff-root .staff-perf-tbl td button.mini { white-space: nowrap; overflow-wrap: normal; padding: 0 6px; }
+  .att.staff-root .staff-perf-tbl td .att-inline { flex-wrap: wrap; min-width: 0; }
+  .att.staff-root .staff-perf-tbl .staff-avatar { display: none; }
+  .att.staff-root .staff-perf-tbl .att-expanded-row td > * { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+}

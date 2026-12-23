@@ -8,6 +8,7 @@ export interface EmployeeDocumentDto {
   contentType?: string;
   fileSize?: number;
   expiryDate?: string;
+  clearExpiryDate?: boolean;
   notes?: string;
   active?: boolean;
   version: number;
@@ -20,11 +21,13 @@ export interface CreateEmployeeDocumentRequest {
   contentType?: string;
   fileSize?: number;
   expiryDate?: string;
+  clearExpiryDate?: boolean;
   notes?: string;
   active?: boolean;
 }
 
-export interface UpdateEmployeeDocumentRequest extends Partial<CreateEmployeeDocumentRequest> {
+export interface UpdateEmployeeDocumentRequest extends Omit<Partial<CreateEmployeeDocumentRequest>, 'expiryDate'> {
+  expiryDate?: string | null;
   rowVersion?: number;
 }
 
