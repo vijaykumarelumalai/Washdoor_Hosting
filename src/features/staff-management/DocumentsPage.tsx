@@ -6,7 +6,6 @@ import { useStaff } from './staffStore';
 import { downloadFile, uploadFile } from '@/services/fileService';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import { useOrg } from './orgStore';
-import { staffBranchLabel } from './staffApiAdapter';
 import StaffSelect from './StaffSelect';
 import { showMessage } from './confirmDialog';
 import { matchesSearch } from './tableSearch';
