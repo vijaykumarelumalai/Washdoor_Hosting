@@ -5,6 +5,7 @@ import { Card, Icon, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useStaffPrefs } from './staffPrefs';
+import DocumentsPage from './DocumentsPage';
 import type { StaffMember, StaffStatus } from './staff.types';
 
 type Cell = string | number;
@@ -28,14 +29,20 @@ const REPORTS = [
   { key: 'branch', titleKey: 'staff_rep_branch', title: 'Branch-wise', desc: 'Team size and payroll per branch' },
   { key: 'joining', titleKey: 'staff_rep_joining', title: 'Joining report', desc: 'Joining dates and time in service' },
   { key: 'salary', titleKey: 'staff_rep_salary', title: 'Salary summary', desc: 'Salary and bank overview' },
-  { key: 'docs', titleKey: 'staff_rep_docs', title: 'Document status', desc: 'Required documents per employee' },
+  { key: 'docs', titleKey: 'staff_rep_docs', title: 'Document status', desc: 'ID proofs, expiry tracking, upload & preview' },
 ];
 
-export default function ReportsPage(): ReactNode {
+export default function ReportsPage({
+  initialKey,
+  onNotify,
+}: {
+  initialKey?: string;
+  onNotify?: (msg: string) => void;
+} = {}): ReactNode {
   const { db } = useAttendanceDb();
   const { staff } = useStaff();
   const { formatMoney, t } = useStaffPrefs();
-  const [key, setKey] = useState('employees');
+  const [key, setKey] = useState(initialKey || 'employees');
   const [query, setQuery] = useState('');
   const report = REPORTS.find(r => r.key === key) ?? REPORTS[0];
 
@@ -224,7 +231,7 @@ export default function ReportsPage(): ReactNode {
   }, [data.exportRows, data.richRows, exportData.exportRows, query]);
 
   return (
-    <div className="staff-split staff-split-tall">
+    <div className={`staff-split staff-split-tall${key === 'docs' ? ' is-docs-view' : ''}`}>
       <Card title={t('staff_rep_types', 'Report Types')} icon={<Icon name="reports" size={16} />}>
         <div className="staff-side-list">
           {REPORTS.map(r => {
@@ -249,46 +256,67 @@ export default function ReportsPage(): ReactNode {
         </div>
       </Card>
 
-      <Card
-        title={t(report.titleKey, report.title)}
-        icon={<Icon name="reports" size={16} />}
-        right={
-          <StaffExportBar
-            filenameBase={`staff-${report.key}-report`}
-            title={`Washdoor Staff Report: ${report.title}`}
-            head={exportData.cols}
-            rows={filtered.exportRows}
-          />
-        }
-      >
-        <div className="staff-split-body">
-          <div className="staff-rep-toolbar">
-            <div className="staff-rep-meta">
-              <span className="staff-rep-count">{t('staff_rep_rows', { count: filtered.richRows.length })}</span>
-              <span className="att-note">{report.desc}.</span>
+      {key === 'docs' ? (
+        <div className="staff-rep-docs-view">
+          <div className="att-card staff-rep-docs-head">
+            <div className="att-card-title">
+              <span className="att-card-ico"><Icon name="regularize" size={16} /></span>
+              <div>
+                <h3>{t('staff_rep_docs', 'Document status')}</h3>
+                <p className="att-note" style={{ margin: 0 }}>{report.desc}.</p>
+              </div>
             </div>
-            <label className="staff-rep-search">
-              <Icon name="search" size={14} />
-              <input
-                type="search"
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder={t('staff_search_placeholder', 'Filter table rows...')}
-                aria-label="Filter report table"
-              />
-            </label>
+            <StaffExportBar
+              filenameBase={`staff-${report.key}-report`}
+              title={`Washdoor Staff Report: ${report.title}`}
+              head={exportData.cols}
+              rows={filtered.exportRows}
+            />
           </div>
-          <Tbl
-            resizable
-            resizeKey={`washdoor_staff_reports_${key}_col_widths`}
-            className="staff-rep-tbl"
-            head={data.cols}
-            rows={filtered.richRows}
-            defaultPageSize={10}
-            empty={t('staff_no_data', 'No matching rows found.')}
-          />
+          <DocumentsPage onNotify={onNotify} />
         </div>
-      </Card>
+      ) : (
+        <Card
+          title={t(report.titleKey, report.title)}
+          icon={<Icon name="reports" size={16} />}
+          right={
+            <StaffExportBar
+              filenameBase={`staff-${report.key}-report`}
+              title={`Washdoor Staff Report: ${report.title}`}
+              head={exportData.cols}
+              rows={filtered.exportRows}
+            />
+          }
+        >
+          <div className="staff-split-body">
+            <div className="staff-rep-toolbar">
+              <div className="staff-rep-meta">
+                <span className="staff-rep-count">{t('staff_rep_rows', { count: filtered.richRows.length })}</span>
+                <span className="att-note">{report.desc}.</span>
+              </div>
+              <label className="staff-rep-search">
+                <Icon name="search" size={14} />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={e => setQuery(e.target.value)}
+                  placeholder={t('staff_search_placeholder', 'Filter table rows...')}
+                  aria-label="Filter report table"
+                />
+              </label>
+            </div>
+            <Tbl
+              resizable
+              resizeKey={`washdoor_staff_reports_${key}_col_widths`}
+              className="staff-rep-tbl"
+              head={data.cols}
+              rows={filtered.richRows}
+              defaultPageSize={10}
+              empty={t('staff_no_data', 'No matching rows found.')}
+            />
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

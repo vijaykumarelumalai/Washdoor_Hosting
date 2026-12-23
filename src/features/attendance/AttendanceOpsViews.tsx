@@ -1214,10 +1214,13 @@ export function Shifts({ db, onNotify, reload }: ViewProps): ReactNode {
         title="Assign shifts to employees"
         icon={<Icon name="shifts" size={16} />}
         right={
-          <div className="att-inline end">
+          <div className="att-inline att-shifts-toolbar">
             <span className="att-count-pill">{db.employees.length} employees</span>
+            <label className="att-inline-date-fld">
+              <span>Effective date</span>
+              <input type="date" value={effDate} onChange={e => setEffDate(e.target.value)} />
+            </label>
             {assignCols.control}
-            <Fld label="Effective date"><input type="date" value={effDate} onChange={e => setEffDate(e.target.value)} /></Fld>
           </div>
         }
       >

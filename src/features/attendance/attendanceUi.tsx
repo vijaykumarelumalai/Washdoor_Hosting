@@ -224,20 +224,20 @@ export function Stat({ label, value, tone = '', icon, sub }: { label: string; va
 export function ProgressRing({ percent, label }: { percent: number; label: string }): ReactNode {
   const { t } = useLanguage();
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
-  const r = 20;
+  const r = 18;
   const circ = 2 * Math.PI * r;
   const offset = circ - (clamped / 100) * circ;
   return (
     <div className="att-stat att-stat-ring">
       <div className="att-ring-wrap">
-        <svg className="att-ring" width="50" height="50" viewBox="0 0 50 50" aria-label={`${label}: ${clamped}%`}>
-          <circle className="att-ring-bg" cx="25" cy="25" r={r} strokeWidth="5" fill="none" />
+        <svg className="att-ring" width="44" height="44" viewBox="0 0 44 44" aria-label={`${label}: ${clamped}%`}>
+          <circle className="att-ring-bg" cx="22" cy="22" r={r} strokeWidth="4.5" fill="none" />
           <circle
             className="att-ring-fg"
-            cx="25"
-            cy="25"
+            cx="22"
+            cy="22"
             r={r}
-            strokeWidth="5"
+            strokeWidth="4.5"
             fill="none"
             strokeDasharray={circ}
             strokeDashoffset={offset}
@@ -247,8 +247,8 @@ export function ProgressRing({ percent, label }: { percent: number; label: strin
         <strong className="att-ring-pct">{clamped}%</strong>
       </div>
       <div className="att-stat-body">
-        <span>{label}</span>
-        <b className="att-ring-sub">{t('staff_rate', 'Rate')}</b>
+        <span>{label} {t('staff_rate', 'Rate')}</span>
+        <b className="att-ring-val">{clamped}%</b>
       </div>
     </div>
   );

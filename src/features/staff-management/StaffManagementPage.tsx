@@ -9,7 +9,6 @@ import { DailyRegister } from '../attendance/AttendanceDailyRegister';
 import StaffDashboard from './StaffDashboard';
 import EmployeesPage from './EmployeesPage';
 import OrganizationPage from './OrganizationPage';
-import DocumentsPage from './DocumentsPage';
 import PerformancePage from './PerformancePage';
 import SalaryPage from './SalaryPage';
 import ReportsPage from './ReportsPage';
@@ -117,7 +116,7 @@ const TITLE_KEYS: Record<StaffTab, [string, string, string, string]> = {
 const NAV_GROUPS: { key: string; label: string; keys: StaffTab[] }[] = [
   { key: 'staff_grp_overview', label: 'OVERVIEW', keys: ['dashboard'] },
   { key: 'staff_grp_attendance', label: 'ATTENDANCE OPERATIONS', keys: ['att_register', 'att_daily'] },
-  { key: 'staff_grp_people', label: 'PEOPLE', keys: ['employees', 'documents', 'organization', 'branches', 'shifts', 'holidays'] },
+  { key: 'staff_grp_people', label: 'PEOPLE', keys: ['employees', 'organization', 'holidays'] },
   { key: 'staff_grp_pay_perf', label: 'PAY & PERFORMANCE', keys: ['salary', 'performance'] },
   { key: 'staff_grp_admin', label: 'ADMINISTRATION', keys: ['reports', 'audit'] },
 ];
@@ -148,12 +147,15 @@ function StaffManagementShell({
   const { dateLocale, isRtl, t } = useStaffPrefs();
   const { db: attDb, act: attAct, toast: attToast, loading: attLoading, error: attError, reload: attReload, mergeRecords: attMergeRecords } = useAttendanceDb();
   const [tab, setTab] = useState<StaffTab>(initialTab);
+  const [scheduleSubTab, setScheduleSubTab] = useState<'holidays' | 'shifts'>(initialTab === 'shifts' ? 'shifts' : 'holidays');
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
   const [toast, setToast] = useState('');
 
   useEffect(() => {
     if (entrySeq > 0) {
       setTab(initialTab);
+      if (initialTab === 'shifts') setScheduleSubTab('shifts');
+      else if (initialTab === 'holidays') setScheduleSubTab('holidays');
     }
   }, [initialTab, entrySeq]);
 
@@ -164,7 +166,8 @@ function StaffManagementShell({
   }, [toast]);
 
   const notify = (msg: string): void => setToast(msg);
-  const [titleKey, titleFallback, descKey, descFallback] = TITLE_KEYS[tab];
+  const resolvedTab: StaffTab = tab === 'documents' ? 'reports' : tab === 'shifts' ? 'holidays' : tab;
+  const [titleKey, titleFallback, descKey, descFallback] = TITLE_KEYS[resolvedTab];
   const title = t(titleKey, titleFallback);
   const desc = t(descKey, descFallback);
   const attProps = {
@@ -175,25 +178,49 @@ function StaffManagementShell({
     mergeRecords: attMergeRecords,
   };
   const isAttendanceTab =
-    tab === 'att_register' ||
-    tab === 'att_daily' ||
-    tab === 'branches' ||
-    tab === 'shifts' ||
-    tab === 'holidays';
+    resolvedTab === 'att_register' ||
+    resolvedTab === 'att_daily' ||
+    resolvedTab === 'branches' ||
+    resolvedTab === 'shifts' ||
+    resolvedTab === 'holidays';
 
   const views: Record<StaffTab, ReactNode> = {
     dashboard: <StaffDashboard attDb={attDb} onNotify={notify} reload={attReload} />,
     att_register: <DailyRegister {...attProps} />,
     att_daily: <Daily {...attProps} />,
     employees: <EmployeesPage onNotify={notify} />,
-    documents: <DocumentsPage onNotify={notify} />,
-    organization: <OrganizationPage onNotify={notify} />,
+    documents: <ReportsPage initialKey="docs" onNotify={notify} />,
+    organization: <OrganizationPage onNotify={notify} attDb={attDb} attAct={attAct} reload={attReload} mergeRecords={attMergeRecords} />,
     branches: <Branches {...attProps} />,
     shifts: <Shifts {...attProps} />,
-    holidays: <Holidays {...attProps} />,
+    holidays: (
+      <>
+        <div className="att-filter-bar">
+          <div className="att-inline">
+            <button
+              type="button"
+              className={`mini${scheduleSubTab === 'holidays' ? ' on' : ''}`}
+              onClick={() => setScheduleSubTab('holidays')}
+            >
+              <Icon name="holidays" size={14} />
+              <span>{t('staff_nav_holidays', 'Weekly Off & Holidays')}</span>
+            </button>
+            <button
+              type="button"
+              className={`mini${scheduleSubTab === 'shifts' ? ' on' : ''}`}
+              onClick={() => setScheduleSubTab('shifts')}
+            >
+              <Icon name="shifts" size={14} />
+              <span>{t('staff_nav_shifts', 'Shift Management')}</span>
+            </button>
+          </div>
+        </div>
+        {scheduleSubTab === 'holidays' ? <Holidays {...attProps} /> : <Shifts {...attProps} />}
+      </>
+    ),
     salary: <SalaryPage onNotify={notify} />,
     performance: <PerformancePage attDb={attDb} onNotify={notify} />,
-    reports: <ReportsPage />,
+    reports: <ReportsPage initialKey={tab === 'documents' ? 'docs' : undefined} onNotify={notify} />,
     audit: <AuditPage />,
   };
 
@@ -233,14 +260,14 @@ function StaffManagementShell({
                   <button
                     key={k}
                     type="button"
-                    className={tab === k ? 'on' : ''}
+                    className={resolvedTab === k ? 'on' : ''}
                     onClick={e => {
                       setTab(k);
                       e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
                     }}
                     title={isSideCollapsed ? label : undefined}
                     aria-label={label}
-                    aria-current={tab === k ? 'page' : undefined}
+                    aria-current={resolvedTab === k ? 'page' : undefined}
                   >
                     <span className="att-nav-lbl">
                       <Icon name={ICONS[k]} size={16} />
@@ -256,7 +283,10 @@ function StaffManagementShell({
       <main className="att-main">
         <header className="att-head">
           <div><h2>{title}</h2><p>{desc}</p></div>
-          <span>{new Date().toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          <span className="att-head-date">
+            <Icon name="shifts" size={14} />
+            {new Date().toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}
+          </span>
         </header>
         {isAttendanceTab && attError && (
           <div className="att-lock" role="alert">
@@ -266,7 +296,7 @@ function StaffManagementShell({
         )}
         {isAttendanceTab && attLoading && attDb.employees.length === 0 ? (
           <div className="att-card"><p className="att-note">Loading attendance data...</p></div>
-        ) : views[tab]}
+        ) : views[resolvedTab]}
       </main>
       {activeToast && <div className="att-toast no-print" role="status">{activeToast}</div>}
     </div>

@@ -347,7 +347,9 @@ test('Unified Staff & Attendance merges dashboards, keeps Register + Employee At
   assert.match(dashboardSrc, /dayStatus\(attDb,\s*attEmp,\s*today\)/);
   assert.match(dashboardSrc, /st\?\.rec\?\.in \|\| '-'/);
   assert.match(dashboardSrc, /Weekly attendance chart/);
-  assert.match(dashboardSrc, /Pending approvals/);
+  assert.doesNotMatch(dashboardSrc, /Pending approvals/);
+  assert.doesNotMatch(dashboardSrc, /Employees on leave/);
+  assert.doesNotMatch(dashboardSrc, /Needs attention today/);
 
   assert.match(perfSrc, /Branch & Department/);
   assert.match(perfSrc, /Assigned Shift/);
@@ -407,4 +409,29 @@ test('PerformancePage calls staffBranchLabel with branchId, Staff views omit noi
   const auditSrc = fs.readFileSync(path.join(staffDir, 'AuditPage.tsx'), 'utf8');
   assert.doesNotMatch(auditSrc, /Loading staff audit history from the server\.\.\./);
   assert.match(auditSrc, /cachedAuditList/);
+});
+
+test('StaffDashboard separates today holiday from upcoming holidays, includes Team Directory search/filters/export/columns, and keeps independent sidebar scroll', () => {
+  const dashSrc = fs.readFileSync(path.join(staffDir, 'StaffDashboard.tsx'), 'utf8');
+  assert.match(dashSrc, /const todayHoliday = attDb\.holidays\.find\(h => h\.date === today\)/);
+  assert.match(dashSrc, /attDb\.holidays[\s\S]*?\.filter\(h => h\.date > today\)/);
+  assert.match(dashSrc, /att-stats-5 staff-dash-kpis/);
+  assert.doesNotMatch(dashSrc, /<Stat label="Late Arrivals"/);
+  assert.doesNotMatch(dashSrc, /<Stat label="Half-day"/);
+  assert.doesNotMatch(dashSrc, /att-today-summary/);
+  assert.match(dashSrc, /bulkMarkAttendance/);
+  assert.match(dashSrc, /Mark All Present/);
+  assert.match(dashSrc, /staff-chart-yaxis/);
+  assert.match(dashSrc, /staff-chart-tip/);
+  assert.match(dashSrc, /aria-label="Search team directory"/);
+  assert.match(dashSrc, /aria-label="Filter team directory by department"/);
+  assert.match(dashSrc, /aria-label="Filter team directory by branch"/);
+  assert.match(dashSrc, /aria-label="Filter team directory by shift"/);
+  assert.match(dashSrc, /<StaffExportBar/);
+  assert.match(dashSrc, /useTableColumns\('staff-dash-directory'/);
+  assert.doesNotMatch(dashSrc, /<select[\s>]/);
+
+  const attCss = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendance.css'), 'utf8');
+  assert.match(attCss, /\.att-nav\s*\{[\s\S]*?overscroll-behavior:\s*contain;/);
+  assert.match(attCss, /\.att-stat\.half \.att-stat-ico/);
 });

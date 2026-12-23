@@ -4,6 +4,7 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 import type { AttendanceDb } from '../attendance/attendance.types';
 import { branchName, dayStatus, shiftOf, todayStr } from '../attendance/attendanceEngine';
 import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { useTableColumns } from '../attendance/attendanceColumns';
 import StaffExportBar from './StaffExportBar';
 import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
@@ -126,12 +127,6 @@ export default function PerformancePage({
     return true;
   });
 
-  useEffect(() => {
-    if (!selId && filteredStaff.length > 0) {
-      setSelId(topPerson?.id && filteredStaff.some(s => s.id === topPerson.id) ? topPerson.id : filteredStaff[0].id);
-    }
-  }, [selId, filteredStaff, topPerson]);
-
   function findAttEmp(s: StaffMember) {
     return attDb.employees.find(x => x.id === s.id || (s.code && x.code === s.code));
   }
@@ -235,7 +230,7 @@ export default function PerformancePage({
         remarks: item.remarks ?? '',
       })));
       onNotify?.(`${person.name} review saved.`);
-      setErr(''); setD(null); setFormFor(''); setSelId(person.id);
+      setErr(''); setD(null); setFormFor('');
     } catch (caught) {
       const message = staffErrorMessage(caught);
       setErr(message);
@@ -284,7 +279,22 @@ export default function PerformancePage({
     ];
   });
 
-  const expandedId = selId === '__closed__' ? '' : selId;
+  const perfHead = [
+    t('staff_col_employee', 'Employee'),
+    t('staff_col_branch', 'Branch & Dept'),
+    t('staff_nav_shifts', 'Shift'),
+    t('staff_attendance', 'Attendance'),
+    t('staff_col_salary', 'Salary'),
+    'Orders / On-time',
+    'Rating',
+    t('staff_col_action', 'Action'),
+  ];
+  const perfCols = useTableColumns('staff-performance', perfHead, {
+    required: [t('staff_col_employee', 'Employee')],
+    adaptivePopover: true,
+  });
+
+  const expandedId = selId;
 
   return (
     <>
@@ -344,27 +354,22 @@ export default function PerformancePage({
         title={`${t('staff_perf_title', 'Performance & Related Details')} (${period})`}
         icon={<Icon name="overtime" size={16} />}
         right={
-          <StaffExportBar
-            filenameBase={`staff-performance-${period}`}
-            title={`Washdoor Staff Performance & Details (${period})`}
-            head={exportHead}
-            rows={exportRows}
-          />
+          <div className="att-inline">
+            {perfCols.control}
+            <StaffExportBar
+              filenameBase={`staff-performance-${period}`}
+              title={`Washdoor Staff Performance & Details (${period})`}
+              head={exportHead}
+              rows={exportRows}
+            />
+          </div>
         }
       >
         <Tbl
           resizable
           resizeKey="washdoor_staff_performance_col_widths"
-          head={[
-            t('staff_col_employee', 'Employee'),
-            t('staff_col_branch', 'Branch & Dept'),
-            t('staff_nav_shifts', 'Shift'),
-            t('staff_attendance', 'Attendance'),
-            t('staff_col_salary', 'Salary'),
-            'Orders / On-time',
-            'Rating',
-            t('staff_col_action', 'Action'),
-          ]}
+          head={perfHead}
+          visibleIndices={perfCols.visibleIndices}
           defaultPageSize={10}
           empty={t('staff_no_employees', 'No employees match the filter.')}
           rowClasses={filteredStaff.map(s => (expandedId === s.id ? 'staff-org-row-open' : ''))}
@@ -393,7 +398,7 @@ export default function PerformancePage({
                     <button type="button" className="mini" onClick={() => startReview(s)}>
                       <Icon name="edit" size={12} /> {r ? t('staff_edit', 'Edit Review') : t('staff_perf_review_btn', 'Review')}
                     </button>
-                    <button type="button" className="mini" onClick={() => setSelId('__closed__')} aria-label={`Hide details for ${s.name}`}>
+                    <button type="button" className="mini" onClick={() => setSelId('')} aria-label={`Hide details for ${s.name}`}>
                       <Icon name="close" size={12} /> {t('staff_hide', 'Hide')}
                     </button>
                   </div>
@@ -478,7 +483,7 @@ export default function PerformancePage({
                 <button
                   type="button"
                   className={`mini${expandedId === s.id ? ' on' : ''}`}
-                  onClick={() => setSelId(expandedId === s.id ? '__closed__' : s.id)}
+                  onClick={() => setSelId(expandedId === s.id ? '' : s.id)}
                 >
                   <Icon name="eye" size={13} /> {t('staff_details', 'Details')}
                 </button>

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import { branchName, dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
+import { Branches } from '../attendance/AttendanceAdminViews';
+import type { ActFn, AttendanceDb, ViewProps } from '../attendance/attendance.types';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
@@ -13,6 +15,7 @@ import { StoreRefreshError } from '@/services/storeService';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 
 type Kind = 'departments' | 'roles' | 'branches';
+type OrgTab = Kind | 'branch_mgmt';
 interface Draft { id?: string; name: string; extra: string; active: boolean }
 interface Group { id: string; key: string; name: string; sub: string; raw: string; active: boolean; fixed?: boolean }
 
@@ -27,15 +30,34 @@ const TABS: { key: Kind; labelKey: string; label: string; addKey: string; addLab
 const uid = (p: string): string => p + Date.now().toString(36);
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
-export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
-  const { db, act } = useAttendanceDb();
+export default function OrganizationPage({
+  onNotify,
+  attDb,
+  attAct,
+  reload,
+  mergeRecords,
+  initialTab,
+}: {
+  onNotify?: (msg: string) => void;
+  attDb?: AttendanceDb;
+  attAct?: ActFn;
+  reload?: ViewProps['reload'];
+  mergeRecords?: ViewProps['mergeRecords'];
+  initialTab?: OrgTab;
+}): ReactNode {
+  const localAtt = useAttendanceDb();
+  const db = attDb ?? localAtt.db;
+  const act = attAct ?? localAtt.act;
+  const effectiveReload = reload ?? localAtt.reload;
+  const effectiveMergeRecords = mergeRecords ?? localAtt.mergeRecords;
   const { staff, loading, error, updateStaff } = useStaff();
   const { formatMoney, t } = useStaffPrefs();
   const inr = (n: number): string => formatMoney(n);
   const org = useOrg();
   const today = todayStr();
 
-  const [kind, setKind] = useState<Kind>('departments');
+  const [activeTab, setActiveTab] = useState<OrgTab>(initialTab ?? 'departments');
+  const kind: Kind = activeTab === 'branch_mgmt' ? 'branches' : activeTab;
   const [selId, setSelId] = useState('');
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState('');
@@ -102,7 +124,7 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
     );
   }
 
-  function pick(k: Kind): void { setKind(k); setSelId(''); setQ(''); setOpenId(''); setDraft(null); setErr(''); }
+  function pick(k: OrgTab): void { setActiveTab(k); setSelId(''); setQ(''); setOpenId(''); setDraft(null); setErr(''); }
   function startAdd(): void { setErr(''); setBranchRefreshRetryOnly(false); setDraft({ name: '', extra: kind === 'roles' ? 'None' : '', active: true }); }
   function startEdit(g: Group): void { setErr(''); setBranchRefreshRetryOnly(false); setDraft({ id: g.id, name: g.name, extra: g.raw, active: g.active }); }
 
@@ -213,14 +235,29 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
       <div className="att-filter-bar">
         <div className="att-inline">
           {TABS.map(tb => (
-            <button key={tb.key} type="button" className={`mini${tb.key === kind ? ' on' : ''}`} onClick={() => pick(tb.key)}>
+            <button key={tb.key} type="button" className={`mini${tb.key === activeTab ? ' on' : ''}`} onClick={() => pick(tb.key)}>
               {t(tb.labelKey, tb.label)} ({tb.key === 'departments' ? org.departments.length : tb.key === 'roles' ? org.roles.length : org.stores.length})
             </button>
           ))}
+          <button type="button" className={`mini${activeTab === 'branch_mgmt' ? ' on' : ''}`} onClick={() => pick('branch_mgmt')}>
+            Branch
+          </button>
         </div>
-        <button type="button" className="primary" onClick={startAdd}>{t(tab.addKey, tab.addLabel)}</button>
+        {activeTab !== 'branch_mgmt' && (
+          <button type="button" className="primary" onClick={startAdd}>{t(tab.addKey, tab.addLabel)}</button>
+        )}
       </div>
 
+      {activeTab === 'branch_mgmt' ? (
+        <Branches
+          db={db}
+          act={act}
+          onNotify={onNotify}
+          reload={effectiveReload}
+          mergeRecords={effectiveMergeRecords}
+        />
+      ) : (
+      <>
       {selected && (
         <div className="att-stats">
           <Stat label={t('staff_employees_lbl', 'Employees')} value={members.length} icon={<Icon name="daily" size={18} />} />
@@ -263,25 +300,30 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
             icon={<Icon name="branches" size={16} />}
             right={
               <div className="att-inline">
-                <span className="att-note" style={{ marginBottom: 0, fontSize: 12.5 }}>{selected.sub}</span>
+                <span className="staff-org-sub-pill">
+                  <span>{kind === 'departments' ? 'Head:' : kind === 'branches' ? 'Manager:' : 'Access:'}</span>
+                  <strong>{selected.sub}</strong>
+                </span>
                 {!selected.fixed && (
                   <>
                     <button type="button" className="mini" onClick={() => startEdit(selected)}>
                       <Icon name="edit" size={13} /> {t('staff_edit', 'Edit')}
                     </button>
-                    <button type="button" className="mini no" onClick={() => remove(selected)}>{t('staff_delete', 'Delete')}</button>
+                    <button type="button" className="mini no" onClick={() => remove(selected)}>
+                      <Icon name="close" size={13} /> {t('staff_delete', 'Delete')}
+                    </button>
                   </>
                 )}
               </div>
             }
           >
             <div className="staff-split-body">
-              {kind !== 'departments' && chips(t('staff_org_depts', 'Departments'), s => s.dept)}
-              {kind !== 'roles' && chips(t('staff_org_roles', 'Roles'), s => s.role)}
-              {kind !== 'branches' && chips(t('staff_org_branches', 'Branches'), s => staffBranchLabel(s.branchId, db, org.stores))}
-
-              <div className="staff-filter-top" style={{ marginBottom: 12 }}>
-                <b>{t('staff_members', 'Members')} ({shown.length})</b>
+              <div className="staff-org-chips-box">
+                <div className="staff-org-chips-list">
+                  {kind !== 'departments' && chips(t('staff_org_depts', 'Departments'), s => s.dept)}
+                  {kind !== 'roles' && chips(t('staff_org_roles', 'Roles'), s => s.role)}
+                  {kind !== 'branches' && chips(t('staff_org_branches', 'Branches'), s => staffBranchLabel(s.branchId, db, org.stores))}
+                </div>
                 <div className="staff-org-search-actions">
                   <div className="staff-search-wrap">
                     <Icon name="search" size={15} />
@@ -441,6 +483,8 @@ export default function OrganizationPage({ onNotify }: { onNotify?: (msg: string
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </>
   );

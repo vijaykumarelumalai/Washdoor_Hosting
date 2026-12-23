@@ -413,7 +413,9 @@ export function useAttendanceDb(): {
   const [db, setDb] = useState<AttendanceDb>(() => createEmptyAttendanceDb());
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>('');
-  const activeMonthsRef = useRef<Set<string>>(new Set([todayStr().slice(0, 7)]));
+  const activeMonthsRef = useRef<Set<string>>(
+    new Set([todayStr().slice(0, 7), addDays(todayStr(), -6).slice(0, 7)]),
+  );
   const reloadSeqRef = useRef<number>(0);
 
   const reload = useCallback(async (monthOrMonths?: string | string[]): Promise<void> => {
