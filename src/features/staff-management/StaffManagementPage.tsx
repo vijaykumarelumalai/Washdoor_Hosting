@@ -228,13 +228,13 @@ function StaffManagementShell({
 
   return (
     <div className={`att staff-root${isSideCollapsed ? ' is-side-collapsed' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
-      <aside className="att-side no-print" aria-label={t('staff_unified_title', 'Staff & Attendance')}>
+      <aside className="att-side no-print" aria-label={t('staff_unified_title', 'Staff Management')}>
         <div className="att-side-head">
           {!isSideCollapsed && (
             <div className="att-side-brand">
               <span className="att-side-badge"><Icon name="calendarCheck" size={20} /></span>
               <div className="att-side-meta">
-                <strong>{t('staff_unified_title', 'Staff & Attendance')}</strong>
+                <strong>{t('staff_unified_title', 'Staff Management')}</strong>
               </div>
             </div>
           )}
@@ -242,14 +242,14 @@ function StaffManagementShell({
             type="button"
             className="att-side-toggle"
             onClick={() => setIsSideCollapsed(c => !c)}
-            title={isSideCollapsed ? 'Expand Staff & Attendance Panel' : 'Collapse Staff & Attendance Panel'}
-            aria-label={isSideCollapsed ? 'Expand Staff & Attendance Panel' : 'Collapse Staff & Attendance Panel'}
+            title={isSideCollapsed ? 'Expand Staff Management Panel' : 'Collapse Staff Management Panel'}
+            aria-label={isSideCollapsed ? 'Expand Staff Management Panel' : 'Collapse Staff Management Panel'}
             aria-expanded={!isSideCollapsed}
           >
             <Icon name={isSideCollapsed ? 'chevronsRight' : 'chevronsLeft'} size={16} />
           </button>
         </div>
-        <nav className="att-nav" aria-label="Staff and Attendance sections">
+        <nav className="att-nav" aria-label="Staff Management sections">
           {NAV_GROUPS.map(g => (
             <div key={g.label} className="grp">
               <p>{t(g.key, g.label)}</p>

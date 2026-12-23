@@ -358,7 +358,7 @@ test('Unified Staff & Attendance merges dashboards, keeps Register + Employee At
   assert.match(perfSrc, /Statutory & Compliance/);
   assert.doesNotMatch(perfSrc, /<select[\s>]/);
 
-  assert.match(appSrc, /label:\s*'Staff & Attendance'/);
+  assert.match(appSrc, /label:\s*'Staff Management'/);
   assert.doesNotMatch(appSrc, /id:\s*'attendance',\s*label:\s*'Attendance'/);
   assert.match(appSrc, /tab === 'attendance'/);
   assert.match(appSrc, /initialTab=\{activeTab === 'attendance' \? 'att_register' : staffEntryTab\.tab\}/);
