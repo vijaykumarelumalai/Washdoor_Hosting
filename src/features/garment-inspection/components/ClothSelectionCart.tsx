@@ -181,12 +181,12 @@ export default function ClothSelectionCart({
     });
   };
 
-  const handleCartCareChange = (idx, note) => {
+  const _handleCartCareChange = (idx, note) => {
     setCart((prev) => prev.map((c, i) => (i === idx ? { ...c, careNotes: note } : c)));
   };
 
   // Steppers in Cart
-  const handleCartQtyChange = (idx, delta) => {
+  const _handleCartQtyChange = (idx, delta) => {
     setCart((prev) => {
       const copy = [...prev];
       const nextQty = copy[idx].qty + delta;

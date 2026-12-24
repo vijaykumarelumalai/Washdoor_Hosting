@@ -647,7 +647,13 @@ function PDashboard({ state, db, rows, p, all, go }: V) {
 }
 
 /* ---------- 2. payroll period ---------- */
+const PERIOD_HEAD = ['Start date', 'End date', 'Days', 'Status', 'Finalized on', 'Action'];
+
 function PPeriods({ state, db, runApi, reload, notify, p, all, ask }: V) {
+  const periodCols = useTableColumns('pay_start_date_end_date_days_status_finalized_on_action', PERIOD_HEAD, {
+    required: ['Start date'],
+    excluded: ['Action'],
+  });
   const today = todayStr();
   const [cs, ce] = monthRange(today);
   const [ns, setNs] = useState(cs);
@@ -709,8 +715,9 @@ function PPeriods({ state, db, runApi, reload, notify, p, all, ask }: V) {
   const hasPeriods = db.periods.length > 0 && Boolean(p.id);
   return (
     <>
-      <Card title="Payroll periods">
-        <Tbl head={['Start date', 'End date', 'Days', 'Status', 'Finalized on', 'Action']}
+      <Card title="Payroll periods" right={db.periods.length > 0 ? periodCols.control : undefined}>
+        <Tbl head={PERIOD_HEAD}
+          colState={periodCols}
           empty="No payroll periods yet. Create one below."
           rows={[...db.periods].sort((a, b) => b.start.localeCompare(a.start)).map(x => [x.start, x.end, dayCount(x.start, x.end), <Badge t={x.status} />, x.finalizedAt ?? '-',
             <span className="pay-btns">
@@ -820,12 +827,19 @@ const RATE_SUFFIX: Record<Model, string> = {
 
 function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabled?: boolean; suffix?: string; onSave: (n: number) => void }) {
   const [txt, setTxt] = useState(() => String(val ?? 0));
+  const skipCommitRef = useRef(false);
   useEffect(() => {
     setTxt(String(val ?? 0));
+    skipCommitRef.current = false;
   }, [val]);
   const digits = Math.max(2, String(txt || '0').replace(/[^0-9.]/g, '').length);
 
   const commit = () => {
+    if (skipCommitRef.current) {
+      skipCommitRef.current = false;
+      setTxt(String(val ?? 0));
+      return;
+    }
     const parsed = Number(txt);
     const next = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
     setTxt(String(next));
@@ -840,12 +854,19 @@ function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabl
       disabled={disabled}
       value={txt}
       style={{ minWidth: suffix ? `calc(${digits}ch + 8px)` : `max(44px, calc(${digits}ch + 14px))` }}
-      onFocus={e => e.currentTarget.select()}
-      onChange={e => setTxt(e.target.value)}
+      onFocus={e => {
+        skipCommitRef.current = false;
+        e.currentTarget.select();
+      }}
+      onChange={e => {
+        skipCommitRef.current = false;
+        setTxt(e.target.value);
+      }}
       onBlur={commit}
       onKeyDown={e => {
         if (e.key === 'Enter') e.currentTarget.blur();
         if (e.key === 'Escape') {
+          skipCommitRef.current = true;
           setTxt(String(val ?? 0));
           e.currentTarget.blur();
         }
@@ -952,9 +973,10 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
   );
 
   const visibleRows = rows.filter(r => {
-    if (!deptFilter) return true;
     const emp = db.employees.find(x => x.id === r.empId);
-    return emp ? empDept(emp).toLowerCase() === deptFilter.toLowerCase() : false;
+    if (!emp) return false;
+    if (!deptFilter) return true;
+    return empDept(emp).toLowerCase() === deptFilter.toLowerCase();
   });
 
   const cn = (n: number) => Math.round(n).toLocaleString('en-IN');
@@ -981,10 +1003,12 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
         ? r2(emp.rate * Math.max(0, r.work.absent))
         : 0;
     const statAuto = finance.getStatutoryForGross(r.gross);
-    const pfTipVal = (r.pfDeduction ?? 0) > 0 ? (r.pfDeduction ?? 0) : statAuto.pfEmp;
-    const esiTipVal = (r.esiDeduction ?? 0) > 0 ? (r.esiDeduction ?? 0) : statAuto.esiEmp;
+    const splitZeroWithTotal = r.statutory > 0 && !(r.pfDeduction ?? 0) && !(r.esiDeduction ?? 0);
+    const pfTipVal = splitZeroWithTotal ? statAuto.pfEmp : (r.pfDeduction ?? 0);
+    const esiTipVal = splitZeroWithTotal ? statAuto.esiEmp : (r.esiDeduction ?? 0);
     return {
       advanceVal,
+      extraOther,
       otherVal,
       netVal,
       divisorVal,
@@ -1136,7 +1160,13 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
                 {d.advAuto && <small style={{ display: 'block', fontSize: 10, color: '#2167e8', fontWeight: 700, textAlign: 'right' }}>Auto</small>}
               </span>,
               <span title={d.otherAuto ? 'Includes Deduction Ledger entry' : undefined}>
-                {ed(`${p.id}-${r.empId}-other-${d.otherVal}`, d.otherVal, n => setAdj(r, 'other', n))}
+                {ed(`${p.id}-${r.empId}-other-${d.otherVal}`, d.otherVal, n => {
+                  const nextManual = Math.max(0, r2(n - d.extraOther));
+                  if (d.extraOther > 0 && n < d.extraOther) {
+                    notify(`Includes ${money(d.extraOther)} auto-fetched from Deduction Ledger; manage ledger entries there.`);
+                  }
+                  if (nextManual !== r.other) setAdj(r, 'other', nextManual);
+                })}
                 {d.otherAuto && <small style={{ display: 'block', fontSize: 10, color: '#c9434d', fontWeight: 700, textAlign: 'right' }}>Auto</small>}
               </span>,
               <div className="pay-inline">
@@ -1172,7 +1202,13 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
     </>
   );
 }
+const WORK_HEAD = ['Employee', 'Present', 'Absent', 'Paid absence', 'Hours', 'CRM units', 'Source', 'Action'];
+
 function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
+  const workCols = useTableColumns('pay_employee_present_absent_paid_absence_hours_crm_units_source_action', WORK_HEAD, {
+    required: ['Employee'],
+    excluded: ['Action'],
+  });
   const [sel, setSel] = useState('');
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
@@ -1257,8 +1293,16 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
   return (
     <>
       {locked && <Locked p={p} go={go} />}
-      <Card title={`Attendance and work for ${plabel(p)}`} right={<button className="mini with-ic" disabled={locked || !p.id} onClick={doImport}><Icon n="download" size={15} />Import from Attendance</button>}>
-        <Tbl head={['Employee', 'Present', 'Absent', 'Paid absence', 'Hours', 'CRM units', 'Source', 'Action']} empty="No employees match the filters."
+      <Card
+        title={`Attendance and work for ${plabel(p)}`}
+        right={
+          <div className="pay-breakdown-controls">
+            <button className="mini with-ic" disabled={locked || !p.id} onClick={doImport}><Icon n="download" size={15} />Import from Attendance</button>
+            {rows.length > 0 && workCols.control}
+          </div>
+        }
+      >
+        <Tbl head={WORK_HEAD} colState={workCols} empty="No employees match the filters."
           rows={rows.map(r => {
             const st = stateOf(r.empId);
             return [
@@ -1366,7 +1410,18 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
 }
 
 /* ---------- 8. salary payments ---------- */
+const PAY_BAL_HEAD = ['Employee', 'Net salary', 'Paid', 'Outstanding', 'Status', 'Action'];
+const PAY_HIST_HEAD = ['Date', 'Employee', 'Amount', 'Method', 'Reference', 'Action'];
+
 function PPayments({ state, db, runApi, notify, p, rows, all, locked, ask, go }: V) {
+  const payBalCols = useTableColumns('pay_employee_net_salary_paid_outstanding_status_action', PAY_BAL_HEAD, {
+    required: ['Employee'],
+    excluded: ['Action'],
+  });
+  const payHistCols = useTableColumns('pay_date_employee_amount_method_reference_action', PAY_HIST_HEAD, {
+    required: ['Employee'],
+    excluded: ['Action'],
+  });
   const [payId, setPayId] = useState('');
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState(METHODS[0] as string);
@@ -1410,6 +1465,7 @@ function PPayments({ state, db, runApi, notify, p, rows, all, locked, ask, go }:
   const ids = new Set(rows.map(r => r.empId));
   const empOf = (id: string) => { const e = db.employees.find(x => x.id === id); return <Emp name={all.find(r => r.empId === id)?.name ?? e?.name ?? '-'} code={all.find(r => r.empId === id)?.code ?? e?.code ?? ''} />; };
   const net = sumOf(rows, r => r.net), paid = sumOf(rows, r => r.paid), out = sumOf(rows, r => r.outstanding);
+  const periodPayments = db.payments.filter(x => x.periodId === p.id && ids.has(x.empId)).sort((a, b) => b.date.localeCompare(a.date));
   return (
     <>
       {!locked && <div className="pay-lock"><Icon n="lock" size={16} /><span>Finalize this period first. Payments are recorded against locked figures so balances stay correct.</span><button className="mini" onClick={() => go('periods')}>Go to Payroll Period</button></div>}
@@ -1418,8 +1474,16 @@ function PPayments({ state, db, runApi, notify, p, rows, all, locked, ask, go }:
         <Stat label="Paid so far" value={money(paid)} icon="checkc" tone="ok" note={net > 0 ? `${Math.round((paid / net) * 100)}% of net payable` : undefined} />
         <Stat label="Outstanding" value={money(out)} icon="hourglass" tone={out > 0 ? 'bad' : 'ok'} note={out > 0 ? 'Still to be paid' : 'Nothing pending'} />
       </div>
-      <Card title="Salary balances & payslips" right={<span className="pay-count">{rows.filter(r => r.outstanding > 0).length} to pay</span>}>
-        <Tbl head={['Employee', 'Net salary', 'Paid', 'Outstanding', 'Status', 'Action']} empty="No employees match the filters."
+      <Card
+        title="Salary balances & payslips"
+        right={
+          <div className="pay-breakdown-controls">
+            <span className="pay-count">{rows.filter(r => r.outstanding > 0).length} to pay</span>
+            {rows.length > 0 && payBalCols.control}
+          </div>
+        }
+      >
+        <Tbl head={PAY_BAL_HEAD} colState={payBalCols} empty="No employees match the filters."
           rows={rows.map(r => [<Emp name={r.name} code={r.code} />, money(r.net), money(r.paid), money(r.outstanding),
             <Badge t={r.net > 0 && r.outstanding === 0 ? 'Paid' : r.paid > 0 ? 'Partial' : 'Unpaid'} />,
             <span className="pay-btns">
@@ -1431,9 +1495,9 @@ function PPayments({ state, db, runApi, notify, p, rows, all, locked, ask, go }:
               </button>
             </span>])} />
       </Card>
-      <Card title="Payment history">
-        <Tbl head={['Date', 'Employee', 'Amount', 'Method', 'Reference', 'Action']} empty="No payments recorded for this period."
-          rows={db.payments.filter(x => x.periodId === p.id && ids.has(x.empId)).sort((a, b) => b.date.localeCompare(a.date)).map(x => [
+      <Card title="Payment history" right={periodPayments.length > 0 ? payHistCols.control : undefined}>
+        <Tbl head={PAY_HIST_HEAD} colState={payHistCols} empty="No payments recorded for this period."
+          rows={periodPayments.map(x => [
             x.date,
             empOf(x.empId),
             money(x.amount),
@@ -1484,7 +1548,12 @@ function PPayments({ state, db, runApi, notify, p, rows, all, locked, ask, go }:
 }
 
 /* ---------- 10. reports and export ---------- */
+const REPORT_HEAD = ['ID', 'Employee', 'Branch', 'Pay model', 'Present days', 'Base salary', 'Overtime', 'Bonus', 'Allowances', 'Gross salary', 'Deductions', 'Net salary', 'Paid', 'Outstanding'];
+
 function PReports({ db, notify, p, rows: activeRows, branch, setBranch, q, setQ }: V) {
+  const reportCols = useTableColumns('pay_payroll_register', REPORT_HEAD, {
+    required: ['ID', 'Employee'],
+  });
   const [payModel, setPayModel] = useState<Model | ''>('');
   const [printing, setPrinting] = useState(false);
   const [registerRows, setRegisterRows] = useState<Row[] | null>(null);
@@ -1533,7 +1602,7 @@ function PReports({ db, notify, p, rows: activeRows, branch, setBranch, q, setQ 
     .filter(r => (!branch || r.branch === branch) && (!s || `${r.name} ${r.code}`.toLowerCase().includes(s)))
     .filter(r => !payModel || r.model === payModel);
   const t = (f: (r: Row) => number) => sumOf(rows, f);
-  const head = ['ID', 'Employee', 'Branch', 'Pay model', 'Present days', 'Base salary', 'Overtime', 'Bonus', 'Allowances', 'Gross salary', 'Deductions', 'Net salary', 'Paid', 'Outstanding'];
+  const head = REPORT_HEAD;
   const exportRows = () =>
     rows.map(r => [r.code, r.name, r.branch, MODEL_NAME[r.model], r.work.present, r.base, r.ot, r.bonus, r.allowance, r.gross, r.deductions, r.net, r.paid, r.outstanding]);
   const handleCsvExport = () => {
@@ -1585,8 +1654,14 @@ function PReports({ db, notify, p, rows: activeRows, branch, setBranch, q, setQ 
             <Stat label="Outstanding" value={money(t(r => r.outstanding))} icon="hourglass" tone={t(r => r.outstanding) > 0 ? 'bad' : 'ok'} />
           </div>
           <section className="pay-card pay-print">
-            <header><h3>{regTitle}</h3><span className="pay-mut">Washdoor | {plabel(p)} | {p.status}</span></header>
-            <Tbl noPage={printing} head={head} empty="No employees match the filters."
+            <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <h3>{regTitle}</h3>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <span className="pay-mut">Washdoor | {plabel(p)} | {p.status}</span>
+                {!printing && reportCols.control}
+              </div>
+            </header>
+            <Tbl noPage={printing} head={head} colState={reportCols} empty="No employees match the filters."
               rows={rows.map(r => [r.code, r.name, r.branch, MODEL_NAME[r.model], r.work.present, money(r.base), money(r.ot), money(r.bonus), money(r.allowance), money(r.gross), money(r.deductions), <b>{money(r.net)}</b>, money(r.paid), money(r.outstanding)])}
               foot={['', 'Total', '', '', '', money(t(r => r.base)), money(t(r => r.ot)), money(t(r => r.bonus)), money(t(r => r.allowance)), money(t(r => r.gross)), money(t(r => r.deductions)), money(t(r => r.net)), money(t(r => r.paid)), money(t(r => r.outstanding))]} />
           </section>
@@ -1851,12 +1926,12 @@ function PRules({ db, runApi, p }: V) {
     void runApi(
       () =>
         updatePayRules({
-          monthDays: Math.max(1, Math.round(r.monthDays)),
-          weekDays: Math.max(1, Math.round(db.rules.weekDays || 6)),
-          hoursPerDay: Math.max(1, Math.round(r.hoursPerDay)),
-          otMultiplier: Math.max(0, db.rules.otMultiplier ?? 1.5),
-          pfPercent: Math.max(0, db.rules.pfPct ?? 12),
-          esiPercent: Math.max(0, db.rules.esiPct ?? 0.75),
+          monthDays: Math.max(1, Math.round(Number(r.monthDays) || 26)),
+          weekDays: Math.max(1, Math.round(Number(db.rules.weekDays) || 6)),
+          hoursPerDay: Math.max(1, Math.round(Number(r.hoursPerDay) || 8)),
+          otMultiplier: Math.max(0, Number(db.rules.otMultiplier ?? 1.5)),
+          pfPercent: Math.max(0, Number(db.rules.pfPct ?? 12)),
+          esiPercent: Math.max(0, Number(db.rules.esiPct ?? 0.75)),
         }).then(() => undefined),
       'Pay rules saved',
       p.id || undefined,
@@ -1889,7 +1964,7 @@ function PRules({ db, runApi, p }: V) {
           Live formulas used by <strong>Salary Calculation</strong> based on your current Pay Rules (Monthly divisor: <strong>{activeMonthDiv} days</strong> · Weekly default: <strong>{activeWeekDiv} days</strong> · Standard day: <strong>{activeHrs} hrs</strong> · OT multiplier: <strong>{activeOtMult}x</strong>).
         </p>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 12, marginBottom: 14 }}>
           <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, padding: '13px 15px', background: '#fcfdff' }}>
             <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1d4ed8', marginBottom: 6 }}>1. Weekly (model = weekly)</div>
             <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.55 }}>
@@ -1925,8 +2000,8 @@ function PRules({ db, runApi, p }: V) {
           </div>
         </div>
 
-        <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, overflow: 'hidden', marginBottom: 14 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+        <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, overflowX: 'auto', marginBottom: 14 }}>
+          <table style={{ width: '100%', minWidth: 500, borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead>
               <tr style={{ background: '#f4f7fb', color: '#475569', textAlign: 'left' }}>
                 <th style={{ padding: '9px 12px', borderBottom: '1px solid #e4eaf2' }}>Other Model</th>
@@ -1959,7 +2034,7 @@ function PRules({ db, runApi, p }: V) {
           </table>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 12 }}>
           <div style={{ border: '1px solid #dce7ff', borderRadius: 11, padding: '13px 15px', background: '#f5f8ff' }}>
             <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1e3a8a', marginBottom: 6 }}>5. Overtime (OT) &amp; Gross Salary</div>
             <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>
@@ -1991,7 +2066,13 @@ function PRules({ db, runApi, p }: V) {
   );
 }
 
+const SHIFT_HEAD = ['Name', 'Code', 'Timings', 'Break', 'Grace', 'Status', 'Action'];
+
 function PShifts({ state, runApi, ask, p }: V) {
+  const shiftCols = useTableColumns('pay_name_code_timings_break_grace_status_action', SHIFT_HEAD, {
+    required: ['Name'],
+    excluded: ['Action'],
+  });
   const [editId, setEditId] = useState('');
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -2056,9 +2137,18 @@ function PShifts({ state, runApi, ask, p }: V) {
           <button className="primary" disabled={!name.trim()} onClick={save}>{editId ? 'Update shift' : 'Create shift'}</button>
         </div>
       </Card>
-      <Card title="Shared shifts" right={<span className="pay-count">{state.shifts.length} shifts</span>}>
+      <Card
+        title="Shared shifts"
+        right={
+          <div className="pay-breakdown-controls">
+            <span className="pay-count">{state.shifts.length} shifts</span>
+            {state.shifts.length > 0 && shiftCols.control}
+          </div>
+        }
+      >
         <Tbl
-          head={['Name', 'Code', 'Timings', 'Break', 'Grace', 'Status', 'Action']}
+          head={SHIFT_HEAD}
+          colState={shiftCols}
           empty="No shifts configured yet."
           rows={state.shifts.map(s => [
             s.name,

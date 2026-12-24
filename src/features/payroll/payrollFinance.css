@@ -297,6 +297,113 @@
   height: 22px;
 }
 
+/* Customizable Columns selector popover */
+.pf-cols-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.pf-cols-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #d5dfec;
+  background: #ffffff;
+  color: #1e293b;
+  border-radius: 9px;
+  padding: 7px 11px;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.pf-cols-btn:hover {
+  background: #f5f8fc;
+  border-color: #b8c7dc;
+}
+.pf-cols-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #eaf1ff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 750;
+}
+.pf-cols-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 220px;
+  background: #ffffff;
+  border: 1px solid #dce4ef;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  padding: 8px;
+  z-index: 40;
+}
+.pf-cols-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 8px;
+  border-bottom: 1px solid #eef2f7;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 750;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.pf-cols-reset {
+  border: none;
+  background: transparent;
+  color: #2167e8;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.pf-cols-reset:hover {
+  background: #eff5ff;
+}
+.pf-cols-list {
+  display: grid;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.pf-cols-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: #1e293b;
+  cursor: pointer;
+  user-select: none;
+}
+.pf-cols-item:hover {
+  background: #f4f7fb;
+}
+.pf-cols-item.is-req {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+.pf-cols-item input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: #2167e8;
+  cursor: inherit;
+}
+
 /* Horizontal full-width Issue Advance card */
 .pf-horiz-grid {
   display: grid;
@@ -590,4 +697,140 @@
 @media (max-width: 600px) {
   .pf-grid { grid-template-columns: 1fr 1fr; }
   .pf-formgrid { grid-template-columns: 1fr; }
+}
+
+/* ===== Payroll Finance Responsive Refinements (1280px -> 360px) ===== */
+.pf-root,
+.pf-card,
+.pf-horiz-card,
+.pf-form-card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.pf-scroll {
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media screen and (max-width: 1280px) {
+  .pf-subtabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 768px) {
+  .pf-role-bar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .pf-card,
+  .pf-horiz-card {
+    padding: 14px;
+    border-radius: 12px;
+  }
+
+  .pf-card-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .pf-card-head .pf-row {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .pf-cols-menu {
+    max-width: calc(100vw - 44px);
+  }
+}
+
+@media screen and (max-width: 680px) {
+  .pf-subtabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pf-horiz-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .pf-horiz-foot > button.pf-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+
+@media screen and (max-width: 560px) {
+  .pf-role-switch {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .pf-role-btn {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+
+  .pf-card-head .pf-row select,
+  .pf-card-head .pf-row input {
+    flex: 1 1 140px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .pf-cols-menu {
+    right: 0;
+    left: auto;
+    width: min(260px, calc(100vw - 36px));
+  }
+
+  .pf-modal-back {
+    padding: 10px;
+  }
+
+  .pf-modal {
+    padding: 16px;
+    max-height: 92dvh;
+    border-radius: 12px;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  .pf-subtab {
+    padding: 8px 8px;
+    font-size: 12px;
+    white-space: normal;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .pf-grid {
+    gap: 8px;
+  }
+
+  .pf-metric {
+    padding: 11px 12px;
+    min-width: 0;
+  }
+
+  .pf-metric-val {
+    font-size: clamp(16px, 4.3vw, 20px);
+    word-break: break-word;
+  }
+
+  .pf-toast {
+    left: 12px;
+    right: 12px;
+    max-width: calc(100vw - 24px);
+  }
+}
+
+@media screen and (max-width: 375px) {
+  .pf-grid {
+    grid-template-columns: 1fr;
+  }
 }

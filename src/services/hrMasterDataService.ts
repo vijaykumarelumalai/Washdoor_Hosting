@@ -96,7 +96,7 @@ function buildPayrollProfile(
     emergencyName: emp.emergencyName ?? '',
     emergencyContact: emp.emergencyPhone ?? '',
     payMode: comp?.payMode ?? 'Bank Transfer',
-    divisor: comp?.workingDaysDivisor,
+    divisor: comp?.workingDaysDivisor ?? 26,
     weekWorkingDaysDivisor: comp?.weekWorkingDaysDivisor,
     otMultiplier: comp?.otMultiplier,
     pfPercent: comp?.pfPercent,

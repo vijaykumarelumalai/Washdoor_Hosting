@@ -43,7 +43,7 @@ function yearsAgoIso(years: number): string {
   return formatLocalIsoDate(d);
 }
 
-function maxDob(): string {
+function _maxDob(): string {
   return yearsAgoIso(18);
 }
 

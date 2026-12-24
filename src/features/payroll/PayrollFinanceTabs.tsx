@@ -83,6 +83,100 @@ function usePfColWidths(storageKey: string) {
   return { thProps, handle };
 }
 
+/* ---------- Customizable Columns show/hide hook ---------- */
+interface PfColDef {
+  key: string;
+  label: string;
+  required?: boolean;
+}
+
+function usePfColumns(storageKey: string, defs: PfColDef[]) {
+  const [hidden, setHidden] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(hidden));
+    } catch {
+      // ignore quota error
+    }
+  }, [storageKey, hidden]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const isVis = (key: string) => {
+    const def = defs.find(d => d.key === key);
+    if (def?.required) return true;
+    return !hidden.includes(key);
+  };
+
+  const toggle = (key: string) => {
+    const def = defs.find(d => d.key === key);
+    if (def?.required) return;
+    setHidden(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
+  };
+
+  const reset = () => setHidden([]);
+  const visibleCount = defs.filter(d => isVis(d.key)).length;
+
+  const control: ReactNode = (
+    <div className="pf-cols-wrap" ref={wrapRef}>
+      <button type="button" className="pf-cols-btn" onClick={() => setOpen(v => !v)} aria-expanded={open}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="4" width="6" height="16" rx="1" />
+          <rect x="10" y="4" width="4" height="16" rx="1" />
+          <rect x="15" y="4" width="6" height="16" rx="1" />
+        </svg>
+        <span>Columns</span>
+        <span className="pf-cols-count">{visibleCount}</span>
+        <span style={{ fontSize: 10, opacity: 0.7 }}>▾</span>
+      </button>
+      {open && (
+        <div className="pf-cols-menu" role="menu">
+          <div className="pf-cols-menu-head">
+            <span>Customize columns</span>
+            <button type="button" className="pf-cols-reset" onClick={reset}>Reset</button>
+          </div>
+          <div className="pf-cols-list">
+            {defs.map(d => {
+              const checked = isVis(d.key);
+              return (
+                <label key={d.key} className={`pf-cols-item${d.required ? ' is-req' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={Boolean(d.required)}
+                    onChange={() => toggle(d.key)}
+                  />
+                  <span>{d.label}</span>
+                  {d.required && <small style={{ marginLeft: 'auto', fontSize: 10, color: '#94a3b8' }}>Fixed</small>}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return { isVis, control, visibleCount };
+}
+
 export type FinanceRole = 'Admin' | 'Store Incharge';
 export type RecoveryPlan = 'Fixed monthly' | 'Custom monthly' | 'One-time' | 'Manual only';
 export type PayMethod = 'Cash' | 'UPI' | 'Bank Transfer';
@@ -321,10 +415,31 @@ function seedData(emps: PayrollEmployee[]): FinanceStoreData {
   };
 }
 
+function nextSeqId(prefix: string, ids: string[]): string {
+  const maxNum = ids.reduce((m, itemId) => {
+    const n = parseInt(itemId.replace(/\D+/g, ''), 10);
+    return Number.isFinite(n) && n > m ? n : m;
+  }, 0);
+  return `${prefix}-${String(maxNum + 1).padStart(4, '0')}`;
+}
+
 function loadStore(emps: PayrollEmployee[]): FinanceStoreData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as FinanceStoreData;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<FinanceStoreData> | null;
+      if (
+        parsed &&
+        parsed.statutory &&
+        Array.isArray(parsed.advances) &&
+        Array.isArray(parsed.repayments) &&
+        Array.isArray(parsed.otherDeductions) &&
+        Array.isArray(parsed.pfHistory) &&
+        Array.isArray(parsed.logs)
+      ) {
+        return parsed as FinanceStoreData;
+      }
+    }
   } catch {
     // ignore corrupted storage
   }
@@ -356,11 +471,7 @@ export function usePayrollFinanceStore(employees: PayrollEmployee[]) {
 
   const addAdvance = (adv: Omit<AdvanceRecord, 'id'>) => {
     setData(prev => {
-      const maxNum = prev.advances.reduce((m, a) => {
-        const n = parseInt(a.id.replace(/\D+/g, ''), 10);
-        return Number.isFinite(n) && n > m ? n : m;
-      }, 0);
-      const id = `ADV-${String(maxNum + 1).padStart(4, '0')}`;
+      const id = nextSeqId('ADV', prev.advances.map(a => a.id));
       const record: AdvanceRecord = { ...adv, id };
       const log: FinanceAuditLog = {
         ts: nowTs(),
@@ -382,7 +493,7 @@ export function usePayrollFinanceStore(employees: PayrollEmployee[]) {
 
   const addRepayment = (rep: Omit<RepaymentRecord, 'id'>) => {
     setData(prev => {
-      const id = `REP-${String(prev.repayments.length + 1).padStart(4, '0')}`;
+      const id = nextSeqId('REP', prev.repayments.map(r => r.id));
       const record: RepaymentRecord = { ...rep, id };
       const log: FinanceAuditLog = {
         ts: nowTs(),
@@ -478,7 +589,7 @@ export function usePayrollFinanceStore(employees: PayrollEmployee[]) {
 
   const addOtherDeduction = (item: Omit<OtherDeductionRecord, 'id'>) => {
     setData(prev => {
-      const id = `DED-${String(prev.otherDeductions.length + 1).padStart(4, '0')}`;
+      const id = nextSeqId('DED', prev.otherDeductions.map(d => d.id));
       const record: OtherDeductionRecord = { ...item, id };
       const log: FinanceAuditLog = {
         ts: nowTs(),
@@ -723,6 +834,11 @@ export function EmployeeAdvancesPanel({
   );
 
   const [empId, setEmpId] = useState(empList[0]?.id ?? '');
+  useEffect(() => {
+    if (empList.length > 0 && !empList.some(e => e.id === empId)) {
+      setEmpId(empList[0].id);
+    }
+  }, [empList, empId]);
   const [amount, setAmount] = useState('50000');
   const [issueDate, setIssueDate] = useState(todayIso());
   const [method, setMethod] = useState<PayMethod>('Cash');
@@ -732,6 +848,17 @@ export function EmployeeAdvancesPanel({
   const [remarks, setRemarks] = useState('');
   const [selectedAdvId, setSelectedAdvId] = useState<string | null>(null);
   const cols = usePfColWidths('washdoor_pf_adv_col_widths');
+  const advColVis = usePfColumns('washdoor_pf_adv_cols', [
+    { key: 'id', label: 'Advance ID', required: true },
+    { key: 'emp', label: 'Employee', required: true },
+    { key: 'orig', label: 'Original' },
+    { key: 'rec', label: 'Recovered' },
+    { key: 'bal', label: 'Balance' },
+    { key: 'plan', label: 'Plan' },
+    { key: 'prog', label: 'Progress' },
+    { key: 'status', label: 'Status' },
+    { key: 'action', label: 'Action', required: true },
+  ]);
   const numericAmount = Math.max(0, Number(amount) || 0);
   const numericMonthly = plan === 'Manual only' ? 0 : plan === 'One-time' ? numericAmount : Math.max(0, Number(monthly) || 0);
   const estMonths = numericMonthly > 0 ? Math.ceil(numericAmount / numericMonthly) : 0;
@@ -907,20 +1034,21 @@ export function EmployeeAdvancesPanel({
             <h3>Advance Register</h3>
             <p className="pf-sub">Drag column edges to resize; double-click a column edge to reset width.</p>
           </div>
+          {advColVis.control}
         </div>
         <div className="pf-scroll">
           <table className="pf-table">
             <thead>
               <tr>
-                <th {...cols.thProps('id', undefined, 125)}>Advance ID{cols.handle('id')}</th>
-                <th {...cols.thProps('emp', undefined, 185)}>Employee{cols.handle('emp')}</th>
-                <th {...cols.thProps('orig', 'num', 110)}>Original{cols.handle('orig')}</th>
-                <th {...cols.thProps('rec', 'num', 110)}>Recovered{cols.handle('rec')}</th>
-                <th {...cols.thProps('bal', 'num', 110)}>Balance{cols.handle('bal')}</th>
-                <th {...cols.thProps('plan', undefined, 115)}>Plan{cols.handle('plan')}</th>
-                <th {...cols.thProps('prog', undefined, 130)}>Progress{cols.handle('prog')}</th>
-                <th {...cols.thProps('status', undefined, 95)}>Status{cols.handle('status')}</th>
-                <th {...cols.thProps('action', undefined, 140)}>Action</th>
+                {advColVis.isVis('id') && <th {...cols.thProps('id', undefined, 125)}>Advance ID{cols.handle('id')}</th>}
+                {advColVis.isVis('emp') && <th {...cols.thProps('emp', undefined, 185)}>Employee{cols.handle('emp')}</th>}
+                {advColVis.isVis('orig') && <th {...cols.thProps('orig', 'num', 110)}>Original{cols.handle('orig')}</th>}
+                {advColVis.isVis('rec') && <th {...cols.thProps('rec', 'num', 110)}>Recovered{cols.handle('rec')}</th>}
+                {advColVis.isVis('bal') && <th {...cols.thProps('bal', 'num', 110)}>Balance{cols.handle('bal')}</th>}
+                {advColVis.isVis('plan') && <th {...cols.thProps('plan', undefined, 115)}>Plan{cols.handle('plan')}</th>}
+                {advColVis.isVis('prog') && <th {...cols.thProps('prog', undefined, 130)}>Progress{cols.handle('prog')}</th>}
+                {advColVis.isVis('status') && <th {...cols.thProps('status', undefined, 95)}>Status{cols.handle('status')}</th>}
+                {advColVis.isVis('action') && <th {...cols.thProps('action', undefined, 140)}>Action</th>}
               </tr>
             </thead>
             <tbody>
@@ -928,20 +1056,20 @@ export function EmployeeAdvancesPanel({
                 const pct = a.original > 0 ? Math.min(100, Math.round((a.recovered / a.original) * 100)) : 0;
                 return (
                   <tr key={a.id}>
-                    <td><strong>{a.id}</strong><small>{a.issueDate}</small></td>
-                    <td><strong>{a.empName}</strong><small>{a.empCode} · {a.method}</small></td>
-                    <td className="num">{money(a.original)}</td>
-                    <td className="num" style={{ color: '#128453' }}>{money(a.recovered)}</td>
-                    <td className="num" style={{ color: '#a96312', fontWeight: 700 }}>{money(a.balance)}</td>
-                    <td>{a.plan === 'Manual only' ? 'Manual' : a.plan === 'One-time' ? 'One-time' : `${money(a.monthlyRecovery)}/mo`}</td>
-                    <td>
+                    {advColVis.isVis('id') && <td><strong>{a.id}</strong><small>{a.issueDate}</small></td>}
+                    {advColVis.isVis('emp') && <td><strong>{a.empName}</strong><small>{a.empCode} · {a.method}</small></td>}
+                    {advColVis.isVis('orig') && <td className="num">{money(a.original)}</td>}
+                    {advColVis.isVis('rec') && <td className="num" style={{ color: '#128453' }}>{money(a.recovered)}</td>}
+                    {advColVis.isVis('bal') && <td className="num" style={{ color: '#a96312', fontWeight: 700 }}>{money(a.balance)}</td>}
+                    {advColVis.isVis('plan') && <td>{a.plan === 'Manual only' ? 'Manual' : a.plan === 'One-time' ? 'One-time' : `${money(a.monthlyRecovery)}/mo`}</td>}
+                    {advColVis.isVis('prog') && <td>
                       <div className="pf-prog-wrap">
                         <div className="pf-progress"><span style={{ width: `${pct}%` }} /></div>
                         <span className="pf-prog-pct">{pct}%</span>
                       </div>
-                    </td>
-                    <td><span className={`pf-pill ${a.status === 'Settled' ? 'green' : 'amber'}`}>{a.status}</span></td>
-                    <td>
+                    </td>}
+                    {advColVis.isVis('status') && <td><span className={`pf-pill ${a.status === 'Settled' ? 'green' : 'amber'}`}>{a.status}</span></td>}
+                    {advColVis.isVis('action') && <td>
                       <div className="pf-row">
                         <button type="button" className="pf-btn sm" onClick={() => setSelectedAdvId(a.id)}>View</button>
                         {store.isAdmin && (
@@ -959,7 +1087,7 @@ export function EmployeeAdvancesPanel({
                           </button>
                         )}
                       </div>
-                    </td>
+                    </td>}
                   </tr>
                 );
               })}
@@ -1039,6 +1167,17 @@ export function AdvanceRepaymentsPanel({
   const [remarks, setRemarks] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const repCols = usePfColWidths('washdoor_pf_rep_col_widths');
+  const repColVis = usePfColumns('washdoor_pf_rep_cols', [
+    { key: 'date', label: 'Date', required: true },
+    { key: 'emp', label: 'Employee', required: true },
+    { key: 'type', label: 'Type' },
+    { key: 'amt', label: 'Amount' },
+    { key: 'method', label: 'Method' },
+    { key: 'ref', label: 'Ref' },
+    { key: 'by', label: 'Received By' },
+    { key: 'status', label: 'Status' },
+    { key: 'action', label: 'Action', required: true },
+  ]);
 
   useEffect(() => {
     setReceivedBy(store.isAdmin ? 'Admin / Owner' : 'Store Incharge');
@@ -1073,7 +1212,7 @@ export function AdvanceRepaymentsPanel({
       amount: numericAmt,
       method: mode,
       date: date || todayIso(),
-      ref: mode === 'Cash' ? `CASH-${Date.now().toString().slice(-4)}` : ref.trim() || `${mode.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`,
+      ref: ref.trim() || (mode === 'Cash' ? `CASH-${Date.now().toString().slice(-4)}` : `${mode.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`),
       receivedBy,
       approvedBy: store.isAdmin ? 'Admin / Owner' : 'Pending',
       remarks: remarks.trim() || 'Direct repayment received',
@@ -1191,39 +1330,42 @@ export function AdvanceRepaymentsPanel({
             <h3>Repayment &amp; Recovery History</h3>
             <p className="pf-sub">Direct repayments and salary recoveries are stored separately. Drag column edges to resize.</p>
           </div>
-          <select className="pf-role-select" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
-            <option value="All">All transactions</option>
-            <option value="Direct Repayment">Direct repayments</option>
-            <option value="Salary Recovery">Salary recoveries</option>
-          </select>
+          <div className="pf-row">
+            <select className="pf-role-select" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
+              <option value="All">All transactions</option>
+              <option value="Direct Repayment">Direct repayments</option>
+              <option value="Salary Recovery">Salary recoveries</option>
+            </select>
+            {repColVis.control}
+          </div>
         </div>
         <div className="pf-scroll">
           <table className="pf-table">
             <thead>
               <tr>
-                <th {...repCols.thProps('date', undefined, 110)}>Date{repCols.handle('date')}</th>
-                <th {...repCols.thProps('emp', undefined, 160)}>Employee{repCols.handle('emp')}</th>
-                <th {...repCols.thProps('type', undefined, 145)}>Type{repCols.handle('type')}</th>
-                <th {...repCols.thProps('amt', 'num', 110)}>Amount{repCols.handle('amt')}</th>
-                <th {...repCols.thProps('method', undefined, 110)}>Method{repCols.handle('method')}</th>
-                <th {...repCols.thProps('ref', undefined, 125)}>Ref{repCols.handle('ref')}</th>
-                <th {...repCols.thProps('by', undefined, 130)}>Received By{repCols.handle('by')}</th>
-                <th {...repCols.thProps('status', undefined, 100)}>Status{repCols.handle('status')}</th>
-                <th {...repCols.thProps('action', undefined, 140)}>Action</th>
+                {repColVis.isVis('date') && <th {...repCols.thProps('date', undefined, 110)}>Date{repCols.handle('date')}</th>}
+                {repColVis.isVis('emp') && <th {...repCols.thProps('emp', undefined, 160)}>Employee{repCols.handle('emp')}</th>}
+                {repColVis.isVis('type') && <th {...repCols.thProps('type', undefined, 145)}>Type{repCols.handle('type')}</th>}
+                {repColVis.isVis('amt') && <th {...repCols.thProps('amt', 'num', 110)}>Amount{repCols.handle('amt')}</th>}
+                {repColVis.isVis('method') && <th {...repCols.thProps('method', undefined, 110)}>Method{repCols.handle('method')}</th>}
+                {repColVis.isVis('ref') && <th {...repCols.thProps('ref', undefined, 125)}>Ref{repCols.handle('ref')}</th>}
+                {repColVis.isVis('by') && <th {...repCols.thProps('by', undefined, 130)}>Received By{repCols.handle('by')}</th>}
+                {repColVis.isVis('status') && <th {...repCols.thProps('status', undefined, 100)}>Status{repCols.handle('status')}</th>}
+                {repColVis.isVis('action') && <th {...repCols.thProps('action', undefined, 140)}>Action</th>}
               </tr>
             </thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.id}>
-                  <td>{r.date}</td>
-                  <td><strong>{r.empName}</strong><small>{r.advId}</small></td>
-                  <td><span className={`pf-pill ${r.type === 'Direct Repayment' ? 'green' : 'purple'}`}>{r.type}</span></td>
-                  <td className="num" style={{ fontWeight: 700 }}>{money(r.amount)}</td>
-                  <td>{r.method}</td>
-                  <td>{r.ref}</td>
-                  <td>{r.receivedBy}</td>
-                  <td><span className={`pf-pill ${r.status === 'Reversed' ? 'red' : r.status === 'Pending' ? 'amber' : 'green'}`}>{r.status}</span></td>
-                  <td>
+                  {repColVis.isVis('date') && <td>{r.date}</td>}
+                  {repColVis.isVis('emp') && <td><strong>{r.empName}</strong><small>{r.advId}</small></td>}
+                  {repColVis.isVis('type') && <td><span className={`pf-pill ${r.type === 'Direct Repayment' ? 'green' : 'purple'}`}>{r.type}</span></td>}
+                  {repColVis.isVis('amt') && <td className="num" style={{ fontWeight: 700 }}>{money(r.amount)}</td>}
+                  {repColVis.isVis('method') && <td>{r.method}</td>}
+                  {repColVis.isVis('ref') && <td>{r.ref}</td>}
+                  {repColVis.isVis('by') && <td>{r.receivedBy}</td>}
+                  {repColVis.isVis('status') && <td><span className={`pf-pill ${r.status === 'Reversed' ? 'red' : r.status === 'Pending' ? 'amber' : 'green'}`}>{r.status}</span></td>}
+                  {repColVis.isVis('action') && <td>
                     <div className="pf-row">
                       {store.isAdmin && r.status === 'Pending' && (
                         <button type="button" className="pf-btn sm success" onClick={() => { store.approveRepayment(r.id); notify(`Approved ${r.id}`); }}>
@@ -1246,7 +1388,7 @@ export function AdvanceRepaymentsPanel({
                       )}
                       {!store.isAdmin && <small style={{ color: '#94a3b8' }}>—</small>}
                     </div>
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>
@@ -1271,6 +1413,25 @@ export function PfEsiPanel({
   const [cfg, setCfg] = useState<StatutoryConfig>(store.data.statutory);
   const pfCols = usePfColWidths('washdoor_pf_stat_col_widths');
   const histCols = usePfColWidths('washdoor_pf_hist_col_widths');
+  const pfColVis = usePfColumns('washdoor_pf_stat_cols', [
+    { key: 'emp', label: 'Employee', required: true },
+    { key: 'pfw', label: 'PF Wage' },
+    { key: 'pfe', label: 'Emp. PF' },
+    { key: 'pfr', label: 'Emplr. PF' },
+    { key: 'esiw', label: 'ESI Wage' },
+    { key: 'esie', label: 'Emp. ESI' },
+    { key: 'esir', label: 'Emplr. ESI' },
+  ]);
+  const histColVis = usePfColumns('washdoor_pf_hist_cols', [
+    { key: 'month', label: 'Month', required: true },
+    { key: 'type', label: 'Type' },
+    { key: 'ref', label: 'Challan / Ref' },
+    { key: 'emp', label: 'Employee' },
+    { key: 'emplr', label: 'Employer' },
+    { key: 'tot', label: 'Total' },
+    { key: 'date', label: 'Date' },
+    { key: 'status', label: 'Status' },
+  ]);
 
   useEffect(() => {
     setCfg(store.data.statutory);
@@ -1285,11 +1446,12 @@ export function PfEsiPanel({
   }, [rows]);
 
   const computed = demoRows.map(r => {
-    const pfWage = cfg.pfCeiling > 0 ? Math.min(r.gross, cfg.pfCeiling) : r.gross;
+    const safeGross = Math.max(0, Number(r.gross) || 0);
+    const pfWage = cfg.pfCeiling > 0 ? Math.min(safeGross, cfg.pfCeiling) : safeGross;
     const pfEmp = Math.round((pfWage * cfg.pfEmpPct) / 100);
     const pfEmplr = Math.round((pfWage * cfg.pfEmplrPct) / 100);
-    const esiElig = cfg.esiLimit <= 0 || r.gross <= cfg.esiLimit;
-    const esiWage = esiElig ? r.gross : 0;
+    const esiElig = cfg.esiLimit <= 0 || safeGross <= cfg.esiLimit;
+    const esiWage = esiElig ? safeGross : 0;
     const esiEmp = esiElig ? Math.round((esiWage * cfg.esiEmpPct) / 100) : 0;
     const esiEmplr = esiElig ? Math.round((esiWage * cfg.esiEmplrPct) / 100) : 0;
     return { ...r, pfWage, pfEmp, pfEmplr, esiWage, esiEmp, esiEmplr };
@@ -1406,42 +1568,43 @@ export function PfEsiPanel({
                 <h3>Employee Contribution Register</h3>
                 <p className="pf-sub">Drag column edges to resize; double-click to reset.</p>
               </div>
+              {pfColVis.control}
             </div>
             <div className="pf-scroll">
               <table className="pf-table">
                 <thead>
                   <tr>
-                    <th {...pfCols.thProps('emp', undefined, 180)}>Employee{pfCols.handle('emp')}</th>
-                    <th {...pfCols.thProps('pfw', 'num', 120)}>PF Wage{pfCols.handle('pfw')}</th>
-                    <th {...pfCols.thProps('pfe', 'num', 120)}>Emp. PF{pfCols.handle('pfe')}</th>
-                    <th {...pfCols.thProps('pfr', 'num', 120)}>Emplr. PF{pfCols.handle('pfr')}</th>
-                    <th {...pfCols.thProps('esiw', 'num', 120)}>ESI Wage{pfCols.handle('esiw')}</th>
-                    <th {...pfCols.thProps('esie', 'num', 120)}>Emp. ESI{pfCols.handle('esie')}</th>
-                    <th {...pfCols.thProps('esir', 'num', 120)}>Emplr. ESI</th>
+                    {pfColVis.isVis('emp') && <th {...pfCols.thProps('emp', undefined, 180)}>Employee{pfCols.handle('emp')}</th>}
+                    {pfColVis.isVis('pfw') && <th {...pfCols.thProps('pfw', 'num', 120)}>PF Wage{pfCols.handle('pfw')}</th>}
+                    {pfColVis.isVis('pfe') && <th {...pfCols.thProps('pfe', 'num', 120)}>Emp. PF{pfCols.handle('pfe')}</th>}
+                    {pfColVis.isVis('pfr') && <th {...pfCols.thProps('pfr', 'num', 120)}>Emplr. PF{pfCols.handle('pfr')}</th>}
+                    {pfColVis.isVis('esiw') && <th {...pfCols.thProps('esiw', 'num', 120)}>ESI Wage{pfCols.handle('esiw')}</th>}
+                    {pfColVis.isVis('esie') && <th {...pfCols.thProps('esie', 'num', 120)}>Emp. ESI{pfCols.handle('esie')}</th>}
+                    {pfColVis.isVis('esir') && <th {...pfCols.thProps('esir', 'num', 120)}>Emplr. ESI</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {computed.map(r => (
                     <tr key={r.empId}>
-                      <td><strong>{r.name}</strong><small>{r.code}</small></td>
-                      <td className="num">{money(r.pfWage)}</td>
-                      <td className="num">{money(r.pfEmp)}</td>
-                      <td className="num">{money(r.pfEmplr)}</td>
-                      <td className="num">{money(r.esiWage)}</td>
-                      <td className="num">{money(r.esiEmp)}</td>
-                      <td className="num">{money(r.esiEmplr)}</td>
+                      {pfColVis.isVis('emp') && <td><strong>{r.name}</strong><small>{r.code}</small></td>}
+                      {pfColVis.isVis('pfw') && <td className="num">{money(r.pfWage)}</td>}
+                      {pfColVis.isVis('pfe') && <td className="num">{money(r.pfEmp)}</td>}
+                      {pfColVis.isVis('pfr') && <td className="num">{money(r.pfEmplr)}</td>}
+                      {pfColVis.isVis('esiw') && <td className="num">{money(r.esiWage)}</td>}
+                      {pfColVis.isVis('esie') && <td className="num">{money(r.esiEmp)}</td>}
+                      {pfColVis.isVis('esir') && <td className="num">{money(r.esiEmplr)}</td>}
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td>Total</td>
-                    <td />
-                    <td className="num">{money(totals.pfEmp)}</td>
-                    <td className="num">{money(totals.pfEmplr)}</td>
-                    <td />
-                    <td className="num">{money(totals.esiEmp)}</td>
-                    <td className="num">{money(totals.esiEmplr)}</td>
+                    {pfColVis.isVis('emp') && <td>Total</td>}
+                    {pfColVis.isVis('pfw') && <td />}
+                    {pfColVis.isVis('pfe') && <td className="num">{money(totals.pfEmp)}</td>}
+                    {pfColVis.isVis('pfr') && <td className="num">{money(totals.pfEmplr)}</td>}
+                    {pfColVis.isVis('esiw') && <td />}
+                    {pfColVis.isVis('esie') && <td className="num">{money(totals.esiEmp)}</td>}
+                    {pfColVis.isVis('esir') && <td className="num">{money(totals.esiEmplr)}</td>}
                   </tr>
                 </tfoot>
               </table>
@@ -1449,32 +1612,35 @@ export function PfEsiPanel({
           </div>
 
           <div className="pf-card">
-            <div className="pf-card-head"><h3>PF &amp; ESI Payment History</h3></div>
+            <div className="pf-card-head">
+              <h3>PF &amp; ESI Payment History</h3>
+              {histColVis.control}
+            </div>
             <div className="pf-scroll">
               <table className="pf-table">
                 <thead>
                   <tr>
-                    <th {...histCols.thProps('month', undefined, 145)}>Month{histCols.handle('month')}</th>
-                    <th {...histCols.thProps('type', undefined, 110)}>Type{histCols.handle('type')}</th>
-                    <th {...histCols.thProps('ref', undefined, 150)}>Challan / Ref{histCols.handle('ref')}</th>
-                    <th {...histCols.thProps('emp', 'num', 115)}>Employee{histCols.handle('emp')}</th>
-                    <th {...histCols.thProps('emplr', 'num', 115)}>Employer{histCols.handle('emplr')}</th>
-                    <th {...histCols.thProps('tot', 'num', 115)}>Total{histCols.handle('tot')}</th>
-                    <th {...histCols.thProps('date', undefined, 115)}>Date{histCols.handle('date')}</th>
-                    <th {...histCols.thProps('status', undefined, 100)}>Status</th>
+                    {histColVis.isVis('month') && <th {...histCols.thProps('month', undefined, 145)}>Month{histCols.handle('month')}</th>}
+                    {histColVis.isVis('type') && <th {...histCols.thProps('type', undefined, 110)}>Type{histCols.handle('type')}</th>}
+                    {histColVis.isVis('ref') && <th {...histCols.thProps('ref', undefined, 150)}>Challan / Ref{histCols.handle('ref')}</th>}
+                    {histColVis.isVis('emp') && <th {...histCols.thProps('emp', 'num', 115)}>Employee{histCols.handle('emp')}</th>}
+                    {histColVis.isVis('emplr') && <th {...histCols.thProps('emplr', 'num', 115)}>Employer{histCols.handle('emplr')}</th>}
+                    {histColVis.isVis('tot') && <th {...histCols.thProps('tot', 'num', 115)}>Total{histCols.handle('tot')}</th>}
+                    {histColVis.isVis('date') && <th {...histCols.thProps('date', undefined, 115)}>Date{histCols.handle('date')}</th>}
+                    {histColVis.isVis('status') && <th {...histCols.thProps('status', undefined, 100)}>Status</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {store.data.pfHistory.map((h, idx) => (
                     <tr key={idx}>
-                      <td>{h.month}</td>
-                      <td><span className={`pf-pill ${h.type === 'ESI' ? 'purple' : ''}`}>{h.type}</span></td>
-                      <td>{h.ref}</td>
-                      <td className="num">{money(h.empShare)}</td>
-                      <td className="num">{money(h.emplrShare)}</td>
-                      <td className="num" style={{ fontWeight: 700 }}>{money(h.empShare + h.emplrShare)}</td>
-                      <td>{h.date}</td>
-                      <td><span className="pf-pill green">{h.status}</span></td>
+                      {histColVis.isVis('month') && <td>{h.month}</td>}
+                      {histColVis.isVis('type') && <td><span className={`pf-pill ${h.type === 'ESI' ? 'purple' : ''}`}>{h.type}</span></td>}
+                      {histColVis.isVis('ref') && <td>{h.ref}</td>}
+                      {histColVis.isVis('emp') && <td className="num">{money(h.empShare)}</td>}
+                      {histColVis.isVis('emplr') && <td className="num">{money(h.emplrShare)}</td>}
+                      {histColVis.isVis('tot') && <td className="num" style={{ fontWeight: 700 }}>{money(h.empShare + h.emplrShare)}</td>}
+                      {histColVis.isVis('date') && <td>{h.date}</td>}
+                      {histColVis.isVis('status') && <td><span className="pf-pill green">{h.status}</span></td>}
                     </tr>
                   ))}
                 </tbody>
@@ -1512,16 +1678,31 @@ export function DeductionLedgerPanel({
   );
   const [catFilter, setCatFilter] = useState('All');
   const [empId, setEmpId] = useState(empList[0]?.id ?? '');
+  useEffect(() => {
+    if (empList.length > 0 && !empList.some(e => e.id === empId)) {
+      setEmpId(empList[0].id);
+    }
+  }, [empList, empId]);
   const [amount, setAmount] = useState('500');
   const [date, setDate] = useState(todayIso());
   const [reason, setReason] = useState('');
   const dedCols = usePfColWidths('washdoor_pf_ded_col_widths');
+  const dedColVis = usePfColumns('washdoor_pf_ded_cols', [
+    { key: 'month', label: 'Month', required: true },
+    { key: 'emp', label: 'Employee', required: true },
+    { key: 'cat', label: 'Category' },
+    { key: 'amt', label: 'Amount' },
+    { key: 'ref', label: 'Reason / Ref' },
+    { key: 'by', label: 'Recorded By' },
+    { key: 'status', label: 'Status' },
+  ]);
 
   const items: { emp: string; cat: string; amount: number; ref: string; by: string; status: string }[] = [];
   rows.forEach(r => {
     const stat = store.getStatutoryForGross(r.gross);
-    const pfAmt = (r.pfDeduction ?? 0) > 0 ? (r.pfDeduction ?? 0) : stat.pfEmp;
-    const esiAmt = (r.esiDeduction ?? 0) > 0 ? (r.esiDeduction ?? 0) : stat.esiEmp;
+    const splitZeroWithTotal = r.statutory > 0 && !(r.pfDeduction ?? 0) && !(r.esiDeduction ?? 0);
+    const pfAmt = splitZeroWithTotal ? stat.pfEmp : (r.pfDeduction ?? 0);
+    const esiAmt = splitZeroWithTotal ? stat.esiEmp : (r.esiDeduction ?? 0);
     const advInfo = store.getEmployeeAdvanceInfo(r.empId, r.code);
     const advAmt = Math.max(r.advance, advInfo.monthlyRecovery);
 
@@ -1648,33 +1829,34 @@ export function DeductionLedgerPanel({
             <h3>Deduction Register</h3>
             <p className="pf-sub">Drag column edges to resize; double-click to reset.</p>
           </div>
+          {dedColVis.control}
         </div>
         <div className="pf-scroll">
           <table className="pf-table">
             <thead>
               <tr>
-                <th {...dedCols.thProps('month', undefined, 165)}>Month{dedCols.handle('month')}</th>
-                <th {...dedCols.thProps('emp', undefined, 160)}>Employee{dedCols.handle('emp')}</th>
-                <th {...dedCols.thProps('cat', undefined, 150)}>Category{dedCols.handle('cat')}</th>
-                <th {...dedCols.thProps('amt', 'num', 115)}>Amount{dedCols.handle('amt')}</th>
-                <th {...dedCols.thProps('ref', undefined, 210)}>Reason / Ref{dedCols.handle('ref')}</th>
-                <th {...dedCols.thProps('by', undefined, 130)}>Recorded By{dedCols.handle('by')}</th>
-                <th {...dedCols.thProps('status', undefined, 100)}>Status</th>
+                {dedColVis.isVis('month') && <th {...dedCols.thProps('month', undefined, 165)}>Month{dedCols.handle('month')}</th>}
+                {dedColVis.isVis('emp') && <th {...dedCols.thProps('emp', undefined, 160)}>Employee{dedCols.handle('emp')}</th>}
+                {dedColVis.isVis('cat') && <th {...dedCols.thProps('cat', undefined, 150)}>Category{dedCols.handle('cat')}</th>}
+                {dedColVis.isVis('amt') && <th {...dedCols.thProps('amt', 'num', 115)}>Amount{dedCols.handle('amt')}</th>}
+                {dedColVis.isVis('ref') && <th {...dedCols.thProps('ref', undefined, 210)}>Reason / Ref{dedCols.handle('ref')}</th>}
+                {dedColVis.isVis('by') && <th {...dedCols.thProps('by', undefined, 130)}>Recorded By{dedCols.handle('by')}</th>}
+                {dedColVis.isVis('status') && <th {...dedCols.thProps('status', undefined, 100)}>Status</th>}
               </tr>
             </thead>
             <tbody>
               {shown.length === 0 ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b', padding: 18 }}>No deduction entries for this filter.</td></tr>
+                <tr><td colSpan={dedColVis.visibleCount || 1} style={{ textAlign: 'center', color: '#64748b', padding: 18 }}>No deduction entries for this filter.</td></tr>
               ) : (
                 shown.map((i, idx) => (
                   <tr key={idx}>
-                    <td>{periodLabel}</td>
-                    <td><strong>{i.emp}</strong></td>
-                    <td><span className={`pf-pill ${i.cat === 'Advance Recovery' ? 'amber' : i.cat === 'Other Deduction' ? 'red' : ''}`}>{i.cat}</span></td>
-                    <td className="num" style={{ fontWeight: 700 }}>{money(i.amount)}</td>
-                    <td>{i.ref}</td>
-                    <td>{i.by}</td>
-                    <td><span className="pf-pill green">{i.status}</span></td>
+                    {dedColVis.isVis('month') && <td>{periodLabel}</td>}
+                    {dedColVis.isVis('emp') && <td><strong>{i.emp}</strong></td>}
+                    {dedColVis.isVis('cat') && <td><span className={`pf-pill ${i.cat === 'Advance Recovery' ? 'amber' : i.cat === 'Other Deduction' ? 'red' : ''}`}>{i.cat}</span></td>}
+                    {dedColVis.isVis('amt') && <td className="num" style={{ fontWeight: 700 }}>{money(i.amount)}</td>}
+                    {dedColVis.isVis('ref') && <td>{i.ref}</td>}
+                    {dedColVis.isVis('by') && <td>{i.by}</td>}
+                    {dedColVis.isVis('status') && <td><span className="pf-pill green">{i.status}</span></td>}
                   </tr>
                 ))
               )}
@@ -1695,6 +1877,20 @@ export function FinanceAuditLogsPanel({
 }) {
   const [filter, setFilter] = useState('All');
   const logCols = usePfColWidths('washdoor_pf_logs_col_widths');
+  const logColVis = usePfColumns('washdoor_pf_logs_cols', [
+    { key: 'ts', label: 'Timestamp', required: true },
+    { key: 'emp', label: 'Emp ID', required: true },
+    { key: 'adv', label: 'Advance ID' },
+    { key: 'type', label: 'Type' },
+    { key: 'amt', label: 'Amount' },
+    { key: 'method', label: 'Method' },
+    { key: 'ref', label: 'Reference' },
+    { key: 'date', label: 'Date' },
+    { key: 'cby', label: 'Created By' },
+    { key: 'aby', label: 'Approved By' },
+    { key: 'rem', label: 'Remarks' },
+    { key: 'status', label: 'Status' },
+  ]);
   const logs = store.data.logs.filter(l => filter === 'All' || l.type === filter);
 
   return (
@@ -1705,54 +1901,58 @@ export function FinanceAuditLogsPanel({
             <h3>Payroll &amp; Advance Audit Logs</h3>
             <p className="pf-sub">Complete immutable history. Posted transactions are never deleted — reversals preserve full audit trail.</p>
           </div>
-          <select className="pf-role-select" value={filter} onChange={e => setFilter(e.target.value)}>
-            <option value="All">All actions</option>
-            <option value="Advance Issued">Advance Issued</option>
-            <option value="Direct Repayment">Direct Repayment</option>
-            <option value="Salary Recovery">Salary Recovery</option>
-            <option value="Approval">Approval</option>
-            <option value="Reversal">Reversal</option>
-            <option value="Policy Update">Policy Update</option>
-            <option value="Other Deduction">Other Deduction</option>
-          </select>
+          <div className="pf-row">
+            <select className="pf-role-select" value={filter} onChange={e => setFilter(e.target.value)}>
+              <option value="All">All actions</option>
+              <option value="Advance Issued">Advance Issued</option>
+              <option value="Direct Repayment">Direct Repayment</option>
+              <option value="Salary Recovery">Salary Recovery</option>
+              <option value="Approval">Approval</option>
+              <option value="Reversal">Reversal</option>
+              <option value="Policy Update">Policy Update</option>
+              <option value="Other Deduction">Other Deduction</option>
+              <option value="Advance Deleted">Advance Deleted</option>
+            </select>
+            {logColVis.control}
+          </div>
         </div>
         <div className="pf-scroll">
           <table className="pf-table" style={{ minWidth: 1180 }}>
             <thead>
               <tr>
-                <th {...logCols.thProps('ts', undefined, 145)}>Timestamp{logCols.handle('ts')}</th>
-                <th {...logCols.thProps('emp', undefined, 95)}>Emp ID{logCols.handle('emp')}</th>
-                <th {...logCols.thProps('adv', undefined, 105)}>Advance ID{logCols.handle('adv')}</th>
-                <th {...logCols.thProps('type', undefined, 145)}>Type{logCols.handle('type')}</th>
-                <th {...logCols.thProps('amt', 'num', 100)}>Amount{logCols.handle('amt')}</th>
-                <th {...logCols.thProps('method', undefined, 115)}>Method{logCols.handle('method')}</th>
-                <th {...logCols.thProps('ref', undefined, 120)}>Reference{logCols.handle('ref')}</th>
-                <th {...logCols.thProps('date', undefined, 105)}>Date{logCols.handle('date')}</th>
-                <th {...logCols.thProps('cby', undefined, 125)}>Created By{logCols.handle('cby')}</th>
-                <th {...logCols.thProps('aby', undefined, 125)}>Approved By{logCols.handle('aby')}</th>
-                <th {...logCols.thProps('rem', undefined, 210)}>Remarks{logCols.handle('rem')}</th>
-                <th {...logCols.thProps('status', undefined, 100)}>Status</th>
+                {logColVis.isVis('ts') && <th {...logCols.thProps('ts', undefined, 145)}>Timestamp{logCols.handle('ts')}</th>}
+                {logColVis.isVis('emp') && <th {...logCols.thProps('emp', undefined, 95)}>Emp ID{logCols.handle('emp')}</th>}
+                {logColVis.isVis('adv') && <th {...logCols.thProps('adv', undefined, 105)}>Advance ID{logCols.handle('adv')}</th>}
+                {logColVis.isVis('type') && <th {...logCols.thProps('type', undefined, 145)}>Type{logCols.handle('type')}</th>}
+                {logColVis.isVis('amt') && <th {...logCols.thProps('amt', 'num', 100)}>Amount{logCols.handle('amt')}</th>}
+                {logColVis.isVis('method') && <th {...logCols.thProps('method', undefined, 115)}>Method{logCols.handle('method')}</th>}
+                {logColVis.isVis('ref') && <th {...logCols.thProps('ref', undefined, 120)}>Reference{logCols.handle('ref')}</th>}
+                {logColVis.isVis('date') && <th {...logCols.thProps('date', undefined, 105)}>Date{logCols.handle('date')}</th>}
+                {logColVis.isVis('cby') && <th {...logCols.thProps('cby', undefined, 125)}>Created By{logCols.handle('cby')}</th>}
+                {logColVis.isVis('aby') && <th {...logCols.thProps('aby', undefined, 125)}>Approved By{logCols.handle('aby')}</th>}
+                {logColVis.isVis('rem') && <th {...logCols.thProps('rem', undefined, 210)}>Remarks{logCols.handle('rem')}</th>}
+                {logColVis.isVis('status') && <th {...logCols.thProps('status', undefined, 100)}>Status</th>}
               </tr>
             </thead>
             <tbody>
               {logs.map((l, idx) => (
                 <tr key={idx}>
-                  <td>{l.ts}</td>
-                  <td>{l.empId}</td>
-                  <td>{l.advId}</td>
-                  <td>
+                  {logColVis.isVis('ts') && <td>{l.ts}</td>}
+                  {logColVis.isVis('emp') && <td>{l.empId}</td>}
+                  {logColVis.isVis('adv') && <td>{l.advId}</td>}
+                  {logColVis.isVis('type') && <td>
                     <span className={`pf-pill ${l.type === 'Reversal' ? 'red' : l.type === 'Direct Repayment' ? 'green' : l.type === 'Salary Recovery' ? 'purple' : ''}`}>
                       {l.type}
                     </span>
-                  </td>
-                  <td className="num" style={{ color: l.amount < 0 ? '#c9434d' : undefined }}>{l.amount ? money(l.amount) : '—'}</td>
-                  <td>{l.method}</td>
-                  <td>{l.ref}</td>
-                  <td>{l.date}</td>
-                  <td>{l.createdBy}</td>
-                  <td>{l.approvedBy}</td>
-                  <td><small>{l.remarks}</small></td>
-                  <td><span className={`pf-pill ${l.status === 'Reversed' ? 'red' : l.status === 'Pending' ? 'amber' : 'green'}`}>{l.status}</span></td>
+                  </td>}
+                  {logColVis.isVis('amt') && <td className="num" style={{ color: l.amount < 0 ? '#c9434d' : undefined }}>{l.amount ? money(l.amount) : '—'}</td>}
+                  {logColVis.isVis('method') && <td>{l.method}</td>}
+                  {logColVis.isVis('ref') && <td>{l.ref}</td>}
+                  {logColVis.isVis('date') && <td>{l.date}</td>}
+                  {logColVis.isVis('cby') && <td>{l.createdBy}</td>}
+                  {logColVis.isVis('aby') && <td>{l.approvedBy}</td>}
+                  {logColVis.isVis('rem') && <td><small>{l.remarks}</small></td>}
+                  {logColVis.isVis('status') && <td><span className={`pf-pill ${l.status === 'Reversed' ? 'red' : l.status === 'Pending' ? 'amber' : 'green'}`}>{l.status}</span></td>}
                 </tr>
               ))}
             </tbody>

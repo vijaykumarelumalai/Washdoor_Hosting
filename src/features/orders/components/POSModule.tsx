@@ -14,7 +14,7 @@ import ScheduleDeliveryModal from '@/components/ScheduleDeliveryModal';
 import DriverAssignModal from '@/components/DriverAssignModal';
 import ServiceTypeSelect from '@/components/ServiceTypeSelect';
 import { StaffSearchDropdown } from '@/features/staff';
-import { DEFAULT_SERVICE_TYPES, formatServiceBreakdown } from '@/config/businessRules';
+import { formatServiceBreakdown } from '@/config/businessRules';
 import {
   getProducts,
   searchCustomers,
@@ -36,8 +36,6 @@ import {
   DEFAULT_COLUMN_IDS,
   ALL_COLUMN_IDS,
   REQUIRED_COLUMN_IDS,
-  FIXED_COLUMN_IDS,
-  sanitizeAndOrderColumns,
   enforceRequiredColumns,
 } from '@/config/orderColumnsConfig';
 import {
@@ -73,7 +71,6 @@ const DEFAULT_PRODUCTS = [
 ];
 
 const CATEGORIES = ['All Items', 'Men', 'Women', 'Kids', 'Home Linen', 'Accessories'];
-const SERVICE_OPTIONS = DEFAULT_SERVICE_TYPES;
 
 export function normalizeOrderStatus(raw) {
   const s = String(raw || '').trim().toLowerCase();
@@ -151,25 +148,23 @@ export function getServiceItemIcon(item: Record<string, unknown> = {}) {
 }
 
 function ServicesPopoverPortal({ popoverData, onClose, popoverRef }) {
-  if (!popoverData || typeof document === 'undefined') return null;
-
   const [activeTab, setActiveTab] = useState('hidden'); // 'hidden' | 'all'
   const [positionStyle, setPositionStyle] = useState({});
 
   const {
-    orderNum,
-    anchorRect,
+    orderNum = '',
+    anchorRect = null,
     services = [],
     totalPieces = 0,
     orderServiceCategory,
-  } = popoverData;
+  } = popoverData || {};
 
   const hiddenServices = services.slice(1);
   const displayedServices = activeTab === 'all' ? services : (hiddenServices.length > 0 ? hiddenServices : services);
   const grouped = groupServicesByType(displayedServices, { service_category: orderServiceCategory });
 
   useEffect(() => {
-    if (!anchorRect) return;
+    if (!popoverData || typeof document === 'undefined' || !anchorRect) return;
     const isMobile = window.innerWidth <= 640;
     if (isMobile) {
       setPositionStyle({});
@@ -202,7 +197,9 @@ function ServicesPopoverPortal({ popoverData, onClose, popoverRef }) {
       left: `${Math.round(calculatedLeft)}px`,
       width: `${popoverWidth}px`,
     });
-  }, [anchorRect, activeTab, displayedServices.length]);
+  }, [popoverData, anchorRect, activeTab, displayedServices.length, popoverRef]);
+
+  if (!popoverData || typeof document === 'undefined') return null;
 
   const displayedPieceCount = displayedServices.reduce(
     (acc, it) => acc + (Number(it.count || it.qty || it.quantity) || 1),
@@ -908,7 +905,7 @@ export default function POSModule({
   onOpenOrderStatus,
   onEditOrder,
   onOrderCreated,
-  onNavigateTab,
+  onNavigateTab: _onNavigateTab,
   onUpdateOrder,
   searchQuery = '',
   onSearchChange,
@@ -929,7 +926,7 @@ export default function POSModule({
   const [serviceFilter, setServiceFilter] = useState('All Services');
   const [dateFilter, setDateFilter] = useState('All Time');
   const [posViewMode, setPosViewMode] = useState('orders'); // 'orders' | 'intake'
-  const [orderDisplayLayout, setOrderDisplayLayout] = useState('table'); // 'table' | 'cards'
+  const [orderDisplayLayout, _setOrderDisplayLayout] = useState('table'); // 'table' | 'cards'
   const [expandedOrderId, setExpandedOrderId] = useState(null);
   const [activeServicesPopover, setActiveServicesPopover] = useState(null);
   const servicesPopoverRef = useRef(null);
@@ -1026,7 +1023,7 @@ export default function POSModule({
 
   // ── Dynamic Column Management System ──
   const [selectedColumns, setSelectedColumns] = useState(DEFAULT_COLUMN_IDS);
-  const [draftColumns, setDraftColumns] = useState(DEFAULT_COLUMN_IDS);
+  const [_draftColumns, setDraftColumns] = useState(DEFAULT_COLUMN_IDS);
 
   useEffect(() => {
     let mounted = true;
@@ -1314,10 +1311,10 @@ export default function POSModule({
   const [editInspectionPhotos, setEditInspectionPhotos] = useState([]);
   const [editInspections, setEditInspections] = useState({});
   const [photoPreviewModal, setPhotoPreviewModal] = useState(null);
-  const editPhotoInputRef = useRef(null);
+  const _editPhotoInputRef = useRef(null);
   const [editActiveTab, setEditActiveTab] = useState('details');
 
-  const handlePhotoUpload = (e) => {
+  const _handlePhotoUpload = (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
     const remaining = 6 - editInspectionPhotos.length;
@@ -1340,7 +1337,7 @@ export default function POSModule({
     });
   };
 
-  const handleRemovePhoto = (photoId) => {
+  const _handleRemovePhoto = (photoId) => {
     setEditInspectionPhotos((prev) => prev.filter((p) => p.id !== photoId));
   };
 
@@ -1979,10 +1976,10 @@ export default function POSModule({
   // Graphical Action Modal States
   const [scheduleOrderTarget, setScheduleOrderTarget] = useState(null);
   const [assignDriverTarget, setAssignDriverTarget] = useState(null);
-  const [scheduleType, setScheduleType] = useState('Delivery');
-  const [scheduleDate, setScheduleDate] = useState('2026-10-30');
-  const [scheduleSlot, setScheduleSlot] = useState('Evening (04:00 PM - 07:00 PM)');
-  const [selectedDriver, setSelectedDriver] = useState('Ramesh Kumar (Van #1 • Zone 1)');
+  const [_scheduleType, _setScheduleType] = useState('Delivery');
+  const [_scheduleDate, _setScheduleDate] = useState('2026-10-30');
+  const [_scheduleSlot, _setScheduleSlot] = useState('Evening (04:00 PM - 07:00 PM)');
+  const [_selectedDriver, _setSelectedDriver] = useState('Ramesh Kumar (Van #1 • Zone 1)');
 
   // Catalog State
   const [catalogItems, setCatalogItems] = useState(DEFAULT_PRODUCTS);
@@ -2200,6 +2197,7 @@ export default function POSModule({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onCreateOrder]);
 
   const ordersTotalPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PER_PAGE));
@@ -3471,34 +3469,24 @@ export default function POSModule({
                               : []);
 
                         // Status colors & style (Only Received, In Progress, Ready, Delivered, Cancelled)
-                        let statusBg = '#eff6ff';
                         let statusColor = '#1d4ed8';
-                        let statusBorder = '#bfdbfe';
                         let statusDotColor = '#2563eb';
                         let accentColor = ord.accent_color || '#2563eb';
 
                         if (workStatus === 'In Progress') {
-                          statusBg = '#fef3c7';
                           statusColor = '#b45309';
-                          statusBorder = '#fde68a';
                           statusDotColor = '#f59e0b';
                           accentColor = ord.accent_color || '#f59e0b';
                         } else if (workStatus === 'Ready') {
-                          statusBg = '#dcfce7';
                           statusColor = '#15803d';
-                          statusBorder = '#bbf7d0';
                           statusDotColor = '#10b981';
                           accentColor = ord.accent_color || '#10b981';
                         } else if (workStatus === 'Delivered') {
-                          statusBg = '#e0f2fe';
                           statusColor = '#0369a1';
-                          statusBorder = '#bae6fd';
                           statusDotColor = '#0284c7';
                           accentColor = ord.accent_color || '#0284c7';
                         } else if (workStatus === 'Cancelled') {
-                          statusBg = '#fee2e2';
                           statusColor = '#b91c1c';
-                          statusBorder = '#fecaca';
                           statusDotColor = '#ef4444';
                           accentColor = ord.accent_color || '#ef4444';
                         }
@@ -3508,8 +3496,8 @@ export default function POSModule({
                         const capturedTimeStr = ord.captured_time || (ord.created_at ? new Date(ord.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '10:15 AM');
                         const orderCapturedStr = ord.order_captured || `${capturedDateStr}, ${capturedTimeStr}`;
                         const orderTypeStr = ord.order_type || 'Walk-in';
-                        const expectedDeliveryStr = ord.expected_delivery || (ord.target_delivery_date ? new Date(ord.target_delivery_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '30 Oct 2026, 05:00 PM');
-                        const pickupDeliveryStr = ord.pickup_delivery || '--------';
+                        const _expectedDeliveryStr = ord.expected_delivery || (ord.target_delivery_date ? new Date(ord.target_delivery_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '30 Oct 2026, 05:00 PM');
+                        const _pickupDeliveryStr = ord.pickup_delivery || '--------';
 
                         // Avatar palette for customer graphical badges
                         const avatarPalette = [
@@ -3523,12 +3511,12 @@ export default function POSModule({
                         const charCodeSum = (ord.id || ord.order_number || custName).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
                         const avatarTheme = avatarPalette[Math.abs(charCodeSum) % avatarPalette.length];
 
-                        const isDeliveryType = orderTypeStr.toLowerCase().includes('home') || orderTypeStr.toLowerCase().includes('delivery');
+                        const _isDeliveryType = orderTypeStr.toLowerCase().includes('home') || orderTypeStr.toLowerCase().includes('delivery');
                         const isEditingThisOrder = Boolean(
                           editingOrderRecord &&
                           (editingOrderRecord.id === ord.id || editingOrderRecord.order_number === ord.order_number)
                         );
-                        const isOrderReady = normalizeOrderStatus(ord.order_status || ord.status) === 'Ready';
+                        const _isOrderReady = normalizeOrderStatus(ord.order_status || ord.status) === 'Ready';
                         const isFactoryOrder = Boolean(
                           ord.routing_type === 'factory' ||
                           (ord.routing_type !== 'in_store' && (

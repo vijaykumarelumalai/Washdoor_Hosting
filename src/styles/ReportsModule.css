@@ -517,62 +517,150 @@ body.dark-theme .metric-big-val {
   color: #ffffff !important;
 }
 
-/* 3 Clean Download Buttons (Excel, PDF, CSV) matching screenshot */
+/* Standardized Export & Print Action Buttons (CSV, Excel, PDF, Print) */
 .report-card-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.report-card-actions.reports-audit-export {
+  display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  padding-top: 0;
+  border-top: none;
+}
+
+.report-card-actions.reports-audit-export .btn-report-download {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+}
+
+[data-theme="dark"] .report-card-actions,
+body.dark-theme .report-card-actions {
+  border-top-color: #334155;
 }
 
 .btn-report-download {
-  flex: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 6px 8px;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 6px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
   background: #ffffff;
   cursor: pointer;
   transition: all 0.16s ease;
-  border: 1px solid transparent;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.btn-report-download svg {
+  flex-shrink: 0;
+}
+
+.btn-report-download:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none !important;
 }
 
 .btn-report-download.excel {
-  border-color: #86efac;
-  color: #16a34a;
-}
-.btn-report-download.excel:hover {
   background: #f0fdf4;
+  border-color: #86efac;
+  color: #15803d;
+}
+.btn-report-download.excel:hover:not(:disabled) {
+  background: #dcfce7;
   border-color: #22c55e;
   transform: translateY(-1px);
 }
 
 .btn-report-download.pdf {
+  background: #fef2f2;
   border-color: #fca5a5;
   color: #dc2626;
 }
-.btn-report-download.pdf:hover {
-  background: #fef2f2;
+.btn-report-download.pdf:hover:not(:disabled) {
+  background: #fee2e2;
   border-color: #ef4444;
   transform: translateY(-1px);
 }
 
 .btn-report-download.csv {
+  background: #eff6ff;
   border-color: #93c5fd;
   color: #2563eb;
 }
-.btn-report-download.csv:hover {
-  background: #eff6ff;
+.btn-report-download.csv:hover:not(:disabled) {
+  background: #dbeafe;
   border-color: #3b82f6;
+  transform: translateY(-1px);
+}
+
+.btn-report-download.print {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+.btn-report-download.print:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
   transform: translateY(-1px);
 }
 
 [data-theme="dark"] .btn-report-download,
 body.dark-theme .btn-report-download {
   background: #0f172a !important;
+}
+
+[data-theme="dark"] .btn-report-download.print,
+body.dark-theme .btn-report-download.print {
+  border-color: #475569 !important;
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .btn-report-download.print:hover:not(:disabled),
+body.dark-theme .btn-report-download.print:hover:not(:disabled) {
+  background: #1e293b !important;
+  border-color: #64748b !important;
+  color: #ffffff !important;
+}
+
+/* Live Dataset Preview section */
+.reports-preview-section {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="dark"] .reports-preview-section,
+body.dark-theme .reports-preview-section {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+}
+
+.reports-preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 /* ── 4. Audit Trail View in Reports ── */
@@ -736,12 +824,12 @@ body.dark-theme .audit-table td {
     padding: 8px 12px;
   }
   .report-card-actions {
-    grid-template-columns: 1fr;
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
   .btn-report-download {
-    padding: 9px 12px;
-    font-size: 13px;
+    padding: 8px 10px;
+    font-size: 12.5px;
   }
 }
 

@@ -3069,3 +3069,384 @@ html body .pay .pay-stat .body > small {
   border-radius: 8px;
   font-size: 14px;
 }
+
+/* ===== Payroll Module Responsive Breakpoints (1280px -> 360px, screen-only) ===== */
+@media screen and (max-width: 1280px) and (min-width: 1001px) {
+  .pay {
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 16px;
+    padding: 18px 20px 44px;
+  }
+  .pay:not(.is-side-collapsed) .pay-side {
+    width: 224px;
+  }
+  .pay .pay-stats,
+  .pay .pay-stats.three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 1000px) {
+  .pay,
+  .pay.is-side-collapsed,
+  .pay.is-sheet,
+  .pay.is-sheet.is-side-collapsed {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 14px !important;
+    padding: 14px 16px 36px !important;
+  }
+
+  .pay .pay-side,
+  .pay.is-side-collapsed .pay-side,
+  .pay.is-sheet .pay-side,
+  .pay.is-sheet.is-side-collapsed .pay-side {
+    position: static !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: hidden !important;
+    border-radius: 12px !important;
+  }
+
+  .pay .pay-side-head {
+    display: none !important;
+  }
+
+  .pay .pay-nav,
+  .pay.is-side-collapsed .pay-nav,
+  .pay.is-sheet .pay-nav,
+  .pay.is-sheet.is-side-collapsed .pay-nav {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    width: 100% !important;
+    padding: 8px 10px !important;
+    gap: 6px !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+
+  .pay .pay-nav .grp,
+  .pay.is-side-collapsed .pay-nav .grp,
+  .pay.is-sheet.is-side-collapsed .pay-nav .grp,
+  .pay .pay-nav .grp-wrap,
+  .pay.is-side-collapsed .pay-nav .grp-wrap,
+  .pay.is-sheet.is-side-collapsed .pay-nav .grp-wrap {
+    display: contents !important;
+  }
+
+  .pay .pay-nav .grp > p {
+    display: none !important;
+  }
+
+  .pay .pay-nav button:not(.pay-side-toggle),
+  .pay.is-side-collapsed .pay-nav button:not(.pay-side-toggle),
+  .pay.is-sheet.is-side-collapsed .pay-nav button:not(.pay-side-toggle) {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    width: auto !important;
+    min-width: max-content !important;
+    max-width: none !important;
+    height: 34px !important;
+    padding: 0 12px !important;
+    margin: 0 !important;
+    gap: 7px !important;
+    white-space: nowrap !important;
+    flex: 0 0 auto !important;
+  }
+
+  .pay .pay-nav-lbl,
+  .pay.is-side-collapsed .pay-nav-lbl,
+  .pay.is-sheet.is-side-collapsed .pay-nav-lbl {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .pay .pay-nav-lbl > span,
+  .pay.is-side-collapsed .pay-nav-lbl > span,
+  .pay.is-sheet.is-side-collapsed .pay-nav-lbl > span {
+    display: inline !important;
+  }
+
+  .pay .pay-nav button em,
+  .pay.is-side-collapsed .pay-nav button em {
+    display: inline-flex !important;
+    margin-left: 4px !important;
+  }
+
+  .pay .pay-main {
+    min-width: 0 !important;
+  }
+
+  .pay .pay-grid2 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .pay .pay-reports-header .search {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+  }
+
+  .pay .pay-reports-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .pay .pay-calc-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .pay-scroll,
+  .pay-scroll.sheet,
+  .pay-scroll.fit,
+  .pay-breakdown-scroll {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media screen and (max-width: 768px) {
+  .pay,
+  .pay.is-sheet,
+  .pay.is-side-collapsed,
+  .pay.is-sheet.is-side-collapsed {
+    padding: 10px 10px 28px !important;
+    gap: 10px !important;
+  }
+
+  .pay-main {
+    gap: 12px !important;
+  }
+
+  .pay-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .pay-head .pay-period {
+    margin-left: 0;
+    white-space: normal;
+    max-width: 100%;
+  }
+
+  .pay-card,
+  .pay.is-sheet .pay-card {
+    padding: 14px !important;
+    border-radius: 12px;
+  }
+
+  .pay-card > header {
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .pay .pay-filters {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .pay .pay-filters .search {
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+
+  .pay .pay-filters select {
+    flex: 1 1 calc(50% - 4px) !important;
+    min-width: 130px !important;
+    max-width: 100% !important;
+  }
+
+  .pay .pay-filters .count {
+    margin-left: 0 !important;
+    width: 100%;
+    text-align: left;
+  }
+
+  .pay .pay-lock {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+
+  .pay .pay-lock .mini {
+    margin-left: 0;
+  }
+
+  .pay .pay-form {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .pay .pay-act-filters {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pay .pay-act-search {
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  .pay .pay-act-right {
+    margin-left: 0 !important;
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .pay .pay-act-popover {
+    left: 0;
+    right: auto;
+    width: min(296px, calc(100vw - 44px)) !important;
+    max-width: calc(100vw - 44px) !important;
+  }
+
+  .pay .pay-act-tabs,
+  .pay .pay-breakdown-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pay .pay-breakdown-controls {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pay-pager,
+  .pay-pager.pay-pager2 {
+    justify-content: space-between !important;
+    gap: 10px !important;
+    flex-wrap: wrap !important;
+  }
+
+  .pay-steps li {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .pay-drawer {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .pay-drawer > header,
+  .pay-drawer .body,
+  .pay-drawer > footer {
+    padding: 14px 16px;
+  }
+
+  .pay-empmodal-head,
+  .pay-empmodal-body,
+  .pay-empactions {
+    padding: 14px 16px;
+  }
+
+  .pay-empactions {
+    flex-wrap: wrap;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .pay .pay-nav,
+  .pay.is-side-collapsed .pay-nav,
+  .pay.is-sheet .pay-nav,
+  .pay.is-sheet.is-side-collapsed .pay-nav {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px !important;
+    scrollbar-width: thin;
+  }
+
+  .pay-scroll td:first-child,
+  .pay-scroll th:first-child {
+    position: static !important;
+  }
+
+  .pay-scroll.fit th:first-child,
+  .pay-scroll.fit td:first-child {
+    min-width: 145px !important;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  .pay,
+  .pay.is-sheet,
+  .pay.is-side-collapsed,
+  .pay.is-sheet.is-side-collapsed {
+    padding: 8px 8px 24px !important;
+  }
+
+  .pay .pay-stats,
+  .pay .pay-stats.three {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .pay .pay-stat {
+    padding: 12px !important;
+    min-width: 0;
+  }
+
+  .pay .pay-stat b {
+    font-size: clamp(15px, 4.3vw, 20px) !important;
+    word-break: break-word;
+  }
+
+  .pay .pay-filters select {
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+  }
+
+  .pay .pay-calc-dept {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .pay .pay-calc-dept select {
+    flex: 1 1 140px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .pay .pay-inline {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pay .pay-sum {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .pay-toast {
+    left: 10px;
+    right: 10px;
+    bottom: 12px;
+    width: auto;
+    max-width: calc(100vw - 20px);
+  }
+}

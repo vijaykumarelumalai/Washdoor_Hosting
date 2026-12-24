@@ -84,7 +84,7 @@ export function createEmptyPayrollState(): HydratedPayrollState {
       work: {},
       adj: {},
       payments: [],
-      rules: { monthDays: 30, weekDays: 6, hoursPerDay: 8, otMultiplier: 1.5, pfPct: 12, esiPct: 0.75 },
+      rules: { monthDays: 26, weekDays: 6, hoursPerDay: 8, otMultiplier: 1.5, pfPct: 12, esiPct: 0.75 },
       logs: [],
     },
     shifts: [],
