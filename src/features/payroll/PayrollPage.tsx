@@ -53,12 +53,24 @@ import {
   type HydratedPayrollState,
 } from '../../services/payrollHydrationService';
 
+import {
+  AdvanceRepaymentsPanel,
+  DeductionLedgerPanel,
+  EmployeeAdvancesPanel,
+  FinanceAuditLogsPanel,
+  PfEsiPanel,
+  SalarySubTabsBar,
+  usePayrollFinanceStore,
+  type PayrollFinanceStore,
+} from './PayrollFinanceTabs';
+
 /* ---------- types ---------- */
 interface AskOpts { title: string; text: string; yes?: string; danger?: boolean; info?: boolean }
 type Ask = (o: AskOpts, run?: () => void) => void;
 interface V {
   state: HydratedPayrollState;
   db: Db;
+  finance: PayrollFinanceStore;
   runApi: (task: () => Promise<void>, successMessage: string, preferredPeriodId?: string) => Promise<boolean>;
   reload: (preferredPeriodId?: string) => Promise<void>;
   notify: (msg: string) => void;
@@ -852,7 +864,8 @@ function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabl
 
 const SALARY_CALC_HEAD = ['Employee', 'Rate', 'Present', 'Absent', 'Paid abs.', 'Hrs / Units', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'PF/ESI', 'Advance', 'Deduction', 'Net'];
 
-function PStructure({ db, runApi, p, rows, locked, go }: V) {
+function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
+  const [subTab, setSubTab] = useState('sheet');
   const [deptFilter, setDeptFilter] = useState('');
   const calcCols = useTableColumns('pay_salary_calculation', SALARY_CALC_HEAD, {
     required: ['Employee'],
@@ -948,10 +961,48 @@ function PStructure({ db, runApi, p, rows, locked, go }: V) {
   const ed = (cellKey: string, val: number, save: (n: number) => void, suffix?: string) => (
     <SheetCellInput key={cellKey} val={val} disabled={locked} suffix={suffix} onSave={save} />
   );
+  const displayRow = (r: Row) => {
+    const advInfo = finance.getEmployeeAdvanceInfo(r.empId, r.code);
+    const extraOther = finance.getEmployeeOtherDeductions(r.empId, r.code);
+    const advanceVal = advInfo.activeIds.length > 0 ? Math.max(r.advance, advInfo.monthlyRecovery) : r.advance;
+    const otherVal = r2(r.other + extraOther);
+    const netVal = r2(Math.max(0, r.gross - r.statutory - advanceVal - otherVal));
+    return {
+      advanceVal,
+      otherVal,
+      netVal,
+      advTip: advInfo.activeIds.length > 0 ? `Auto-fetched from ${advInfo.activeIds.join(', ')} (Bal: ${money(advInfo.totalBalance)})` : '',
+      advAuto: advInfo.activeIds.length > 0 && advInfo.monthlyRecovery > 0,
+      otherAuto: extraOther > 0,
+    };
+  };
+
   const tot = (pick: (r: Row) => number) => ro(sumOf(visibleRows, pick), money(sumOf(visibleRows, pick)));
+  const totDisp = (pick: (d: ReturnType<typeof displayRow>) => number) => {
+    const s = r2(visibleRows.reduce((acc, r) => acc + pick(displayRow(r)), 0));
+    return ro(s, money(s));
+  };
 
   return (
     <>
+      <SalarySubTabsBar active={subTab} onChange={setSubTab} />
+      {subTab === 'advances' && (
+        <EmployeeAdvancesPanel store={finance} employees={db.employees} notify={notify} />
+      )}
+      {subTab === 'repayments' && (
+        <AdvanceRepaymentsPanel store={finance} notify={notify} />
+      )}
+      {subTab === 'pfesi' && (
+        <PfEsiPanel store={finance} rows={rows} periodLabel={plabel(p)} notify={notify} />
+      )}
+      {subTab === 'deductions' && (
+        <DeductionLedgerPanel store={finance} employees={db.employees} rows={rows} periodLabel={plabel(p)} notify={notify} />
+      )}
+      {subTab === 'advlogs' && (
+        <FinanceAuditLogsPanel store={finance} notify={notify} />
+      )}
+      {subTab === 'sheet' && (
+      <>
       {locked && <Locked p={p} go={go} />}
       <section className="pay-card pay-calc-card">
         <header className="pay-calc-head">
@@ -998,6 +1049,7 @@ function PStructure({ db, runApi, p, rows, locked, go }: V) {
             const deptName = empDept(e);
             const currentAdj = db.adj[k(p.id, r.empId)] ?? ZA;
             const statTip = `PF ${money(r.pfDeduction ?? 0)} + ESI ${money(r.esiDeduction ?? 0)}`;
+            const d = displayRow(r);
 
             return [[
               <div className="pay-emp2">
@@ -1029,11 +1081,17 @@ function PStructure({ db, runApi, p, rows, locked, go }: V) {
                 setAdj(r, 'baseOverride', newBase);
               }),
               <span title={statTip}>{ed(`${p.id}-${r.empId}-stat-${r.statutory}`, r.statutory, n => setAdj(r, 'statutoryOverride', n))}</span>,
-              ed(`${p.id}-${r.empId}-advance-${r.advance}`, r.advance, n => setAdj(r, 'advance', n)),
-              ed(`${p.id}-${r.empId}-other-${r.other}`, r.other, n => setAdj(r, 'other', n)),
+              <span title={d.advTip || undefined}>
+                {ed(`${p.id}-${r.empId}-advance-${d.advanceVal}`, d.advanceVal, n => setAdj(r, 'advance', n))}
+                {d.advAuto && <small style={{ display: 'block', fontSize: 10, color: '#2167e8', fontWeight: 700, textAlign: 'right' }}>Auto</small>}
+              </span>,
+              <span title={d.otherAuto ? 'Includes Deduction Ledger entry' : undefined}>
+                {ed(`${p.id}-${r.empId}-other-${d.otherVal}`, d.otherVal, n => setAdj(r, 'other', n))}
+                {d.otherAuto && <small style={{ display: 'block', fontSize: 10, color: '#c9434d', fontWeight: 700, textAlign: 'right' }}>Auto</small>}
+              </span>,
               <div className="pay-inline">
-                {ed(`${p.id}-${r.empId}-net-${r.net}`, r.net, n => {
-                  if ((currentAdj.netOverride !== null && currentAdj.netOverride !== undefined) || n !== r2(r.gross - r.deductions)) {
+                {ed(`${p.id}-${r.empId}-net-${d.netVal}`, d.netVal, n => {
+                  if ((currentAdj.netOverride !== null && currentAdj.netOverride !== undefined) || n !== r2(r.gross - r.statutory - d.advanceVal - d.otherVal)) {
                     setAdj(r, 'netOverride', n);
                   }
                 })}
@@ -1056,9 +1114,11 @@ function PStructure({ db, runApi, p, rows, locked, go }: V) {
               </div>,
             ]];
           })}
-          foot={visibleRows.length ? ['Total', '', '', '', '', '', tot(r => r.base), '', '', tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), tot(r => r.advance), tot(r => r.other), tot(r => r.net)] : undefined}
+          foot={visibleRows.length ? ['Total', '', '', '', '', '', tot(r => r.base), '', '', tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), totDisp(d => d.advanceVal), totDisp(d => d.otherVal), totDisp(d => d.netVal)] : undefined}
         />
       </section>
+      </>
+      )}
     </>
   );
 }
@@ -1886,6 +1946,7 @@ const BAR_TABS = ['dashboard', 'employees', 'structure', 'work', 'payments'];
 
 export default function PayrollPage() {
   const { state, db, runApi, reload, toast, notify, loading, error } = useDb();
+  const finance = usePayrollFinanceStore(db.employees);
   const [tab, setTab] = useState('dashboard');
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
   const [structureSideOpen, setStructureSideOpen] = useState(false);
@@ -1900,7 +1961,7 @@ export default function PayrollPage() {
   const s = q.trim().toLowerCase();
   const keep = (name: string, code: string, br: string) => (!branch || br === branch) && (!s || `${name} ${code}`.toLowerCase().includes(s));
   const v: V = {
-    state, db, runApi, reload, notify, p, all, locked: p.status === 'Finalized', ask, go,
+    state, db, finance, runApi, reload, notify, p, all, locked: p.status === 'Finalized', ask, go,
     rows: all.filter(r => keep(r.name, r.code, r.branch)),
     emps: db.employees.filter(e => keep(e.name, e.code, e.branch)),
     branch, setBranch, q, setQ,
