@@ -875,7 +875,8 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
     const kk = k(p.id, r.empId);
     const old = db.work[kk];
     const emp = db.employees.find(x => x.id === r.empId);
-    const expected = emp?.model === 'weekly' ? Math.max(1, db.rules.weekDays || 6) : Math.max(1, db.rules.monthDays || 26);
+    const weekDiv = Math.max(1, emp?.profile?.weekWorkingDaysDivisor || db.rules.weekDays || 6);
+    const expected = emp?.model === 'weekly' ? weekDiv : Math.max(1, db.rules.monthDays || 26);
     const vals: WorkVals = {
       ...(old ? { present: old.present, absent: old.absent, paid: old.paid, hours: old.hours, units: old.units } : ZW),
       [f]: Math.max(0, n),
@@ -962,15 +963,34 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
     <SheetCellInput key={cellKey} val={val} disabled={locked} suffix={suffix} onSave={save} />
   );
   const displayRow = (r: Row) => {
+    const currentAdj = db.adj[k(p.id, r.empId)] ?? ZA;
     const advInfo = finance.getEmployeeAdvanceInfo(r.empId, r.code);
     const extraOther = finance.getEmployeeOtherDeductions(r.empId, r.code);
     const advanceVal = advInfo.activeIds.length > 0 ? Math.max(r.advance, advInfo.monthlyRecovery) : r.advance;
     const otherVal = r2(r.other + extraOther);
-    const netVal = r2(Math.max(0, r.gross - r.statutory - advanceVal - otherVal));
+    const hasNetOverride = currentAdj.netOverride !== null && currentAdj.netOverride !== undefined;
+    const computedNet = r2(Math.max(0, r.gross - r.statutory - advanceVal - otherVal));
+    const netVal = hasNetOverride ? Math.max(0, r2(currentAdj.netOverride as number)) : computedNet;
+    const emp = db.employees.find(x => x.id === r.empId);
+    const divisorVal = emp?.model === 'weekly'
+      ? Math.max(1, emp.profile?.weekWorkingDaysDivisor || db.rules.weekDays || 6)
+      : Math.max(1, db.rules.monthDays || 26);
+    const absentDed = emp?.model === 'monthly' || emp?.model === 'weekly'
+      ? r2((emp.rate / divisorVal) * Math.max(0, r.work.absent))
+      : emp?.model === 'daily'
+        ? r2(emp.rate * Math.max(0, r.work.absent))
+        : 0;
+    const statAuto = finance.getStatutoryForGross(r.gross);
+    const pfTipVal = (r.pfDeduction ?? 0) > 0 ? (r.pfDeduction ?? 0) : statAuto.pfEmp;
+    const esiTipVal = (r.esiDeduction ?? 0) > 0 ? (r.esiDeduction ?? 0) : statAuto.esiEmp;
     return {
       advanceVal,
       otherVal,
       netVal,
+      divisorVal,
+      absentDed,
+      pfTipVal,
+      esiTipVal,
       advTip: advInfo.activeIds.length > 0 ? `Auto-fetched from ${advInfo.activeIds.join(', ')} (Bal: ${money(advInfo.totalBalance)})` : '',
       advAuto: advInfo.activeIds.length > 0 && advInfo.monthlyRecovery > 0,
       otherAuto: extraOther > 0,
@@ -1048,8 +1068,10 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
             if (!e) return [];
             const deptName = empDept(e);
             const currentAdj = db.adj[k(p.id, r.empId)] ?? ZA;
-            const statTip = `PF ${money(r.pfDeduction ?? 0)} + ESI ${money(r.esiDeduction ?? 0)}`;
             const d = displayRow(r);
+            const statTip = `PF ${money(d.pfTipVal)} + ESI ${money(d.esiTipVal)}`;
+            const absentTip = d.absentDed > 0 ? `Absent deduction: ${money(d.absentDed)} (divisor ÷ ${d.divisorVal})` : `Divisor: ÷ ${d.divisorVal}`;
+            const otTip = r.ot > 0 ? `OT Amount: ${money(r.ot)}` : 'No OT amount';
 
             return [[
               <div className="pay-emp2">
@@ -1059,7 +1081,7 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
               </div>,
               <span className="pay-ro" title="Managed in Staff Management">{`${money(r.rate)}${RATE_SUFFIX[r.model]}`}</span>,
               ed(`${p.id}-${r.empId}-present-${r.work.present}`, r.work.present, n => setWork(r, 'present', n)),
-              ed(`${p.id}-${r.empId}-absent-${r.work.absent}`, r.work.absent, n => setWork(r, 'absent', n)),
+              <span title={absentTip}>{ed(`${p.id}-${r.empId}-absent-${r.work.absent}`, r.work.absent, n => setWork(r, 'absent', n))}</span>,
               ed(`${p.id}-${r.empId}-paid-${r.work.paid}`, r.work.paid, n => setWork(r, 'paid', n)),
               r.model === 'hourly'
                 ? ed(`${p.id}-${r.empId}-hours-${r.work.hours}`, r.work.hours, n => setWork(r, 'hours', n), 'hr')
@@ -1072,7 +1094,7 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
                     )
                   : '-',
               ed(`${p.id}-${r.empId}-base-${r.base}`, r.base, n => setAdj(r, 'baseOverride', n)),
-              ed(`${p.id}-${r.empId}-otHours-${r.otHours}`, r.otHours, n => setAdj(r, 'otHours', n)),
+              <span title={otTip}>{ed(`${p.id}-${r.empId}-otHours-${r.otHours}`, r.otHours, n => setAdj(r, 'otHours', n))}</span>,
               <span className="pay-ro" title="Managed in Staff Management">{e.otRate > 0 ? `${money(e.otRate)}/hr` : '-'}</span>,
               ed(`${p.id}-${r.empId}-bonus-${r.bonus}`, r.bonus, n => setAdj(r, 'bonus', n)),
               ed(`${p.id}-${r.empId}-allowance-${r.allowance}`, r.allowance, n => setAdj(r, 'allowance', n)),
@@ -1114,7 +1136,7 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
               </div>,
             ]];
           })}
-          foot={visibleRows.length ? ['Total', '', '', '', '', '', tot(r => r.base), '', '', tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), totDisp(d => d.advanceVal), totDisp(d => d.otherVal), totDisp(d => d.netVal)] : undefined}
+          foot={visibleRows.length ? ['Total', '', tot(r => r.work.present), tot(r => r.work.absent), tot(r => r.work.paid), '', tot(r => r.base), tot(r => r.otHours), ro(sumOf(visibleRows, r => r.ot), `Total OT Amount: ${money(sumOf(visibleRows, r => r.ot))}`), tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), totDisp(d => d.advanceVal), totDisp(d => d.otherVal), totDisp(d => d.netVal)] : undefined}
         />
       </section>
       </>

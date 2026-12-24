@@ -144,6 +144,8 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
   const hasEsi = e.profile ? e.profile.esiApplicable === 'Yes' : e.statutory;
   const pfPct = hasPf ? (e.profile?.pfPercent ?? R.pfPct) : 0;
   const esiPct = hasEsi ? (e.profile?.esiPercent ?? R.esiPct) : 0;
+  const pfDeduction = pfPct > 0 ? r2((base * pfPct) / 100) : 0;
+  const esiDeduction = esiPct > 0 ? r2((base * esiPct) / 100) : 0;
   const statPct = r2(pfPct + esiPct);
   const computedStatutory = statPct > 0 ? r2((base * statPct) / 100) : 0;
   const statutory = r2(
@@ -175,6 +177,8 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
     bonus,
     allowance,
     gross,
+    pfDeduction,
+    esiDeduction,
     statutory,
     advance,
     other,
