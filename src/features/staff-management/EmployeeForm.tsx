@@ -73,9 +73,9 @@ const PAY_MODES = ['Bank Transfer', 'UPI', 'Cash', 'Cheque'];
 const UPI_APPS = ['Google Pay', 'PhonePe', 'Paytm', 'BHIM', 'Other UPI App'];
 
 const DOC_TYPES: { type: string; required: boolean }[] = [
-  { type: 'Aadhaar', required: true },
-  { type: 'PAN', required: true },
-  { type: 'Address proof', required: true },
+  { type: 'Aadhaar', required: false },
+  { type: 'PAN', required: false },
+  { type: 'Address proof', required: false },
   { type: 'Bank Passbook', required: false },
   { type: 'UPI QR Code', required: false },
   { type: 'Employee Photo', required: false },
@@ -166,16 +166,50 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     if (!initial) return seed;
     const merged = { ...seed, ...initial };
     return {
-      ...merged,
+      code: merged.code ?? seed.code,
+      name: merged.name ?? seed.name,
+      phone: merged.phone ?? seed.phone,
+      email: merged.email ?? seed.email,
+      dob: merged.dob ?? seed.dob,
+      gender: merged.gender ?? seed.gender,
+      address: merged.address ?? seed.address,
+      refName: merged.refName ?? seed.refName,
+      refPhone: merged.refPhone ?? seed.refPhone,
+      emergencyName: merged.emergencyName ?? seed.emergencyName,
+      emergencyPhone: merged.emergencyPhone ?? seed.emergencyPhone,
+      dept: merged.dept ?? seed.dept,
+      role: merged.role ?? seed.role,
+      branchId: merged.branchId ?? seed.branchId,
+      shiftId: merged.shiftId ?? seed.shiftId,
+      joinDate: merged.joinDate ?? seed.joinDate,
+      employmentType: merged.employmentType ?? seed.employmentType,
+      status: merged.status ?? seed.status,
+      workHistory: merged.workHistory ?? seed.workHistory,
+      salaryType: merged.salaryType ?? seed.salaryType,
+      baseSalary: merged.baseSalary ?? seed.baseSalary,
+      payMode: merged.payMode ?? seed.payMode,
       divisor: merged.divisor ?? seed.divisor,
       weekWorkingDaysDivisor: merged.weekWorkingDaysDivisor ?? seed.weekWorkingDaysDivisor,
+      otRate: merged.otRate ?? seed.otRate,
       otMultiplier: merged.otMultiplier ?? seed.otMultiplier,
+      allowance: merged.allowance ?? seed.allowance,
       pfPercent: merged.pfPercent ?? seed.pfPercent,
       esiPercent: merged.esiPercent ?? seed.esiPercent,
-      phone: cleanPhoneInput(merged.phone),
-      refPhone: merged.refPhone ? cleanPhoneInput(merged.refPhone) : '',
-      emergencyPhone: merged.emergencyPhone ? cleanPhoneInput(merged.emergencyPhone) : '',
-      upiMobile: merged.upiMobile ? cleanPhoneInput(merged.upiMobile) : '',
+      pfApplicable: merged.pfApplicable ?? seed.pfApplicable,
+      pfUan: merged.pfUan ?? seed.pfUan,
+      pfMemberId: merged.pfMemberId ?? seed.pfMemberId,
+      esiApplicable: merged.esiApplicable ?? seed.esiApplicable,
+      esiNumber: merged.esiNumber ?? seed.esiNumber,
+      bankName: merged.bankName ?? seed.bankName,
+      accountNo: merged.accountNo ?? seed.accountNo,
+      ifsc: merged.ifsc ?? seed.ifsc,
+      bankBranch: merged.bankBranch ?? seed.bankBranch,
+      upiApp: merged.upiApp ?? seed.upiApp,
+      upiId: merged.upiId ?? seed.upiId,
+      upiMobile: merged.upiMobile ?? seed.upiMobile,
+      username: merged.username ?? seed.username,
+      permissions: merged.permissions ?? seed.permissions,
+      documents: merged.documents ?? seed.documents,
     };
   });
   const [salaryInput, setSalaryInput] = useState<string>(() => (initial ? String(initial.baseSalary) : ''));
@@ -249,10 +283,6 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       const today = localToday();
       if (dob > today) return 'Date of birth cannot be in the future.';
       if (dob < minDob()) return 'Enter a valid date of birth (employee age cannot exceed 100 years).';
-      if (dob > maxDob()) return 'Employee must be at least 18 years old.';
-      if (data.joinDate && isValidIsoDate(data.joinDate) && dob >= data.joinDate) {
-        return 'Date of birth must be before joining date.';
-      }
     }
     if (key === 'refPhone' && data.refPhone?.trim() && !isValidMobile10(data.refPhone)) {
       return 'Enter a valid 10-digit referral mobile number.';
@@ -295,13 +325,11 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     if (key === 'esiNumber') return validateEsiNumber(data.esiNumber ?? '', data.esiApplicable);
     const isCash = (data.payMode ?? '').trim().toLowerCase() === 'cash';
     if (isCash && (key === 'bankName' || key === 'accountNo' || key === 'ifsc')) return '';
-    if (key === 'bankName' && !data.bankName.trim()) {
-      return 'Bank name is required.';
-    }
+    if (key === 'bankName') return '';
     if (key === 'accountNo') {
       const v = data.accountNo.trim();
       const unchangedMasked = Boolean(initial?.accountNo) && isMaskedAcc(v) && v === initial?.accountNo?.trim();
-      if (!v) return 'Account number is required.';
+      if (!v) return '';
       if (!unchangedMasked) {
         if (isMaskedAcc(v)) return 'Enter the full bank account number (masked value cannot be saved).';
         const fmt = validateBankAccountNo(v);
@@ -310,7 +338,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     }
     if (key === 'ifsc') {
       const v = data.ifsc.trim();
-      if (!v) return 'IFSC code is required.';
+      if (!v) return '';
       const fmt = validateIfscCode(v) || validateIfscBank(data.bankName, v);
       if (fmt) return fmt;
     }
@@ -617,8 +645,6 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                 <input
                   className={cls('dob')}
                   type="date"
-                  min={minDob()}
-                  max={maxDob()}
                   value={f.dob}
                   onChange={e => set('dob', e.target.value)}
                   onBlur={() => blurCheck('dob')}
@@ -668,7 +694,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                   onChange={v => set('dept', v)}
                   onBlur={() => blurCheck('dept')}
                   placeholder="Select department"
-                  options={[...new Set([...departments.filter(d => d.active).map(d => d.name), ...(f.dept ? [f.dept] : [])])]}
+                  options={[...new Set([...departments.map(d => d.name), ...(f.dept ? [f.dept] : [])])]}
                   aria-label="Department"
                 />
               </StaffFld>
@@ -883,14 +909,14 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
               </StaffFld>
               {errMsg('baseSalary')}
             </div>
-            <StaffFld label="Pay Mode" required>
-              <StaffSelect
-                value={f.payMode ?? 'Bank Transfer'}
-                onChange={v => set('payMode', v)}
-                options={PAY_MODES}
-                aria-label="Pay Mode"
-              />
-            </StaffFld>
+<StaffFld label="Pay Mode">
+                <StaffSelect
+                  value={f.payMode ?? 'Bank Transfer'}
+                  onChange={v => set('payMode', v)}
+                  options={PAY_MODES}
+                  aria-label="Pay Mode"
+                />
+              </StaffFld>
                         <div className="staff-field-wrap" data-field="weekWorkingDaysDivisor">
               <StaffFld label="Week Working Days Divisor">
                 <input className={cls('weekWorkingDaysDivisor')} type="number" min={1} value={f.weekWorkingDaysDivisor ?? 6} onChange={e => set('weekWorkingDaysDivisor', Number(e.target.value))} onBlur={() => blurCheck('weekWorkingDaysDivisor')} />
@@ -980,7 +1006,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
           <div className="staff-subsec">Bank &amp; UPI Payment Details</div>
           <div className="staff-modal-grid">
             <div className="staff-field-wrap" data-field="bankName">
-              <StaffFld label="Bank Name" required={(f.payMode ?? '').toLowerCase() !== 'cash'}>
+              <StaffFld label="Bank Name">
                 <input className={cls('bankName')} placeholder="Bank name" value={f.bankName} onChange={e => set('bankName', e.target.value)} onBlur={() => blurCheck('bankName')} />
               </StaffFld>
               {errMsg('bankName')}
@@ -989,7 +1015,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
               <input placeholder="Name as per bank account" value={f.accountHolder ?? ''} onChange={e => set('accountHolder', e.target.value)} />
             </StaffFld>
             <div className="staff-field-wrap" data-field="accountNo">
-              <StaffFld label="Bank Account Number" required={(f.payMode ?? '').toLowerCase() !== 'cash'}>
+              <StaffFld label="Bank Account Number">
                 <div className="staff-secret-row">
                   <input
                     className={cls('accountNo')}
@@ -1048,7 +1074,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
               {errMsg('accountNo')}
             </div>
             <div className="staff-field-wrap" data-field="ifsc">
-              <StaffFld label="IFSC Code" required={(f.payMode ?? '').toLowerCase() !== 'cash'}>
+              <StaffFld label="IFSC Code">
                 <input className={cls('ifsc')} placeholder="IFSC code" value={f.ifsc} onChange={e => set('ifsc', e.target.value.toUpperCase())} onBlur={() => blurCheck('ifsc')} />
               </StaffFld>
               {errMsg('ifsc')}
@@ -1119,4 +1145,3 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     </div>
   );
 }
-
