@@ -149,7 +149,7 @@ function StaffManagementShell({
   const [tab, setTab] = useState<StaffTab>(initialTab);
   const [scheduleSubTab, setScheduleSubTab] = useState<'holidays' | 'shifts'>(initialTab === 'shifts' ? 'shifts' : 'holidays');
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
-  const [toast, setToast] = useState('');
+  const [toastState, setToastState] = useState<{ id: number; message: string; tone: 'success' | 'error' | 'info' } | null>(null);
 
   useEffect(() => {
     if (entrySeq > 0) {
@@ -160,12 +160,22 @@ function StaffManagementShell({
   }, [initialTab, entrySeq]);
 
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(''), 2800);
+    if (!toastState) return;
+    const timer = setTimeout(() => setToastState(null), 4000);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toastState]);
 
-  const notify = (msg: string): void => setToast(msg);
+  const notify = (msg: string): void => {
+    const trimmed = msg.trim();
+    if (!trimmed) return;
+    const isError = /\b(fail(ed|s)?|error|unable|invalid|cannot|mismatch|conflict|required|already exists|not found|denied|forbidden|unauthorized|still has|locked)\b/i.test(trimmed);
+    const isSuccess = !isError && /\b(added|updated|deleted|saved|changed|uploaded|cleared|moved|refreshed|created|removed|completed|approved|marked)\b/i.test(trimmed);
+    setToastState({
+      id: Date.now() + Math.random(),
+      message: trimmed,
+      tone: isError ? 'error' : isSuccess ? 'success' : 'info',
+    });
+  };
   const resolvedTab: StaffTab = tab === 'documents' ? 'reports' : tab === 'shifts' ? 'holidays' : tab;
   const [titleKey, titleFallback, descKey, descFallback] = TITLE_KEYS[resolvedTab];
   const title = t(titleKey, titleFallback);
@@ -224,7 +234,8 @@ function StaffManagementShell({
     audit: <AuditPage />,
   };
 
-  const activeToast = toast || attToast;
+  const activeToast = toastState?.message || attToast;
+  const activeToastTone = toastState ? toastState.tone : 'info';
 
   return (
     <div className={`att staff-root${isSideCollapsed ? ' is-side-collapsed' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
@@ -298,7 +309,16 @@ function StaffManagementShell({
           <div className="att-card"><p className="att-note">Loading attendance data...</p></div>
         ) : views[resolvedTab]}
       </main>
-      {activeToast && <div className="att-toast no-print" role="status">{activeToast}</div>}
+      {activeToast && (
+        <div
+          key={toastState?.id ?? 'att-toast'}
+          className={`att-toast no-print is-${activeToastTone}`}
+          role={activeToastTone === 'error' ? 'alert' : 'status'}
+          aria-live={activeToastTone === 'error' ? 'assertive' : 'polite'}
+        >
+          {activeToast}
+        </div>
+      )}
     </div>
   );
 }

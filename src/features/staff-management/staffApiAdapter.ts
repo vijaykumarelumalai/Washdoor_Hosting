@@ -219,7 +219,7 @@ export function toUpdateEmployeeRequest(
 }
 
 export function isMaskedSecret(value: string | undefined | null): boolean {
-  return typeof value === 'string' && value.includes('*');
+  return typeof value === 'string' && (value.includes('*') || value.includes('•'));
 }
 
 export function toCompensationRequest(

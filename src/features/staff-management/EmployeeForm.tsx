@@ -28,12 +28,41 @@ import type { EmploymentType, SalaryType, StaffDocument, StaffMember, StaffStatu
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isUuid = (value: string): boolean => UUID_RE.test(value.trim());
 
-function maxDob(): string {
-  const now = new Date();
-  const d = new Date(now.getFullYear() - 18, now.getMonth(), now.getDate());
-  if (d.getMonth() !== now.getMonth()) d.setDate(0);
+function formatLocalIsoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+function localToday(): string {
+  return formatLocalIsoDate(new Date());
+}
+
+function yearsAgoIso(years: number): string {
+  const now = new Date();
+  const d = new Date(now.getFullYear() - years, now.getMonth(), now.getDate());
+  if (d.getMonth() !== now.getMonth()) d.setDate(0);
+  return formatLocalIsoDate(d);
+}
+
+function maxDob(): string {
+  return yearsAgoIso(18);
+}
+
+function minDob(): string {
+  return yearsAgoIso(100);
+}
+
+function isValidIsoDate(raw: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!match) return false;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+const isMaskedAcc = (value: string | undefined | null): boolean =>
+  typeof value === 'string' && (value.includes('*') || value.includes('•'));
 
 export type StaffFormData = Omit<StaffMember, 'id'>;
 
@@ -166,6 +195,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
   const [newBranch, setNewBranch] = useState('');
   const [savingBranch, setSavingBranch] = useState(false);
   const [branchRefreshRetryOnly, setBranchRefreshRetryOnly] = useState(false);
+  const [editingMaskedAcc, setEditingMaskedAcc] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -214,10 +244,15 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     }
     if (key === 'email') return validateEmailAddress(data.email);
     if (key === 'dob' && data.dob) {
-      const today = new Date().toISOString().slice(0, 10);
-      if (data.dob > today) return 'Date of birth cannot be in the future.';
-      if (data.dob > maxDob()) return 'Employee must be at least 18 years old.';
-      if (data.joinDate && data.dob >= data.joinDate) return 'Date of birth must be before joining date.';
+      const dob = data.dob.trim();
+      if (!isValidIsoDate(dob)) return 'Enter a valid date of birth.';
+      const today = localToday();
+      if (dob > today) return 'Date of birth cannot be in the future.';
+      if (dob < minDob()) return 'Enter a valid date of birth (employee age cannot exceed 100 years).';
+      if (dob > maxDob()) return 'Employee must be at least 18 years old.';
+      if (data.joinDate && isValidIsoDate(data.joinDate) && dob >= data.joinDate) {
+        return 'Date of birth must be before joining date.';
+      }
     }
     if (key === 'refPhone' && data.refPhone?.trim() && !isValidMobile10(data.refPhone)) {
       return 'Enter a valid 10-digit referral mobile number.';
@@ -265,10 +300,10 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     }
     if (key === 'accountNo') {
       const v = data.accountNo.trim();
-      const unchangedMasked = Boolean(initial?.accountNo) && v.includes('*') && v === initial?.accountNo?.trim();
+      const unchangedMasked = Boolean(initial?.accountNo) && isMaskedAcc(v) && v === initial?.accountNo?.trim();
       if (!v) return 'Account number is required.';
       if (!unchangedMasked) {
-        if (v.includes('*')) return 'Enter the full bank account number (masked value cannot be saved).';
+        if (isMaskedAcc(v)) return 'Enter the full bank account number (masked value cannot be saved).';
         const fmt = validateBankAccountNo(v);
         if (fmt) return fmt;
       }
@@ -350,6 +385,15 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       setFieldErrors(prev => {
         const copy = { ...prev };
         delete copy.esiNumber;
+        return copy;
+      });
+    }
+    if (key === 'joinDate' && nextData.dob) {
+      const dobMsg = validateField('dob', nextData, salStr);
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        if (dobMsg) copy.dob = dobMsg;
+        else delete copy.dob;
         return copy;
       });
     }
@@ -570,7 +614,15 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             </div>
             <div className="staff-field-wrap" data-field="dob">
               <StaffFld label="Date of Birth">
-                <input className={cls('dob')} type="date" value={f.dob} onChange={e => set('dob', e.target.value)} onBlur={() => blurCheck('dob')} />
+                <input
+                  className={cls('dob')}
+                  type="date"
+                  min={minDob()}
+                  max={maxDob()}
+                  value={f.dob}
+                  onChange={e => set('dob', e.target.value)}
+                  onBlur={() => blurCheck('dob')}
+                />
               </StaffFld>
               {errMsg('dob')}
             </div>
@@ -775,7 +827,20 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                   </div>
                   {docErr && <span className="staff-fld-err" role="alert">{docErr}</span>}
                   <Fld label="Expiry date (if any)">
-                    <input type="date" value={doc?.expiry ?? ''} onChange={e => setDoc(d.type, { expiry: e.target.value })} />
+                    <div className="staff-doc-expiry-wrap">
+                      <input type="date" value={doc?.expiry ?? ''} onChange={e => setDoc(d.type, { expiry: e.target.value })} />
+                      {doc?.expiry && (
+                        <button
+                          type="button"
+                          className="mini cancel staff-doc-expiry-clear"
+                          onClick={() => setDoc(d.type, { expiry: '' })}
+                          title={`Clear ${d.type} expiry date`}
+                          aria-label={`Clear ${d.type} expiry date`}
+                        >
+                          <Icon name="close" size={12} />
+                        </button>
+                      )}
+                    </div>
                   </Fld>
                 </div>
               );
@@ -925,19 +990,60 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
             </StaffFld>
             <div className="staff-field-wrap" data-field="accountNo">
               <StaffFld label="Bank Account Number" required={(f.payMode ?? '').toLowerCase() !== 'cash'}>
-                <input
-                  className={cls('accountNo')}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  placeholder="Enter full account number"
-                  value={f.accountNo}
-                  onFocus={() => { if (f.accountNo.includes('*')) set('accountNo', ''); }}
-                  onChange={e => set('accountNo', e.target.value.replace(/\D/g, ''))}
-                  onBlur={() => {
-                    if (!f.accountNo && initial?.accountNo.includes('*')) set('accountNo', initial.accountNo);
-                    else blurCheck('accountNo');
-                  }}
-                />
+                <div className="staff-secret-row">
+                  <input
+                    className={cls('accountNo')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    readOnly={Boolean(initial?.accountNo) && isMaskedAcc(f.accountNo) && !editingMaskedAcc}
+                    placeholder={editingMaskedAcc && initial?.accountNo ? `New account no. (saved: ${initial.accountNo})` : 'Enter full account number'}
+                    value={f.accountNo}
+                    onKeyDown={e => {
+                      if (initial?.accountNo && isMaskedAcc(f.accountNo) && !editingMaskedAcc) {
+                        if (/^\d$/.test(e.key)) {
+                          e.preventDefault();
+                          setEditingMaskedAcc(true);
+                          set('accountNo', e.key);
+                        } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                          e.preventDefault();
+                          setEditingMaskedAcc(true);
+                          set('accountNo', '');
+                        }
+                      }
+                    }}
+                    onChange={e => set('accountNo', e.target.value.replace(/\D/g, ''))}
+                    onBlur={() => {
+                      if (editingMaskedAcc && !f.accountNo && initial?.accountNo && isMaskedAcc(initial.accountNo)) {
+                        setEditingMaskedAcc(false);
+                        set('accountNo', initial.accountNo);
+                      } else {
+                        blurCheck('accountNo');
+                      }
+                    }}
+                  />
+                  {Boolean(initial?.accountNo) && isMaskedAcc(initial?.accountNo) && (
+                    <button
+                      type="button"
+                      className="mini cancel staff-secret-toggle"
+                      onClick={() => {
+                        if (editingMaskedAcc) {
+                          setEditingMaskedAcc(false);
+                          set('accountNo', initial?.accountNo ?? '');
+                          setFieldErrors(prev => {
+                            const copy = { ...prev };
+                            delete copy.accountNo;
+                            return copy;
+                          });
+                        } else {
+                          setEditingMaskedAcc(true);
+                          set('accountNo', '');
+                        }
+                      }}
+                    >
+                      {editingMaskedAcc ? 'Keep saved' : 'Change'}
+                    </button>
+                  )}
+                </div>
               </StaffFld>
               {errMsg('accountNo')}
             </div>

@@ -406,6 +406,14 @@
   max-height: calc(100vh - 44px);
   display: flex;
   flex-direction: column;
+  background: var(--card);
+  filter: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+  -webkit-font-smoothing: subpixel-antialiased;
+  -moz-osx-font-smoothing: auto;
+  text-rendering: optimizeLegibility;
 }
 
 .att-modal.staff-emp-modal.staff-emp-dialog {
@@ -2279,13 +2287,10 @@
   .att.staff-root,
   .att.staff-root.is-side-collapsed {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-    align-content: start;
     gap: 16px;
   }
   .att.staff-root .att-side {
     position: static;
-    height: auto;
     max-height: none;
   }
   .att.staff-root .att-side-toggle {
@@ -3503,26 +3508,128 @@
   }
 }
 
-/* Add/Edit Employee: selected values */
+/* Add/Edit Employee: crisp, legible text and input values */
+.att.staff-root .staff-emp-modal,
+.att.staff-root .staff-emp-modal .att-modal-head,
+.att.staff-root .staff-emp-modal .att-modal-body,
+.att.staff-root .staff-emp-modal .att-modal-foot {
+  filter: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+  -webkit-font-smoothing: subpixel-antialiased;
+  -moz-osx-font-smoothing: auto;
+  text-rendering: optimizeLegibility;
+}
+.att.staff-root .staff-emp-modal .att-fld > span {
+  color: var(--ink);
+  font-weight: 500;
+}
 .att.staff-root .staff-emp-modal .staff-select-btn:not(.is-placeholder),
 .att.staff-root .staff-emp-modal input,
 .att.staff-root .staff-emp-modal textarea {
   color: var(--ink) !important;
-  font-weight: 600 !important;
+  font-weight: 500 !important;
+  opacity: 1 !important;
 }
 .att.staff-root .staff-emp-modal .staff-select-btn.is-placeholder,
 .att.staff-root .staff-emp-modal input::placeholder,
 .att.staff-root .staff-emp-modal textarea::placeholder {
   color: var(--mut) !important;
   font-weight: 400 !important;
+  opacity: 1 !important;
 }
 
-/* Selected values: same look as the "+ Add Department" button */
-.staff-emp-modal .staff-select-btn.staff-select-btn.staff-select-btn:not(.is-placeholder),
-.staff-emp-modal.staff-emp-modal.staff-emp-modal.staff-emp-modal input,
-.staff-emp-modal.staff-emp-modal.staff-emp-modal.staff-emp-modal textarea {
-  color: var(--ink) !important;
-  font-weight: 500 !important;
+/* Employee View modal footer status dropdown alignment */
+.att.staff-root .att-modal-foot {
+  align-items: center;
+}
+.att.staff-root .staff-vp-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.att.staff-root .staff-vp-status-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-right: auto;
+}
+.att.staff-root .staff-vp-status-lbl {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  line-height: 1;
+}
+.att.staff-root .staff-vp-status-ctl .staff-select-btn.is-sm {
+  min-width: 140px;
+  height: 36px;
+  min-height: 36px;
+}
+.att.staff-root .staff-vp-foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+@media (max-width: 520px) {
+  .att.staff-root .staff-vp-modal-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .att.staff-root .staff-vp-status-ctl {
+    margin-right: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .att.staff-root .staff-vp-status-ctl .staff-select-btn.is-sm {
+    flex: 1 1 auto;
+  }
+  .att.staff-root .staff-vp-foot-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}
+
+/* Document expiry date clear control */
+.att.staff-root .staff-doc-expiry-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.att.staff-root .staff-doc-expiry-wrap input[type="date"] {
+  flex: 1 1 auto;
+  min-width: 130px;
+}
+.att.staff-root .staff-doc-expiry-clear {
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+}
+
+/* Masked bank account edit control */
+.att.staff-root .staff-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.att.staff-root .staff-secret-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.att.staff-root .staff-secret-toggle {
+  flex: none;
+  height: 36px;
+  padding: 0 10px;
+  white-space: nowrap;
 }
 
 /* Members table: fit at 1280px */

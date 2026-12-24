@@ -58,6 +58,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [editId, setEditId] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [editingMaskedAcc, setEditingMaskedAcc] = useState(false);
   const [fieldErrs, setFieldErrs] = useState<{
     amount?: string;
     payMode?: string;
@@ -111,6 +112,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     setErr('');
     setFieldErrs({});
     setEditId(s.id);
+    setEditingMaskedAcc(false);
     setDraft({
       salaryType: s.salaryType,
       amount: String(s.baseSalary),
@@ -526,7 +528,63 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
                 </div>
                 <Fld label="Account holder name"><input value={draft.accountHolder} onChange={e => setDraft({ ...draft, accountHolder: e.target.value })} /></Fld>
                 <div className="staff-field-wrap">
-                  <SalaryFld label="Account number" required={draft.payMode.toLowerCase() !== 'cash'}><input className={fieldErrs.accountNo ? 'is-invalid' : ''} value={draft.accountNo} onChange={e => { setDraft({ ...draft, accountNo: e.target.value.replace(/\D/g, '') }); setFieldErrs(p => ({ ...p, accountNo: undefined })); }} /></SalaryFld>
+                  <SalaryFld label="Account number" required={draft.payMode.toLowerCase() !== 'cash'}>
+                    <div className="staff-secret-row">
+                      <input
+                        className={fieldErrs.accountNo ? 'is-invalid' : ''}
+                        inputMode="numeric"
+                        autoComplete="off"
+                        readOnly={Boolean(editing.accountNo) && (draft.accountNo.includes('*') || draft.accountNo.includes('•')) && !editingMaskedAcc}
+                        placeholder={editingMaskedAcc && editing.accountNo ? `New account no. (saved: ${editing.accountNo})` : 'Enter full account number'}
+                        value={draft.accountNo}
+                        onKeyDown={e => {
+                          const isMasked = draft.accountNo.includes('*') || draft.accountNo.includes('•');
+                          if (editing.accountNo && isMasked && !editingMaskedAcc) {
+                            if (/^\d$/.test(e.key)) {
+                              e.preventDefault();
+                              setEditingMaskedAcc(true);
+                              setDraft({ ...draft, accountNo: e.key });
+                              setFieldErrs(p => ({ ...p, accountNo: undefined }));
+                            } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                              e.preventDefault();
+                              setEditingMaskedAcc(true);
+                              setDraft({ ...draft, accountNo: '' });
+                              setFieldErrs(p => ({ ...p, accountNo: undefined }));
+                            }
+                          }
+                        }}
+                        onChange={e => {
+                          setDraft({ ...draft, accountNo: e.target.value.replace(/\D/g, '') });
+                          setFieldErrs(p => ({ ...p, accountNo: undefined }));
+                        }}
+                        onBlur={() => {
+                          if (editingMaskedAcc && !draft.accountNo && editing.accountNo && (editing.accountNo.includes('*') || editing.accountNo.includes('•'))) {
+                            setEditingMaskedAcc(false);
+                            setDraft({ ...draft, accountNo: editing.accountNo });
+                          }
+                        }}
+                      />
+                      {Boolean(editing.accountNo) && (editing.accountNo.includes('*') || editing.accountNo.includes('•')) && (
+                        <button
+                          type="button"
+                          className="mini cancel staff-secret-toggle"
+                          onClick={() => {
+                            if (editingMaskedAcc) {
+                              setEditingMaskedAcc(false);
+                              setDraft({ ...draft, accountNo: editing.accountNo });
+                              setFieldErrs(p => ({ ...p, accountNo: undefined }));
+                            } else {
+                              setEditingMaskedAcc(true);
+                              setDraft({ ...draft, accountNo: '' });
+                              setFieldErrs(p => ({ ...p, accountNo: undefined }));
+                            }
+                          }}
+                        >
+                          {editingMaskedAcc ? 'Keep saved' : 'Change'}
+                        </button>
+                      )}
+                    </div>
+                  </SalaryFld>
                   {fieldErrs.accountNo && <span className="staff-fld-err" role="alert">{fieldErrs.accountNo}</span>}
                 </div>
                 <div className="staff-field-wrap">

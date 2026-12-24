@@ -295,8 +295,9 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
                 shiftLabel={viewedShift}
               />
             </div>
-            <div className="att-modal-foot">
-              <Fld label={t('staff_col_status', 'Status')}>
+            <div className="att-modal-foot staff-vp-modal-foot">
+              <div className="staff-vp-status-ctl">
+                <span className="staff-vp-status-lbl">{t('staff_col_status', 'Status')}</span>
                 <StaffSelect
                   size="sm"
                   value={viewed.status}
@@ -304,19 +305,21 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
                   options={STATUS_OPTIONS}
                   aria-label="Change employee status"
                 />
-              </Fld>
-              <button type="button" className="cancel" onClick={() => setViewId('')}>{t('staff_close', 'Close')}</button>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => {
-                  const id = viewed.id;
-                  setViewId('');
-                  setFormModal({ open: true, id });
-                }}
-              >
-                <Icon name="edit" size={14} /> {t('staff_edit_employee', 'Edit employee')}
-              </button>
+              </div>
+              <div className="staff-vp-foot-actions">
+                <button type="button" className="cancel" onClick={() => setViewId('')}>{t('staff_close', 'Close')}</button>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    const id = viewed.id;
+                    setViewId('');
+                    setFormModal({ open: true, id });
+                  }}
+                >
+                  <Icon name="edit" size={14} /> {t('staff_edit_employee', 'Edit employee')}
+                </button>
+              </div>
             </div>
           </div>
         </div>

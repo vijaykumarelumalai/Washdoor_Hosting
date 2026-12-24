@@ -117,10 +117,11 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
   const expCount = count('Expiring soon') + count('Expired');
   const missCount = count('Missing');
 
-  async function saveDoc(s: StaffMember, type: string, patch: Partial<StaffDocument>): Promise<void> {
+  async function saveDoc(s: StaffMember, type: string, patch: Partial<StaffDocument>, notifyMessage?: string): Promise<void> {
     const cur = s.documents.find(d => d.type === type) ?? { type, fileName: '' };
     try {
       await updateStaff(s.id, { documents: [...s.documents.filter(d => d.type !== type), { ...cur, ...patch }] });
+      if (notifyMessage) onNotify?.(notifyMessage);
     } catch (caught) {
       onNotify?.(staffErrorMessage(caught));
     }
@@ -250,7 +251,44 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
             r.type,
             r.doc?.fileName || '-',
             r.doc?.fileName
-              ? <input type="date" value={r.doc.expiry ?? ''} onChange={e => { void saveDoc(r.s, r.type, { expiry: e.target.value }); }} aria-label="Expiry date" />
+              ? (
+                <div className="staff-doc-expiry-wrap">
+                  <input
+                    type="date"
+                    value={r.doc.expiry ?? ''}
+                    onChange={e => {
+                      const nextExpiry = e.target.value;
+                      void saveDoc(
+                        r.s,
+                        r.type,
+                        { expiry: nextExpiry },
+                        nextExpiry
+                          ? `${r.type} expiry date updated for ${r.s.name}.`
+                          : `${r.type} expiry date cleared for ${r.s.name}.`,
+                      );
+                    }}
+                    aria-label="Expiry date"
+                  />
+                  {r.doc.expiry && (
+                    <button
+                      type="button"
+                      className="mini cancel staff-doc-expiry-clear"
+                      onClick={() => {
+                        void saveDoc(
+                          r.s,
+                          r.type,
+                          { expiry: '' },
+                          `${r.type} expiry date cleared for ${r.s.name}.`,
+                        );
+                      }}
+                      title={`Clear ${r.type} expiry date`}
+                      aria-label={`Clear ${r.type} expiry date`}
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  )}
+                </div>
+              )
               : '-',
             <span className={`att-badge ${BADGE[r.status]}`}>{t(DOC_STATUS_KEYS[r.status] || r.status, r.status)}</span>,
             <div className="att-inline">
