@@ -3213,7 +3213,7 @@ export default function POSModule({
             <div className="pos-orders-loading-wrap" style={{ width: '100%' }}>
               <div className="pos-orders-loading" style={{ padding: '24px 20px', marginBottom: '14px' }}>
                 <div className="sync-spinner" style={{ width: '26px', height: '26px' }}></div>
-                <p style={{ margin: 0, fontSize: '13.5px' }}>Connecting to Supabase and fetching live orders…</p>
+                <p style={{ margin: 0, fontSize: '13.5px' }}>Loading live orders…</p>
               </div>
               <div className="pos-orders-cards-list">
                 {[1, 2, 3].map((n) => (

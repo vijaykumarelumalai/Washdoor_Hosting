@@ -287,9 +287,9 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
       setHasUnsavedChanges(false);
 
       if (result?.source === 'supabase') {
-        showToast?.('✓ Store settings & branding saved to Supabase!');
+        showToast?.('✓ Store settings & branding saved!');
       } else if (result?.error) {
-        showToast?.('✓ Saved locally (run store_settings.sql in Supabase to enable DB sync)');
+        showToast?.('✓ Saved locally (database sync unavailable).');
       } else {
         showToast?.('✓ Store settings saved successfully!');
       }
@@ -809,7 +809,7 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
                     </p>
                   </div>
                   <span className={`brand-sync-badge ${dbSyncSource === 'supabase' ? 'is-db' : 'is-local'}`}>
-                    {dbSyncSource === 'supabase' ? '● Supabase DB Synced' : '● Local Mode'}
+                    {dbSyncSource === 'supabase' ? '● Cloud DB Synced' : '● Local Mode'}
                   </span>
                 </div>
 
@@ -2020,7 +2020,7 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
                     },
                     {
                       q: 'Where are customer master records and transaction logs saved?',
-                      a: 'All master customer records, receipts, and order states are synchronized in real-time with your live Supabase cloud database, with local caching for instant counter lookups even during network drops.',
+                      a: 'All master customer records, receipts, and order states are synchronized in real-time with your live cloud database, with local caching for instant counter lookups even during network drops.',
                     },
                   ]
                     .filter((faq) => {
@@ -2068,7 +2068,7 @@ export default function SettingsModule({ showToast, onSignOut, initialTab = 'bus
                   </div>
                   <div className="diag-item">
                     <span>Database:</span>
-                    <strong style={{ color: '#16a34a' }}>● Supabase Live (Connected)</strong>
+                    <strong style={{ color: '#16a34a' }}>● Cloud Live (Connected)</strong>
                   </div>
                   <div className="diag-item">
                     <span>Local Cache:</span>

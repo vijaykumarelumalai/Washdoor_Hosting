@@ -4689,7 +4689,7 @@ export function OrdersV2List({
                                       severity={scanNotice.severity || 'info'}
                                       sx={{ mt: 1.25, py: 0.25, fontSize: '0.8125rem', alignItems: 'center' }}
                                     >
-                                      {scanNotice.text || 'Use camera, uploaded image, USB scanner or manual entry. Codes are verified against live Supabase order and garment records.'}
+                                      {scanNotice.text || 'Use camera, uploaded image, USB scanner or manual entry. Codes are verified against live order and garment records.'}
                                     </Alert>
                                     {scanMode === 'garment' && (
                                       <Box sx={{ display: 'flex', gap: 1, mt: 1.25, flexWrap: 'wrap' }}>

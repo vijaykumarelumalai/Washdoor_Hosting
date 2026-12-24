@@ -2642,7 +2642,7 @@ export default function OrdersV2SideEditPanel({
                   />
 
                   <div className={`side-edit-scan-notice ${scanNotice.severity || 'info'}`}>
-                    {scanNotice.text || 'Use camera, uploaded image, USB scanner or manual entry. Codes are verified against live Supabase order and garment records.'}
+                    {scanNotice.text || 'Use camera, uploaded image, USB scanner or manual entry. Codes are verified against live order and garment records.'}
                   </div>
 
                   <div className="side-edit-scan-counts">

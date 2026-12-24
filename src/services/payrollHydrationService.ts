@@ -11,7 +11,7 @@ import type {
   Rules,
   Work,
 } from '../features/payroll/payroll.types.ts';
-import { r2, workKey } from '../features/payroll/payrollCalc.ts';
+import { calcRow, r2, workKey } from '../features/payroll/payrollCalc.ts';
 
 function toModel(salaryType?: string): Model {
   const norm = (salaryType ?? '').trim().toLowerCase();
@@ -341,6 +341,18 @@ export async function fetchPayrollStateFromApi(preferredPeriodId?: string): Prom
     }
   });
 
+  const tempDb: PayrollDb = {
+    branches: master.payrollBranches,
+    employees,
+    periods,
+    activeId: activePeriod.id,
+    work,
+    adj,
+    payments,
+    rules,
+    logs,
+  };
+
   const calculatedRows: Row[] = payslipDtos.map(ps => {
     const row = mapPayslipToRow(
       ps,
@@ -351,6 +363,39 @@ export async function fetchPayrollStateFromApi(preferredPeriodId?: string): Prom
     if (masterEmp) {
       row.otRate = masterEmp.otRate;
       if (!row.rate) row.rate = masterEmp.rate;
+
+      const empAdj = adj[workKey(activePeriod.id, ps.employeeId)];
+      const hasZeroOverride =
+        (empAdj?.baseOverride !== null && empAdj?.baseOverride !== undefined && empAdj.baseOverride === 0) ||
+        (empAdj?.netOverride !== null && empAdj?.netOverride !== undefined && empAdj.netOverride === 0);
+      const hasWork =
+        row.work.present > 0 || row.work.hours > 0 || row.work.units > 0 || masterEmp.model === 'contract';
+
+      if (
+        activePeriod.status !== 'Finalized' &&
+        !hasZeroOverride &&
+        masterEmp.rate > 0 &&
+        hasWork &&
+        row.base === 0 &&
+        row.gross === 0 &&
+        row.net === 0
+      ) {
+        const computed = calcRow(tempDb, activePeriod, masterEmp);
+        row.base = computed.base;
+        row.otHours = computed.otHours;
+        row.ot = computed.ot;
+        row.bonus = computed.bonus;
+        row.allowance = computed.allowance;
+        row.gross = computed.gross;
+        row.pfDeduction = computed.pfDeduction;
+        row.esiDeduction = computed.esiDeduction;
+        row.statutory = computed.statutory;
+        row.advance = computed.advance;
+        row.other = computed.other;
+        row.deductions = computed.deductions;
+        row.net = computed.net;
+        row.outstanding = Math.max(0, r2(row.net - row.paid));
+      }
     }
     return row;
   });

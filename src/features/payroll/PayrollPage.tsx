@@ -862,13 +862,13 @@ function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabl
   );
 }
 
-const SALARY_CALC_HEAD = ['Employee', 'Rate', 'Present', 'Absent', 'Paid abs.', 'Hrs / Units', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'PF/ESI', 'Advance', 'Deduction', 'Net'];
+const SALARY_CALC_HEAD = ['Employee', 'Rate', 'Divisor', 'Present', 'Absent', 'Paid abs.', 'Hrs / Units', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'PF/ESI', 'Advance', 'Deduction', 'Net'];
 
 function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
   const [subTab, setSubTab] = useState('sheet');
   const [deptFilter, setDeptFilter] = useState('');
-  const calcCols = useTableColumns('pay_salary_calculation', SALARY_CALC_HEAD, {
-    required: ['Employee'],
+  const calcCols = useTableColumns('pay_salary_calculation_v2', SALARY_CALC_HEAD, {
+    required: ['Employee', 'Rate', 'Divisor'],
   });
 
   const setWork = (r: Row, f: keyof WorkVals, n: number) => {
@@ -1049,6 +1049,16 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
                 ))}
               </select>
             </label>
+            <button
+              type="button"
+              className="pay-calc-pill"
+              style={{ cursor: 'pointer', border: '1px solid #d5e4ff' }}
+              title="Click to edit Month working days divisor in Pay Rules"
+              onClick={() => go('rules')}
+            >
+              <Icon n="calendar" size={14} />
+              <span>Divisor: {Math.max(1, db.rules.monthDays || 26)} days</span>
+            </button>
             <span className="pay-calc-pill">
               <Icon n="users" size={14} />
               <span>{visibleRows.length} Shown &bull; All amounts in {RS}</span>
@@ -1079,7 +1089,25 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
                 <small>{MODEL_NAME[r.model]}</small>
                 <small>Dept: {deptName}</small>
               </div>,
-              <span className="pay-ro" title="Managed in Staff Management">{`${money(r.rate)}${RATE_SUFFIX[r.model]}`}</span>,
+              <span
+                className="pay-ro"
+                title="Managed in Staff Management"
+                style={{ whiteSpace: 'nowrap', width: 'auto', minWidth: 'max-content', padding: '4px 10px' }}
+              >
+                {`${money(r.rate)}${RATE_SUFFIX[r.model]}`}
+              </span>,
+              <span
+                className="pay-ro"
+                title={r.model === 'monthly' ? `Monthly divisor (÷ ${d.divisorVal} days)` : r.model === 'weekly' ? `Weekly divisor (÷ ${d.divisorVal} days)` : 'Per unit / fixed'}
+                style={{ whiteSpace: 'nowrap', width: 'auto', minWidth: 'max-content', padding: '4px 10px', display: 'inline-flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.25 }}
+              >
+                <span>{r.model === 'monthly' || r.model === 'weekly' ? `÷ ${d.divisorVal}` : r.model === 'daily' ? '1 day' : r.model === 'hourly' ? '1 hr' : r.model === 'contract' ? 'Fixed' : '1 unit'}</span>
+                {(r.model === 'monthly' || r.model === 'weekly') && r.rate > 0 && (
+                  <small style={{ fontSize: 10, color: '#64748b', fontWeight: 600 }}>
+                    {money(r2(r.rate / d.divisorVal))}/d
+                  </small>
+                )}
+              </span>,
               ed(`${p.id}-${r.empId}-present-${r.work.present}`, r.work.present, n => setWork(r, 'present', n)),
               <span title={absentTip}>{ed(`${p.id}-${r.empId}-absent-${r.work.absent}`, r.work.absent, n => setWork(r, 'absent', n))}</span>,
               ed(`${p.id}-${r.empId}-paid-${r.work.paid}`, r.work.paid, n => setWork(r, 'paid', n)),
@@ -1136,7 +1164,7 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
               </div>,
             ]];
           })}
-          foot={visibleRows.length ? ['Total', '', tot(r => r.work.present), tot(r => r.work.absent), tot(r => r.work.paid), '', tot(r => r.base), tot(r => r.otHours), ro(sumOf(visibleRows, r => r.ot), `Total OT Amount: ${money(sumOf(visibleRows, r => r.ot))}`), tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), totDisp(d => d.advanceVal), totDisp(d => d.otherVal), totDisp(d => d.netVal)] : undefined}
+          foot={visibleRows.length ? ['Total', '', '', tot(r => r.work.present), tot(r => r.work.absent), tot(r => r.work.paid), '', tot(r => r.base), tot(r => r.otHours), ro(sumOf(visibleRows, r => r.ot), `Total OT Amount: ${money(sumOf(visibleRows, r => r.ot))}`), tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), totDisp(d => d.advanceVal), totDisp(d => d.otherVal), totDisp(d => d.netVal)] : undefined}
         />
       </section>
       </>
@@ -1834,17 +1862,132 @@ function PRules({ db, runApi, p }: V) {
       p.id || undefined,
     );
   };
+  const activeMonthDiv = Math.max(1, Math.round(r.monthDays || 26));
+  const activeWeekDiv = Math.max(1, Math.round(db.rules.weekDays || 6));
+  const activeHrs = Math.max(1, Number(r.hoursPerDay || 8));
+  const activeOtMult = Math.max(0, Number(db.rules.otMultiplier ?? 1.5));
+  const activePfPct = Math.max(0, Number(db.rules.pfPct ?? 12));
+  const activeEsiPct = Math.max(0, Number(db.rules.esiPct ?? 0.75));
+
   return (
-    <Card title="Payroll calculation & statutory rules">
-      <div className="pay-form">
-        <Fld label="Month working days divisor"><NumIn value={r.monthDays} onChange={v => setR({ ...r, monthDays: v })} /></Fld>
-        <Fld label="Standard hours per day"><NumIn value={r.hoursPerDay} onChange={v => setR({ ...r, hoursPerDay: v })} /></Fld>
-      </div>
-      <p className="note">Week working days divisor, overtime multiplier, and default PF/ESI % are configured per employee in Staff Management.</p>
-      <div className="pay-inline end">
-        <button className="primary" onClick={save}>Save pay rules</button>
-      </div>
-    </Card>
+    <>
+      <Card title="Payroll calculation & statutory rules">
+        <div className="pay-form">
+          <Fld label="Month working days divisor"><NumIn value={r.monthDays} onChange={v => setR({ ...r, monthDays: v })} /></Fld>
+          <Fld label="Standard hours per day"><NumIn value={r.hoursPerDay} onChange={v => setR({ ...r, hoursPerDay: v })} /></Fld>
+        </div>
+        <p className="note" style={{ margin: '12px 0 14px', fontSize: 12.5, color: '#64748b', lineHeight: 1.5 }}>
+          This <strong>Month working days divisor</strong> ({activeMonthDiv} days) is used dynamically across the entire Payroll module and Salary Calculation sheet. Week working days divisor, overtime multiplier, and default PF/ESI % are configured per employee in Staff Management.
+        </p>
+        <div className="pay-inline end">
+          <button className="primary" onClick={save}>Save pay rules</button>
+        </div>
+      </Card>
+
+      <Card title="Pay Models & Statutory Calculation Reference">
+        <p className="note" style={{ margin: '0 0 14px', fontSize: 12.5, color: '#64748b', lineHeight: 1.5 }}>
+          Live formulas used by <strong>Salary Calculation</strong> based on your current Pay Rules (Monthly divisor: <strong>{activeMonthDiv} days</strong> · Weekly default: <strong>{activeWeekDiv} days</strong> · Standard day: <strong>{activeHrs} hrs</strong> · OT multiplier: <strong>{activeOtMult}x</strong>).
+        </p>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: 14 }}>
+          <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, padding: '13px 15px', background: '#fcfdff' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1d4ed8', marginBottom: 6 }}>1. Weekly (model = weekly)</div>
+            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.55 }}>
+              <div><strong>Divisor:</strong> Employee <code>weekWorkingDaysDivisor</code> (else {activeWeekDiv})</div>
+              <div><strong>Base:</strong> (Weekly Rate ÷ weekDiv) × Present Days</div>
+              <div><strong>Absent:</strong> max(0, weekDiv − Present − Paid)</div>
+              <div style={{ marginTop: 6, padding: '6px 8px', background: '#f1f5fa', borderRadius: 7, color: '#0f172a' }}>
+                Ex: ₹3,000 ÷ {activeWeekDiv} × 5 = <strong>{money(r2((3000 / activeWeekDiv) * 5))}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, padding: '13px 15px', background: '#fcfdff' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1d4ed8', marginBottom: 6 }}>2. Delivery-based (model = delivery)</div>
+            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.55 }}>
+              <div><strong>Divisor:</strong> 1 unit (CRM delivery count in Hrs / Units)</div>
+              <div><strong>Base:</strong> Rate per delivery × Units</div>
+              <div style={{ marginTop: 6, padding: '6px 8px', background: '#f1f5fa', borderRadius: 7, color: '#0f172a' }}>
+                Ex: ₹25 × 180 deliveries = <strong>₹4,500</strong>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, padding: '13px 15px', background: '#fcfdff' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1d4ed8', marginBottom: 6 }}>3. Garment-based (model = garment)</div>
+            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.55 }}>
+              <div><strong>Divisor:</strong> 1 unit (garment pieces in Hrs / Units)</div>
+              <div><strong>Base:</strong> Rate per garment × Units</div>
+              <div style={{ marginTop: 6, padding: '6px 8px', background: '#f1f5fa', borderRadius: 7, color: '#0f172a' }}>
+                Ex: ₹8 × 500 garments = <strong>₹4,000</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, overflow: 'hidden', marginBottom: 14 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+            <thead>
+              <tr style={{ background: '#f4f7fb', color: '#475569', textAlign: 'left' }}>
+                <th style={{ padding: '9px 12px', borderBottom: '1px solid #e4eaf2' }}>Other Model</th>
+                <th style={{ padding: '9px 12px', borderBottom: '1px solid #e4eaf2' }}>Base Salary Formula</th>
+                <th style={{ padding: '9px 12px', borderBottom: '1px solid #e4eaf2' }}>Live Example</th>
+              </tr>
+            </thead>
+            <tbody style={{ color: '#1e293b' }}>
+              <tr>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Monthly</td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>(Monthly Rate ÷ {activeMonthDiv}) × min({activeMonthDiv}, Present)</td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹60,000 ÷ {activeMonthDiv} = <strong>{money(r2(60000 / activeMonthDiv))}/d</strong></td>
+              </tr>
+              <tr>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Daily</td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>Daily Rate × Present Days</td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹600 × 20 = <strong>₹12,000</strong></td>
+              </tr>
+              <tr>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Hourly</td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>Hourly Rate × (hours &gt; 0 ? hours : Present × {activeHrs})</td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹100 × {activeHrs} hrs = <strong>{money(100 * activeHrs)}/d</strong></td>
+              </tr>
+              <tr>
+                <td style={{ padding: '9px 12px', fontWeight: 700 }}>Contract</td>
+                <td style={{ padding: '9px 12px' }}>Fixed Rate</td>
+                <td style={{ padding: '9px 12px' }}>Fixed amount</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+          <div style={{ border: '1px solid #dce7ff', borderRadius: 11, padding: '13px 15px', background: '#f5f8ff' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1e3a8a', marginBottom: 6 }}>5. Overtime (OT) &amp; Gross Salary</div>
+            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>
+              <div><strong>OT (if OT rate &gt; 0):</strong> OT Hours × emp.otRate</div>
+              <div><strong>OT (auto):</strong> OT Hours × hourlyBase × {activeOtMult}x</div>
+              <div><strong>Gross:</strong> Base + OT + Bonus + Allowance</div>
+            </div>
+          </div>
+
+          <div style={{ border: '1px solid #fde68a', borderRadius: 11, padding: '13px 15px', background: '#fffbeb' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#92400e', marginBottom: 6 }}>6. PF &amp; ESI (Calculated on Base)</div>
+            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>
+              <div><strong>PF ({activePfPct}% default):</strong> (Base × pfPct) ÷ 100</div>
+              <div><strong>ESI ({activeEsiPct}% default):</strong> (Base × esiPct) ÷ 100</div>
+              <div>Ex (₹15,000 Base): PF <strong>{money(r2(15000 * activePfPct / 100))}</strong> + ESI <strong>{money(r2(15000 * activeEsiPct / 100))}</strong> = <strong>{money(r2(15000 * (activePfPct + activeEsiPct) / 100))}</strong></div>
+            </div>
+          </div>
+
+          <div style={{ border: '1px solid #bbf7d0', borderRadius: 11, padding: '13px 15px', background: '#f0fdf4' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#166534', marginBottom: 6 }}>7. Final Net Payable</div>
+            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>
+              <div><strong>Net:</strong> max(0, Gross − PF/ESI − Advance Recovery − Other Deductions)</div>
+              <div style={{ color: '#64748b', marginTop: 4 }}>Uses manual <code>netOverride</code> if entered directly in Salary Calculation.</div>
+            </div>
+          </div>
+        </div>
+      </Card>
+    </>
   );
 }
 
