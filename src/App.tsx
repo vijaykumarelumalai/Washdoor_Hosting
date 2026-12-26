@@ -5,6 +5,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import CustomerManagement, { CustomerMUI } from './features/customers';
 import POSModule, { CreateOrderModal, EditOrderModal } from './features/orders';
 import OrdersV2 from './features/orders-v2';
+import { OrdersNewModule } from './features/orders-new';
 import DashboardModule from './features/dashboard';
 import AuditLogModule from './features/audit-logs';
 import SettingsModule from './features/settings';
@@ -172,6 +173,19 @@ const NAV_ITEMS = [
     id: 'orders-v2',
     label: 'Orders v2',
     title: 'Orders v2',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+        <path d="M9 12h6"></path>
+        <path d="M9 16h6"></path>
+      </svg>
+    ),
+  },
+  {
+    id: 'orders-new',
+    label: 'Orders New',
+    title: 'Orders New Counter',
     icon: (
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
         <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
@@ -1351,6 +1365,8 @@ export default function App() {
             searchQuery={globalSearchQuery}
             onSearchChange={setGlobalSearchQuery}
           />
+        ) : activeTab === 'orders-new' ? (
+          <OrdersNewModule currencySymbol={currentCurrency?.symbol || '₹'} />
         ) : activeTab === 'orders-v2' ? (
           <OrdersV2
             orders={orders}

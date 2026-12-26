@@ -1,0 +1,123 @@
+export type OrderStatus =
+  | 'Order Received'
+  | 'In Progress'
+  | 'Ready'
+  | 'Delivered'
+  | 'Cancelled';
+
+export const ORDER_STATUSES: readonly OrderStatus[] = [
+  'Order Received',
+  'In Progress',
+  'Ready',
+  'Delivered',
+  'Cancelled',
+] as const;
+
+export type PaymentStatus = 'Unpaid' | 'Paid';
+
+export type PaymentMethod = 'Cash' | 'UPI' | 'Card';
+
+export type CustomerType = 'Walk-in' | 'On-Call' | 'Regular';
+
+export type OrdersNewScreenId = 'new-order' | 'orders-pos' | 'customers' | 'service-rates';
+
+export type WeightRateTuple = [number, number, number, number];
+export type PieceRateMap = Record<number, number>;
+export type ServiceRateEntry = WeightRateTuple | PieceRateMap;
+
+export type GarmentSpriteSheet = 'base' | 'ext1' | 'ext2';
+
+export interface GarmentSpriteRef {
+  sheet: GarmentSpriteSheet;
+  index: number;
+  label?: string;
+}
+
+export interface CustomerAddress {
+  id: string;
+  label: string;
+  addressLine: string;
+  city?: string;
+  pincode?: string;
+  mapLink?: string;
+}
+
+export interface PosCustomer {
+  name: string;
+  phone: string;
+  customerType?: CustomerType;
+  address?: string;
+  city?: string;
+  pincode?: string;
+  mapLink?: string;
+  altPhone?: string;
+  email?: string;
+  dob?: string;
+  additionalAddresses?: CustomerAddress[];
+  companyName?: string;
+  gstNumber?: string;
+  communicationPreference?: string;
+  preferredLanguage?: string;
+  internalComments?: string;
+  classification?: string;
+  customerStatus?: string;
+  serviceZone?: string;
+  membershipId?: string;
+  priceList?: string;
+  orderPreference?: string;
+  marketingSource?: string;
+  defaultDiscountPercent?: number;
+  referralCode?: string;
+  creditLimit?: number;
+}
+
+export interface PosCartLine {
+  s: number;
+  i?: number;
+  name: string;
+  price: number;
+  qty: number;
+  fast?: boolean;
+  w?: string;
+  mix?: boolean;
+  extra?: Record<number, number>;
+  detail?: string;
+  photo?: GarmentSpriteRef;
+}
+
+export interface PosOrder {
+  id: string;
+  person: PosCustomer;
+  customerType?: CustomerType;
+  selectedAddressLabel?: string;
+  selectedAddressText?: string;
+  pickupDate?: string;
+  pickupTime?: string;
+  assignedDriver?: string;
+  cart: PosCartLine[];
+  subtotal: number;
+  off: number;
+  due: number;
+  payment: PaymentStatus;
+  method: PaymentMethod;
+  delivery?: string;
+  notes?: string;
+  status: OrderStatus;
+  time: string;
+  day: string;
+  history: string[];
+}
+
+export interface WeightBreakdownRow {
+  kg: number;
+  rate: number;
+  amount: number;
+}
+
+export interface QuoteLoadResult {
+  rows: WeightBreakdownRow[];
+  base: number;
+  plus: Array<{ name: string; price: number; qty: number }>;
+  count: number;
+  price: number;
+}
