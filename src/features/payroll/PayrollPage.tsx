@@ -885,7 +885,18 @@ function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabl
 
 const SALARY_CALC_HEAD = ['Employee', 'Rate', 'Divisor', 'Present', 'Absent', 'Paid abs.', 'Hrs / Units', 'Base', 'OT hrs', 'OT rate', 'Bonus', 'Allowance', 'Gross', 'PF/ESI', 'Advance', 'Deduction', 'Net'];
 
+const autoImportedPeriods = new Set<string>();
+
 function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
+  useEffect(() => {
+    if (!p.id || locked || autoImportedPeriods.has(p.id)) return;
+    autoImportedPeriods.add(p.id);
+    void runApi(
+      () => importAttendanceWorkRecords(p.id).then(() => undefined),
+      'Attendance imported',
+      p.id,
+    );
+  }, [p.id, locked]);
   const [subTab, setSubTab] = useState('sheet');
   const [deptFilter, setDeptFilter] = useState('');
   const calcCols = useTableColumns('pay_salary_calculation_v2', SALARY_CALC_HEAD, {
@@ -2194,15 +2205,16 @@ const NAV: [string, string, string, string][] = [
   ['rules', 'Pay Rules', 'sliders', 'Month working days divisor and standard hours per day.'],
 ];
 const GROUPS: [string, string[]][] = [
-  ['Main menu', ['dashboard', 'employees', 'structure', 'reports', 'activity']],
-  ['More payroll', ['periods', 'work', 'payments', 'shifts', 'rules']],
+  ['Main menu', ['dashboard', 'employees', 'reports', 'activity']],
+  ['More payroll', ['work', 'shifts']],
 ];
 const BAR_TABS = ['dashboard', 'employees', 'structure', 'work', 'payments'];
 
-export default function PayrollPage() {
+export default function PayrollPage({ embedded }: { embedded?: string } = {}) {
   const { state, db, runApi, reload, toast, notify, loading, error } = useDb();
   const finance = usePayrollFinanceStore(db.employees);
-  const [tab, setTab] = useState('dashboard');
+  const [tab, setTab] = useState(embedded ?? 'dashboard');
+  useState(() => autoImportedPeriods.clear());
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
   const [structureSideOpen, setStructureSideOpen] = useState(false);
   const [branch, setBranch] = useState('');
@@ -2221,6 +2233,7 @@ export default function PayrollPage() {
     emps: db.employees.filter(e => keep(e.name, e.code, e.branch)),
     branch, setBranch, q, setQ,
   };
+  if (tab !== 'structure') autoImportedPeriods.clear();
   const views: Record<string, ReactNode> = {
     dashboard: <PDashboard {...v} />, periods: <PPeriods {...v} />, employees: <PEmployees {...v} />, structure: <PStructure {...v} />,
     work: <PWork {...v} />, payments: <PPayments {...v} />,
@@ -2237,8 +2250,8 @@ export default function PayrollPage() {
     else setIsSideCollapsed(v => !v);
   };
   return (
-    <div className={`pay${collapsed ? ' is-side-collapsed' : ''}${tab === 'structure' ? ' is-sheet' : ''}`}>
-      <aside className="pay-side" aria-label="Payroll navigation">
+    <div style={embedded ? { display: 'block' } : undefined} className={`pay${collapsed ? ' is-side-collapsed' : ''}${tab === 'structure' ? ' is-sheet' : ''}`}>
+      <aside className="pay-side" aria-label="Payroll navigation" style={embedded ? { display: 'none' } : undefined}>
         <div className="pay-side-head">
           {!collapsed && (
             <div className="pay-side-brand">
