@@ -13,6 +13,7 @@ import PerformancePage from './PerformancePage';
 import SalaryPage from './SalaryPage';
 import ReportsPage from './ReportsPage';
 import AuditPage from './AuditPage';
+import PayrollPage from '../payroll/PayrollPage';
 import { StaffPrefsProvider, useStaffPrefs } from './staffPrefs';
 import '../attendance/attendance.css';
 import './staff.css';
@@ -30,9 +31,17 @@ export type StaffTab =
   | 'salary'
   | 'performance'
   | 'reports'
-  | 'audit';
+  | 'audit'
+  | 'pay_periods'
+  | 'pay_salary'
+  | 'pay_payments'
+  | 'pay_rules';
 
 const TITLE_KEYS: Record<StaffTab, [string, string, string, string]> = {
+  pay_periods: ['staff_nav_pay_periods', 'Payroll Period', 'staff_desc_pay_periods', 'Choose payroll dates and finalize payroll.'],
+  pay_salary: ['staff_nav_pay_salary', 'Salary Calculation', 'staff_desc_pay_salary', 'Salary calculation for every employee.'],
+  pay_payments: ['staff_nav_pay_payments', 'Salary Payments', 'staff_desc_pay_payments', 'Record payments and track balances.'],
+  pay_rules: ['staff_nav_pay_rules', 'Pay Rules', 'staff_desc_pay_rules', 'Working days and standard hours.'],
   dashboard: [
     'staff_nav_dashboard',
     'Dashboard',
@@ -117,11 +126,15 @@ const NAV_GROUPS: { key: string; label: string; keys: StaffTab[] }[] = [
   { key: 'staff_grp_overview', label: 'OVERVIEW', keys: ['dashboard'] },
   { key: 'staff_grp_attendance', label: 'ATTENDANCE OPERATIONS', keys: ['att_register', 'att_daily'] },
   { key: 'staff_grp_people', label: 'PEOPLE', keys: ['employees', 'organization', 'holidays'] },
-  { key: 'staff_grp_pay_perf', label: 'PAY & PERFORMANCE', keys: ['salary', 'performance'] },
+  { key: 'staff_grp_pay_perf', label: 'PAY & PERFORMANCE', keys: ['salary', 'pay_periods', 'pay_salary', 'pay_payments', 'pay_rules', 'performance'] },
   { key: 'staff_grp_admin', label: 'ADMINISTRATION', keys: ['reports', 'audit'] },
 ];
 
 const ICONS: Record<StaffTab, IconName> = {
+  pay_periods: 'holidays',
+  pay_salary: 'payroll',
+  pay_payments: 'payroll',
+  pay_rules: 'regularize',
   dashboard: 'calendarCheck',
   att_register: 'register',
   att_daily: 'daily',
@@ -229,6 +242,10 @@ function StaffManagementShell({
       </>
     ),
     salary: <SalaryPage onNotify={notify} />,
+    pay_periods: <PayrollPage key="periods" embedded="periods" />,
+    pay_salary: <PayrollPage key="structure" embedded="structure" />,
+    pay_payments: <PayrollPage key="payments" embedded="payments" />,
+    pay_rules: <PayrollPage key="rules" embedded="rules" />,
     performance: <PerformancePage attDb={attDb} onNotify={notify} />,
     reports: <ReportsPage initialKey={tab === 'documents' ? 'docs' : undefined} onNotify={notify} />,
     audit: <AuditPage />,
