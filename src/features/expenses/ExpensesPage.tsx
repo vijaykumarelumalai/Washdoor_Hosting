@@ -2316,8 +2316,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
 
                 <label className="exp-add-fld exp-fld-6">
                   <span className="exp-add-lbl">
-                    {inlineIsAdvance ? 'Employee (Salary Advance)' : 'Expense Subcategory'}{' '}
-                    <span className="exp-req">*</span>
+                    {inlineIsAdvance ? 'Employee (Salary Advance)' : 'Expense Subcategory'}
+                    {inlineIsAdvance && <>{' '}<span className="exp-req">*</span></>}
                   </span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico" aria-hidden="true">

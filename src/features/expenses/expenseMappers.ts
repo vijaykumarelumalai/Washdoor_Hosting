@@ -520,10 +520,7 @@ export function buildExpenseRequest(
       return { error: 'Select an employee for Salary Advance.' };
     }
     employeeId = input.employeeId.trim();
-  } else {
-    if (!input.subcategoryId.trim()) {
-      return { error: 'Expense subcategory is required.' };
-    }
+  } else if (input.subcategoryId.trim()) {
     const sub = subcategoriesById.get(input.subcategoryId.trim());
     if (!sub || sub.categoryId !== cat.id) {
       return { error: 'Selected subcategory does not belong to the chosen category.' };
