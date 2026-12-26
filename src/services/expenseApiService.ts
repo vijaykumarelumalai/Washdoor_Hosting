@@ -243,15 +243,15 @@ function toQuery(params: Record<string, string | number | boolean | null | undef
 
 export async function listExpenses(params: ExpenseListParams = {}): Promise<ExpenseDto[]> {
   const qs = toQuery({ ...params });
-  return apiArray<ExpenseDto>(await apiClient.get(`/expenses/expenses${qs}`));
+  return apiArray<ExpenseDto>(await apiClient.get(`/expenses/expenses${qs}`, { cache: 'no-store' }));
 }
 
 export async function getExpense(id: string): Promise<ExpenseDto> {
-  return apiObject<ExpenseDto>(await apiClient.get(`/expenses/expenses/${encodeURIComponent(id)}`));
+  return apiObject<ExpenseDto>(await apiClient.get(`/expenses/expenses/${encodeURIComponent(id)}`, { cache: 'no-store' }));
 }
 
 export async function getPaymentMethods(): Promise<string[]> {
-  return apiArray<string>(await apiClient.get('/expenses/expenses/payment-methods'));
+  return apiArray<string>(await apiClient.get('/expenses/expenses/payment-methods', { cache: 'no-store' }));
 }
 
 export async function createExpense(body: ExpenseRequest): Promise<ExpenseDto> {
@@ -274,16 +274,16 @@ export async function exportExpensesCsv(params: ExpenseListParams = {}): Promise
 
 export async function listAdvanceEmployees(branchId?: string | null): Promise<AdvanceEmployeeDto[]> {
   const qs = toQuery({ branchId });
-  return apiArray<AdvanceEmployeeDto>(await apiClient.get(`/expenses/expenses/advance-employees${qs}`));
+  return apiArray<AdvanceEmployeeDto>(await apiClient.get(`/expenses/expenses/advance-employees${qs}`, { cache: 'no-store' }));
 }
 
 export async function listExpenseAttachments(): Promise<ExpenseAttachmentDto[]> {
-  return apiArray<ExpenseAttachmentDto>(await apiClient.get('/expenses/expenses/attachments'));
+  return apiArray<ExpenseAttachmentDto>(await apiClient.get('/expenses/expenses/attachments', { cache: 'no-store' }));
 }
 
 export async function getExpenseAttachmentMetadata(expenseId: string): Promise<ExpenseAttachmentDto> {
   return apiObject<ExpenseAttachmentDto>(
-    await apiClient.get(`/expenses/expenses/${encodeURIComponent(expenseId)}/attachment/metadata`),
+    await apiClient.get(`/expenses/expenses/${encodeURIComponent(expenseId)}/attachment/metadata`, { cache: 'no-store' }),
   );
 }
 
@@ -388,7 +388,7 @@ export async function syncPeriodExpensesToPayroll(periodId?: string): Promise<Ex
 
 export async function listCategories(active?: boolean): Promise<ExpenseCategoryDto[]> {
   const qs = toQuery({ active });
-  return apiArray<ExpenseCategoryDto>(await apiClient.get(`/expenses/categories${qs}`));
+  return apiArray<ExpenseCategoryDto>(await apiClient.get(`/expenses/categories${qs}`, { cache: 'no-store' }));
 }
 
 export async function createCategory(body: ExpenseCategoryRequest): Promise<ExpenseCategoryDto> {
@@ -405,7 +405,7 @@ export async function deleteCategory(id: string): Promise<void> {
 
 export async function listSubcategories(params: { categoryId?: string; active?: boolean } = {}): Promise<ExpenseSubcategoryDto[]> {
   const qs = toQuery({ ...params });
-  return apiArray<ExpenseSubcategoryDto>(await apiClient.get(`/expenses/subcategories${qs}`));
+  return apiArray<ExpenseSubcategoryDto>(await apiClient.get(`/expenses/subcategories${qs}`, { cache: 'no-store' }));
 }
 
 export async function createSubcategory(body: ExpenseSubcategoryRequest): Promise<ExpenseSubcategoryDto> {
@@ -422,7 +422,7 @@ export async function deleteSubcategory(id: string): Promise<void> {
 
 export async function getClosingSummary(params: { branchId?: string | null; date?: string } = {}): Promise<ClosingSummaryDto> {
   const qs = toQuery({ ...params });
-  return apiObject<ClosingSummaryDto>(await apiClient.get(`/expenses/closings${qs}`));
+  return apiObject<ClosingSummaryDto>(await apiClient.get(`/expenses/closings${qs}`, { cache: 'no-store' }));
 }
 
 export async function lockClosing(body: ClosingRequest): Promise<DailyClosingDto> {
@@ -434,12 +434,12 @@ export async function unlockClosing(body: ClosingRequest): Promise<DailyClosingD
 }
 
 export async function getClosingAudit(closingId: string): Promise<ClosingAuditDto[]> {
-  return apiArray<ClosingAuditDto>(await apiClient.get(`/expenses/closings/${encodeURIComponent(closingId)}/audit`));
+  return apiArray<ClosingAuditDto>(await apiClient.get(`/expenses/closings/${encodeURIComponent(closingId)}/audit`, { cache: 'no-store' }));
 }
 
 export async function listPeriods(branchId?: string | null): Promise<ExpensePeriodDto[]> {
   const qs = toQuery({ branchId });
-  return apiArray<ExpensePeriodDto>(await apiClient.get(`/expenses/periods${qs}`));
+  return apiArray<ExpensePeriodDto>(await apiClient.get(`/expenses/periods${qs}`, { cache: 'no-store' }));
 }
 
 export async function finalizePeriod(body: ExpensePeriodRequest): Promise<ExpensePeriodDto> {
@@ -454,12 +454,12 @@ export async function reopenPeriod(periodId: string, reason: string): Promise<Ex
 
 export async function getExpenseDashboard(params: { date?: string; branchId?: string | null } = {}): Promise<ExpenseDashboardDto> {
   const qs = toQuery({ ...params });
-  return apiObject<ExpenseDashboardDto>(await apiClient.get(`/expenses/dashboard${qs}`));
+  return apiObject<ExpenseDashboardDto>(await apiClient.get(`/expenses/dashboard${qs}`, { cache: 'no-store' }));
 }
 
 export async function getExpenseReportSummary(params: ExpenseReportParams = {}): Promise<ExpenseReportSummaryDto> {
   const qs = toQuery({ ...params });
-  return apiObject<ExpenseReportSummaryDto>(await apiClient.get(`/expenses/reports/summary${qs}`));
+  return apiObject<ExpenseReportSummaryDto>(await apiClient.get(`/expenses/reports/summary${qs}`, { cache: 'no-store' }));
 }
 
 export async function exportExpenseReportCsv(params: ExpenseReportParams = {}): Promise<Blob> {
@@ -469,5 +469,5 @@ export async function exportExpenseReportCsv(params: ExpenseReportParams = {}): 
 
 export async function listExpenseActivity(params: ExpenseActivityParams = {}): Promise<PagedResponse<ExpenseActivityDto>> {
   const qs = toQuery({ ...params });
-  return apiObject<PagedResponse<ExpenseActivityDto>>(await apiClient.get(`/expenses/activity${qs}`));
+  return apiObject<PagedResponse<ExpenseActivityDto>>(await apiClient.get(`/expenses/activity${qs}`, { cache: 'no-store' }));
 }

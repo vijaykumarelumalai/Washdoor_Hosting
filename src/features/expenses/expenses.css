@@ -63,6 +63,13 @@
   height: 38px;
   border-radius: 9px;
 }
+.exp-root .att-filter-bar input[type='date'] {
+  flex: 0 0 auto;
+  min-width: 152px;
+  width: auto;
+  padding: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
 .exp-root .att-filter-bar button.mini {
   padding: 0 13px;
   font-weight: 600;
@@ -685,17 +692,47 @@
   color: var(--ink);
   line-height: 1.25;
 }
+.exp-root input[type='date'],
+.exp-col-filter-pop input[type='date'] {
+  color-scheme: light !important;
+  font-variant-numeric: tabular-nums;
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .exp-root input[type='date'],
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .exp-col-filter-pop input[type='date'] {
+  color-scheme: dark !important;
+}
+.exp-root input[type='date']::-webkit-calendar-picker-indicator,
+.exp-col-filter-pop input[type='date']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  padding: 3px;
+  border-radius: 6px;
+  opacity: 0.78;
+  transition: opacity .14s ease, background-color .14s ease;
+}
+.exp-root input[type='date']::-webkit-calendar-picker-indicator:hover,
+.exp-col-filter-pop input[type='date']::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  background-color: rgba(37, 99, 235, 0.1);
+}
+.exp-root .exp-ctrl-wrap.exp-date-ctrl {
+  padding-right: 8px;
+}
 .exp-root .exp-report-fld-store {
   min-width: 210px;
 }
 .exp-root .exp-report-fld-date {
-  min-width: 155px;
+  min-width: 162px;
 }
+#root .att.exp-root .exp-report-fld select,
+#root .att.exp-root .exp-report-fld input,
 .exp-root .exp-report-fld select,
 .exp-root .exp-report-fld input {
   width: 100%;
   min-width: 0;
-  height: 36px;
+  height: 38px !important;
+  min-height: 38px !important;
+  border-radius: 9px !important;
+  padding: 0 10px !important;
 }
 .exp-root .exp-report-search-wrap {
   position: relative;

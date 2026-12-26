@@ -85,6 +85,7 @@ import {
   attachmentDtoToMeta,
   buildExpenseRequest,
   BUSINESS_SCOPE_ID,
+  clampDateNotFuture,
   computeEmployeeMonthlyLop,
   computeExpenseStats,
   DEFAULT_PAYMENT_METHODS,
@@ -93,10 +94,15 @@ import {
   formatInrMoney,
   getExpensePermissionsFromAuth,
   isValidIsoDate,
+  localTodayIso,
   mapActivityDtoToViewModel,
   mapExpenseDtoToViewModel,
   payrollSyncBadge,
+  updateDateRangeFrom,
+  updateDateRangeTo,
+  upsertMasterById,
   validateAttachmentFile,
+  validateExpenseDateRange,
   type ApiExpenseActivityRecord,
   type ApiExpenseRecord,
   type EmployeeLopSummary,
@@ -126,11 +132,7 @@ const GROUPS: { label: string; keys: ExpenseTab[] }[] = [
 ];
 
 function todayStr(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return localTodayIso();
 }
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -382,6 +384,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
   const [editBranchEmployees, setEditBranchEmployees] = useState<AdvanceEmployeeDto[] | null>(null);
   const lopCacheRef = useRef<EmployeeLopCache>(createEmployeeLopCache());
   const [lopRefreshNonce, setLopRefreshNonce] = useState(0);
+  const masterMutationSeqRef = useRef(0);
 
   // Expenses & attachments cache
   const [rawExpenses, setRawExpenses] = useState<ExpenseDto[]>([]);
@@ -649,6 +652,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
 
   // Core data loader
   const loadCoreData = useCallback(async (isInitial = false): Promise<void> => {
+    const masterSeqAtStart = masterMutationSeqRef.current;
     if (isInitial) setInitialLoading(true);
     else setRefreshing(true);
     setLoadError('');
@@ -671,8 +675,10 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
         listExpenseAttachments().catch(() => []),
       ]);
       setStores(storesRes);
-      setCategories(categoriesRes);
-      setSubcategories(subcategoriesRes);
+      if (masterMutationSeqRef.current === masterSeqAtStart) {
+        setCategories(categoriesRes);
+        setSubcategories(subcategoriesRes);
+      }
       setPaymentMethods(methodsRes.length > 0 ? methodsRes : DEFAULT_PAYMENT_METHODS);
       setAllEmployees(employeesRes);
       setRawExpenses(expensesRes);
@@ -693,6 +699,20 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
   useEffect(() => {
     void loadCoreData(true);
   }, [loadCoreData]);
+
+  useEffect(() => {
+    if (initialLoading || (tab !== 'register' && tab !== 'categories')) return;
+    let cancelled = false;
+    const seqAtStart = masterMutationSeqRef.current;
+    void Promise.allSettled([listCategories(), listSubcategories()]).then(([catsRes, subsRes]) => {
+      if (cancelled || masterMutationSeqRef.current !== seqAtStart) return;
+      if (catsRes.status === 'fulfilled') setCategories(catsRes.value);
+      if (subsRes.status === 'fulfilled') setSubcategories(subsRes.value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, initialLoading]);
 
   // Dynamic employee dropdown when creating store-scoped Salary Advance
   const inlineSelectedCat = categoriesById.get(inlineCategory);
@@ -1171,7 +1191,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       },
       categoriesById,
       subcategoriesById,
-      { isEdit: false },
+      { isEdit: false, maxDate: todayStr() },
     );
 
     if (built.error || !built.payload) {
@@ -1325,7 +1345,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       },
       categoriesById,
       subcategoriesById,
-      { isEdit: true },
+      { isEdit: true, maxDate: todayStr() },
     );
 
     if (built.error || !built.payload) {
@@ -1507,10 +1527,36 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
         advance: catAdvance,
       };
       if (editCatId) {
-        await updateCategory(editCatId, body);
+        const updated = await updateCategory(editCatId, body);
+        const existing = categoriesById.get(editCatId);
+        const nextCat: ExpenseCategoryDto = {
+          id: updated?.id || editCatId,
+          code: updated?.code ?? body.code,
+          name: updated?.name || body.name,
+          active: updated?.active ?? body.active,
+          advance: updated?.advance ?? Boolean(body.advance),
+        };
+        masterMutationSeqRef.current += 1;
+        setCategories(prev => upsertMasterById(prev, existing ? { ...existing, ...nextCat } : nextCat));
+        if (!nextCat.active && inlineCategory === nextCat.id) {
+          setInlineCategory('');
+          setInlineSubcategory('');
+          setInlineEmployeeId('');
+        }
         setToast('Category updated.');
       } else {
-        await createCategory(body);
+        const created = await createCategory(body);
+        if (created?.id) {
+          const nextCat: ExpenseCategoryDto = {
+            id: created.id,
+            code: created.code ?? body.code,
+            name: created.name || body.name,
+            active: created.active ?? body.active,
+            advance: created.advance ?? Boolean(body.advance),
+          };
+          masterMutationSeqRef.current += 1;
+          setCategories(prev => upsertMasterById(prev, nextCat));
+        }
         setToast('Category created.');
       }
       resetCategoryForm();
@@ -1529,14 +1575,27 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       return;
     }
     try {
-      await updateCategory(c.id, {
+      const updated = await updateCategory(c.id, {
         code: c.code,
         name: c.name,
         active: !c.active,
         advance: Boolean(c.advance),
       });
+      const nextCat: ExpenseCategoryDto = {
+        ...c,
+        ...(updated && updated.id ? updated : {}),
+        active: updated?.active ?? !c.active,
+        advance: updated?.advance ?? Boolean(c.advance),
+      };
+      masterMutationSeqRef.current += 1;
+      setCategories(prev => upsertMasterById(prev, nextCat));
+      if (!nextCat.active && inlineCategory === c.id) {
+        setInlineCategory('');
+        setInlineSubcategory('');
+        setInlineEmployeeId('');
+      }
       if (editCatId === c.id) {
-        setCatActive(!c.active);
+        setCatActive(nextCat.active);
       }
       await refreshAllVisibleViews();
       setToast(`${c.name} ${c.active ? 'deactivated' : 'activated'}.`);
@@ -1586,10 +1645,38 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
         employeeId: subEmployeeId || null,
       };
       if (editSubId) {
-        await updateSubcategory(editSubId, body);
+        const updated = await updateSubcategory(editSubId, body);
+        const existing = subcategoriesById.get(editSubId);
+        const nextSub: ExpenseSubcategoryDto = {
+          id: updated?.id || editSubId,
+          categoryId: updated?.categoryId || body.categoryId,
+          code: updated?.code ?? body.code,
+          name: updated?.name || body.name,
+          active: updated?.active ?? body.active,
+          capital: updated?.capital ?? Boolean(body.capital),
+          employeeId: updated?.employeeId ?? body.employeeId,
+        };
+        masterMutationSeqRef.current += 1;
+        setSubcategories(prev => upsertMasterById(prev, existing ? { ...existing, ...nextSub } : nextSub));
+        if (!nextSub.active && inlineSubcategory === nextSub.id) {
+          setInlineSubcategory('');
+        }
         setToast('Subcategory updated.');
       } else {
-        await createSubcategory(body);
+        const created = await createSubcategory(body);
+        if (created?.id) {
+          const nextSub: ExpenseSubcategoryDto = {
+            id: created.id,
+            categoryId: created.categoryId || body.categoryId,
+            code: created.code ?? body.code,
+            name: created.name || body.name,
+            active: created.active ?? body.active,
+            capital: created.capital ?? Boolean(body.capital),
+            employeeId: created.employeeId ?? body.employeeId,
+          };
+          masterMutationSeqRef.current += 1;
+          setSubcategories(prev => upsertMasterById(prev, nextSub));
+        }
         setToast('Subcategory created.');
       }
       resetSubcategoryForm();
@@ -1608,7 +1695,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       return;
     }
     try {
-      await updateSubcategory(s.id, {
+      const updated = await updateSubcategory(s.id, {
         categoryId: s.categoryId,
         code: s.code,
         name: s.name,
@@ -1616,8 +1703,19 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
         capital: Boolean(s.capital),
         employeeId: s.employeeId,
       });
+      const nextSub: ExpenseSubcategoryDto = {
+        ...s,
+        ...(updated && updated.id ? updated : {}),
+        active: updated?.active ?? !s.active,
+        capital: updated?.capital ?? Boolean(s.capital),
+      };
+      masterMutationSeqRef.current += 1;
+      setSubcategories(prev => upsertMasterById(prev, nextSub));
+      if (!nextSub.active && inlineSubcategory === s.id) {
+        setInlineSubcategory('');
+      }
       if (editSubId === s.id) {
-        setSubActive(!s.active);
+        setSubActive(nextSub.active);
       }
       await refreshAllVisibleViews();
       setToast(`${s.name} ${s.active ? 'deactivated' : 'activated'}.`);
@@ -1636,10 +1734,25 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     setMasterDeleteBusy(true);
     try {
       if (confirmDeleteMaster.kind === 'category') {
-        await deleteCategory(confirmDeleteMaster.item.id);
+        const deletedId = confirmDeleteMaster.item.id;
+        await deleteCategory(deletedId);
+        masterMutationSeqRef.current += 1;
+        setCategories(prev => prev.filter(c => c.id !== deletedId));
+        setSubcategories(prev => prev.filter(s => s.categoryId !== deletedId));
+        if (inlineCategory === deletedId) {
+          setInlineCategory('');
+          setInlineSubcategory('');
+          setInlineEmployeeId('');
+        }
         setToast(`Category "${confirmDeleteMaster.item.name}" deleted.`);
       } else {
-        await deleteSubcategory(confirmDeleteMaster.item.id);
+        const deletedId = confirmDeleteMaster.item.id;
+        await deleteSubcategory(deletedId);
+        masterMutationSeqRef.current += 1;
+        setSubcategories(prev => prev.filter(s => s.id !== deletedId));
+        if (inlineSubcategory === deletedId) {
+          setInlineSubcategory('');
+        }
         setToast(`Subcategory "${confirmDeleteMaster.item.name}" deleted.`);
       }
       setConfirmDeleteMaster(null);
@@ -1902,6 +2015,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     }
   };
 
+  const maxSelectableDate = todayStr();
+
   const currentTitle = TABS.find(t => t.key === tab)?.label || 'Expenses';
   const currentDesc = TABS.find(t => t.key === tab)?.desc || '';
 
@@ -2082,10 +2197,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               type="date"
               aria-label="Dashboard from date"
               value={dashFromDate}
+              max={dashToDate && dashToDate < maxSelectableDate ? dashToDate : maxSelectableDate}
               onChange={e => {
-                const v = e.target.value;
-                setDashFromDate(v);
-                if (v && dashToDate && v > dashToDate) setDashToDate(v);
+                const next = updateDateRangeFrom(e.target.value, dashToDate, maxSelectableDate);
+                setDashFromDate(next.from);
+                if (next.to !== dashToDate) setDashToDate(next.to);
                 setDashStorePage(1);
               }}
             />
@@ -2093,9 +2209,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               type="date"
               aria-label="Dashboard to date"
               value={dashToDate}
-              min={dashFromDate}
+              min={dashFromDate || undefined}
+              max={maxSelectableDate}
               onChange={e => {
-                setDashToDate(e.target.value);
+                const next = updateDateRangeTo(dashFromDate, e.target.value, maxSelectableDate);
+                setDashToDate(next.to);
                 setDashStorePage(1);
               }}
             />
@@ -2442,14 +2560,13 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
 
                 <label className="exp-add-fld exp-fld-6">
                   <span className="exp-add-lbl">Date <span className="exp-req">*</span></span>
-                  <div className="exp-ctrl-wrap">
-                    <span className="exp-ctrl-ico" aria-hidden="true">
-                      <Icon name="calendarCheck" size={15} />
-                    </span>
+                  <div className="exp-ctrl-wrap exp-date-ctrl">
                     <input
                       type="date"
+                      aria-label="Expense date"
                       value={inlineDate}
-                      onChange={e => setInlineDate(e.target.value)}
+                      max={maxSelectableDate}
+                      onChange={e => setInlineDate(clampDateNotFuture(e.target.value, maxSelectableDate))}
                     />
                   </div>
                 </label>
@@ -3384,7 +3501,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               type="date"
               aria-label="Closing date"
               value={closingDate}
-              onChange={e => setClosingDate(e.target.value)}
+              max={maxSelectableDate}
+              onChange={e => setClosingDate(clampDateNotFuture(e.target.value, maxSelectableDate))}
             />
             <button type="button" className="mini" disabled={closingLoading} onClick={() => void loadClosingData()}>
               {closingLoading ? 'Loading...' : 'Refresh'}
@@ -3651,11 +3769,31 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             </label>
             <label className="exp-report-fld exp-report-fld-date">
               <span>From Date</span>
-              <input type="date" aria-label="Report from date" value={repFrom} onChange={e => setRepFrom(e.target.value)} />
+              <input
+                type="date"
+                aria-label="Report from date"
+                value={repFrom}
+                max={repTo && repTo < maxSelectableDate ? repTo : maxSelectableDate}
+                onChange={e => {
+                  const next = updateDateRangeFrom(e.target.value, repTo, maxSelectableDate);
+                  setRepFrom(next.from);
+                  if (next.to !== repTo) setRepTo(next.to);
+                }}
+              />
             </label>
             <label className="exp-report-fld exp-report-fld-date">
               <span>To Date</span>
-              <input type="date" aria-label="Report to date" value={repTo} min={repFrom} onChange={e => setRepTo(e.target.value)} />
+              <input
+                type="date"
+                aria-label="Report to date"
+                value={repTo}
+                min={repFrom || undefined}
+                max={maxSelectableDate}
+                onChange={e => {
+                  const next = updateDateRangeTo(repFrom, e.target.value, maxSelectableDate);
+                  setRepTo(next.to);
+                }}
+              />
             </label>
           </div>
 
@@ -3734,8 +3872,9 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               className="primary exp-report-apply-btn"
               disabled={repLoading}
               onClick={() => {
-                if ((repFrom && !isValidIsoDate(repFrom)) || (repTo && !isValidIsoDate(repTo)) || (repFrom && repTo && repFrom > repTo)) {
-                  setToast('Select a valid From/To date range.');
+                const dateErr = validateExpenseDateRange(repFrom, repTo, maxSelectableDate);
+                if (dateErr) {
+                  setToast(dateErr);
                   return;
                 }
                 setRepApplied({
@@ -4063,13 +4202,38 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
-            <input type="date" aria-label="Activity from date" value={actFrom} onChange={e => setActFrom(e.target.value)} />
-            <input type="date" aria-label="Activity to date" value={actTo} min={actFrom || undefined} onChange={e => setActTo(e.target.value)} />
+            <input
+              type="date"
+              aria-label="Activity from date"
+              value={actFrom}
+              max={actTo && actTo < maxSelectableDate ? actTo : maxSelectableDate}
+              onChange={e => {
+                const next = updateDateRangeFrom(e.target.value, actTo, maxSelectableDate);
+                setActFrom(next.from);
+                if (next.to !== actTo) setActTo(next.to);
+              }}
+            />
+            <input
+              type="date"
+              aria-label="Activity to date"
+              value={actTo}
+              min={actFrom || undefined}
+              max={maxSelectableDate}
+              onChange={e => {
+                const next = updateDateRangeTo(actFrom, e.target.value, maxSelectableDate);
+                setActTo(next.to);
+              }}
+            />
             <input
               value={actQ}
               onChange={e => setActQ(e.target.value)}
               onKeyDown={e => {
                 if (e.key === 'Enter' && !actLoading) {
+                  const dateErr = validateExpenseDateRange(actFrom, actTo, maxSelectableDate);
+                  if (dateErr) {
+                    setToast(dateErr);
+                    return;
+                  }
                   setActApplied({
                     kind: actKind,
                     store: actStore,
@@ -4086,7 +4250,12 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               type="button"
               className="primary"
               disabled={actLoading}
-              onClick={() =>
+              onClick={() => {
+                const dateErr = validateExpenseDateRange(actFrom, actTo, maxSelectableDate);
+                if (dateErr) {
+                  setToast(dateErr);
+                  return;
+                }
                 setActApplied({
                   kind: actKind,
                   store: actStore,
@@ -4094,8 +4263,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   to: actTo,
                   q: actQ,
                   page: 0,
-                })
-              }
+                });
+              }}
             >
               {actLoading ? 'Loading...' : 'Apply'}
             </button>
@@ -4345,7 +4514,13 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 <input
                   type="date"
                   value={editForm.expenseDate}
-                  onChange={e => setEditForm({ ...editForm, expenseDate: e.target.value })}
+                  max={maxSelectableDate}
+                  onChange={e =>
+                    setEditForm({
+                      ...editForm,
+                      expenseDate: clampDateNotFuture(e.target.value, maxSelectableDate),
+                    })
+                  }
                 />
               </Field>
               <Field label="Scope">

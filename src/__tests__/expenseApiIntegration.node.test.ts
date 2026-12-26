@@ -45,6 +45,7 @@ import {
 import {
   buildExpenseRequest,
   BUSINESS_SCOPE_ID,
+  clampDateNotFuture,
   computeEmployeeMonthlyLop,
   computeExpenseStats,
   deriveActivityAction,
@@ -54,7 +55,11 @@ import {
   mapActivityDtoToViewModel,
   mapExpenseDtoToViewModel,
   resolveEmployeePerDayRate,
+  updateDateRangeFrom,
+  updateDateRangeTo,
+  upsertMasterById,
   validateAttachmentFile,
+  validateExpenseDateRange,
 } from '../features/expenses/expenseMappers.ts';
 import {
   buildExpenseReportPdfRows,
@@ -710,8 +715,8 @@ test('Category Management checkboxes preserve checked visual state on hover/focu
 
   assert.match(pageSrc, /setCatActive\(Boolean\(c\.active\)\);\s*setCatAdvance\(Boolean\(c\.advance\)\);/);
   assert.match(pageSrc, /setSubActive\(Boolean\(s\.active\)\);\s*setSubCapital\(Boolean\(s\.capital\)\);/);
-  assert.match(pageSrc, /if \(editCatId === c\.id\)\s*\{\s*setCatActive\(!c\.active\);/);
-  assert.match(pageSrc, /if \(editSubId === s\.id\)\s*\{\s*setSubActive\(!s\.active\);/);
+  assert.match(pageSrc, /if \(editCatId === c\.id\)\s*\{\s*setCatActive\(nextCat\.active\);/);
+  assert.match(pageSrc, /if \(editSubId === s\.id\)\s*\{\s*setSubActive\(nextSub\.active\);/);
 });
 
 test('Salary Advance computes monthly live Attendance LOP reference and renders read-only field only for Salary Advance', () => {
@@ -815,4 +820,114 @@ test('Salary Advance computes monthly live Attendance LOP reference and renders 
     pageSrc,
     /\{editIsAdvance && \([\s\S]*?<Field label="Employee LOP \(Reference\)">[\s\S]*?readOnly[\s\S]*?aria-readonly="true"/,
   );
+});
+
+test('Expense date inputs enforce today max, From <= To bounds, and single calendar icon styling', () => {
+  const today = '2026-12-26';
+
+  assert.equal(clampDateNotFuture('2026-12-30', today), today);
+  assert.equal(clampDateNotFuture('2026-12-20', today), '2026-12-20');
+  assert.equal(clampDateNotFuture('', today), '');
+
+  assert.deepEqual(updateDateRangeFrom('2026-12-24', '2026-12-20', today), {
+    from: '2026-12-24',
+    to: '2026-12-24',
+  });
+  assert.deepEqual(updateDateRangeFrom('2026-12-31', '2026-12-20', today), {
+    from: today,
+    to: today,
+  });
+  assert.deepEqual(updateDateRangeTo('2026-12-20', '2026-12-10', today), {
+    from: '2026-12-20',
+    to: '2026-12-20',
+  });
+  assert.deepEqual(updateDateRangeTo('2026-12-20', '2026-12-29', today), {
+    from: '2026-12-20',
+    to: today,
+  });
+
+  assert.equal(validateExpenseDateRange('2026-12-01', '2026-12-26', today), null);
+  assert.equal(validateExpenseDateRange('2026-12-27', '2026-12-27', today), 'Future dates are not allowed.');
+  assert.equal(validateExpenseDateRange('2026-12-20', '2026-12-10', today), 'Start Date must be on or before End Date.');
+
+  const catNormal: ExpenseCategoryDto = { id: 'cat-op', code: 'OP', name: 'Supplies', active: true, advance: false };
+  const futureAttempt = buildExpenseRequest(
+    {
+      expenseDate: '2026-12-27',
+      scope: 'Store',
+      branchId: 'store-1',
+      categoryId: catNormal.id,
+      subcategoryId: '',
+      employeeId: '',
+      paidVia: 'Cash',
+      paymentAccount: '',
+      amount: '500',
+      comments: '',
+      status: 'Submitted',
+    },
+    new Map([[catNormal.id, catNormal]]),
+    new Map(),
+    { maxDate: today },
+  );
+  assert.equal(futureAttempt.error, 'Future dates are not allowed for expenses.');
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
+  const filterSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/expenseFilters.tsx'), 'utf8');
+  const expensesCss = fs.readFileSync(path.resolve(__dirname, '../features/expenses/expenses.css'), 'utf8');
+
+  // Every interactive date input across Dashboard, Add Expense, Closing, Reports, Activity, and Edit Modal has max=...
+  assert.match(pageSrc, /aria-label="Dashboard from date"[\s\S]*?max=\{dashToDate && dashToDate < maxSelectableDate \? dashToDate : maxSelectableDate\}/);
+  assert.match(pageSrc, /aria-label="Dashboard to date"[\s\S]*?min=\{dashFromDate \|\| undefined\}[\s\S]*?max=\{maxSelectableDate\}/);
+  assert.match(pageSrc, /aria-label="Expense date"[\s\S]*?max=\{maxSelectableDate\}/);
+  assert.match(pageSrc, /aria-label="Closing date"[\s\S]*?max=\{maxSelectableDate\}/);
+  assert.match(pageSrc, /aria-label="Report from date"[\s\S]*?max=\{repTo && repTo < maxSelectableDate \? repTo : maxSelectableDate\}/);
+  assert.match(pageSrc, /aria-label="Report to date"[\s\S]*?min=\{repFrom \|\| undefined\}[\s\S]*?max=\{maxSelectableDate\}/);
+  assert.match(pageSrc, /aria-label="Activity from date"[\s\S]*?max=\{actTo && actTo < maxSelectableDate \? actTo : maxSelectableDate\}/);
+  assert.match(pageSrc, /aria-label="Activity to date"[\s\S]*?min=\{actFrom \|\| undefined\}[\s\S]*?max=\{maxSelectableDate\}/);
+  assert.match(pageSrc, /<Field label="Expense Date">[\s\S]*?max=\{maxSelectableDate\}/);
+
+  // Filter popover date bounds
+  assert.match(filterSrc, /aria-label="Start Date"[\s\S]*?max=\{draft\.valueTo && draft\.valueTo < maxFilterDate \? draft\.valueTo : maxFilterDate\}/);
+  assert.match(filterSrc, /aria-label="End Date"[\s\S]*?min=\{draft\.value \|\| undefined\}[\s\S]*?max=\{maxFilterDate\}/);
+  assert.match(filterSrc, /aria-label=\{meta\.valueLabel\}[\s\S]*?max=\{maxFilterDate\}/);
+
+  // Single clean calendar icon in Add Expense Date field (no duplicate calendarCheck icon)
+  const addDateField = pageSrc.match(/<div className="exp-ctrl-wrap exp-date-ctrl">[\s\S]*?<\/div>/);
+  assert.ok(addDateField, 'Add Expense date wrapper should exist');
+  assert.doesNotMatch(addDateField[0], /calendarCheck/);
+
+  assert.match(expensesCss, /\.exp-root input\[type='date'\],[\s\S]*?color-scheme:\s*light/);
+  assert.match(expensesCss, /::-webkit-calendar-picker-indicator/);
+});
+
+test('Creating or updating categories and subcategories immediately updates Register state and disables GET cache', () => {
+  const initialCats: ExpenseCategoryDto[] = [
+    { id: 'cat-1', code: 'UTL', name: 'Utilities', active: true, advance: false },
+  ];
+  const createdCat: ExpenseCategoryDto = {
+    id: 'cat-2',
+    code: 'MNT',
+    name: 'Maintenance',
+    active: true,
+    advance: false,
+  };
+  const afterAdd = upsertMasterById(initialCats, createdCat);
+  assert.equal(afterAdd.length, 2);
+  assert.equal(afterAdd[1].name, 'Maintenance');
+
+  const updatedCat: ExpenseCategoryDto = { ...createdCat, active: false };
+  const afterToggle = upsertMasterById(afterAdd, updatedCat);
+  assert.equal(afterToggle.length, 2);
+  assert.equal(afterToggle[1].active, false);
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const apiSrc = fs.readFileSync(path.resolve(__dirname, '../services/expenseApiService.ts'), 'utf8');
+  const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
+
+  assert.match(apiSrc, /\/expenses\/categories\$\{qs\}`,\s*\{\s*cache:\s*'no-store'\s*\}/);
+  assert.match(apiSrc, /\/expenses\/subcategories\$\{qs\}`,\s*\{\s*cache:\s*'no-store'\s*\}/);
+  assert.match(pageSrc, /const created = await createCategory\(body\);[\s\S]*?upsertMasterById\(prev, nextCat\)/);
+  assert.match(pageSrc, /const created = await createSubcategory\(body\);[\s\S]*?upsertMasterById\(prev, nextSub\)/);
+  assert.match(pageSrc, /tab !== 'register' && tab !== 'categories'[\s\S]*?listCategories\(\), listSubcategories\(\)/);
 });

@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { ApiExpenseActivityRecord, ApiExpenseRecord } from './expenseMappers';
+import {
+  clampDateNotFuture,
+  localTodayIso,
+  updateDateRangeFrom,
+  updateDateRangeTo,
+  validateExpenseDateRange,
+  type ApiExpenseActivityRecord,
+  type ApiExpenseRecord,
+} from './expenseMappers';
 
 export type RegisterColumnKey =
   | 'Date'
@@ -461,14 +469,23 @@ export function ColumnFilterPopover<K extends string = RegisterColumnKey>({
     };
   }, [anchorEl, onClose]);
 
+  const maxFilterDate = localTodayIso();
+
   const handleSubmit = (): void => {
     setErr('');
-    if (meta.kind === 'date' && draft.condition === 'between') {
-      const from = draft.value?.trim() || '';
-      const to = draft.valueTo?.trim() || '';
-      if (from && to && from > to) {
-        setErr('Start Date must be on or before End Date.');
-        return;
+    if (meta.kind === 'date') {
+      if (draft.condition === 'between') {
+        const rangeErr = validateExpenseDateRange(draft.value || '', draft.valueTo || '', maxFilterDate);
+        if (rangeErr) {
+          setErr(rangeErr);
+          return;
+        }
+      } else {
+        const singleErr = validateExpenseDateRange(draft.value || '', '', maxFilterDate);
+        if (singleErr) {
+          setErr(singleErr);
+          return;
+        }
       }
     }
     if (meta.kind === 'number') {
@@ -560,7 +577,12 @@ export function ColumnFilterPopover<K extends string = RegisterColumnKey>({
               type="date"
               aria-label="Start Date"
               value={draft.value || ''}
-              onChange={e => { setErr(''); setDraft(p => ({ ...p, value: e.target.value })); }}
+              max={draft.valueTo && draft.valueTo < maxFilterDate ? draft.valueTo : maxFilterDate}
+              onChange={e => {
+                setErr('');
+                const next = updateDateRangeFrom(e.target.value, draft.valueTo || '', maxFilterDate);
+                setDraft(p => ({ ...p, value: next.from, valueTo: next.to }));
+              }}
             />
           </label>
           <label className="exp-cf-fld">
@@ -569,7 +591,13 @@ export function ColumnFilterPopover<K extends string = RegisterColumnKey>({
               type="date"
               aria-label="End Date"
               value={draft.valueTo || ''}
-              onChange={e => { setErr(''); setDraft(p => ({ ...p, valueTo: e.target.value })); }}
+              min={draft.value || undefined}
+              max={maxFilterDate}
+              onChange={e => {
+                setErr('');
+                const next = updateDateRangeTo(draft.value || '', e.target.value, maxFilterDate);
+                setDraft(p => ({ ...p, valueTo: next.to }));
+              }}
             />
           </label>
         </div>
@@ -582,7 +610,11 @@ export function ColumnFilterPopover<K extends string = RegisterColumnKey>({
             type="date"
             aria-label={meta.valueLabel}
             value={draft.value || ''}
-            onChange={e => { setErr(''); setDraft(p => ({ ...p, value: e.target.value })); }}
+            max={maxFilterDate}
+            onChange={e => {
+              setErr('');
+              setDraft(p => ({ ...p, value: clampDateNotFuture(e.target.value, maxFilterDate) }));
+            }}
           />
         </label>
       )}

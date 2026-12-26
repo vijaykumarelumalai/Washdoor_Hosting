@@ -277,6 +277,70 @@ export function formatExpenseDate(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+export function localTodayIso(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function clampDateNotFuture(value: string, maxDate: string = localTodayIso()): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (isValidIsoDate(trimmed) && isValidIsoDate(maxDate) && trimmed > maxDate) {
+    return maxDate;
+  }
+  return trimmed;
+}
+
+export function updateDateRangeFrom(
+  nextFrom: string,
+  currentTo: string,
+  maxDate: string = localTodayIso(),
+): { from: string; to: string } {
+  const from = clampDateNotFuture(nextFrom, maxDate);
+  let to = clampDateNotFuture(currentTo, maxDate);
+  if (isValidIsoDate(from) && isValidIsoDate(to) && from > to) {
+    to = from;
+  }
+  return { from, to };
+}
+
+export function updateDateRangeTo(
+  currentFrom: string,
+  nextTo: string,
+  maxDate: string = localTodayIso(),
+): { from: string; to: string } {
+  const from = clampDateNotFuture(currentFrom, maxDate);
+  let to = clampDateNotFuture(nextTo, maxDate);
+  if (isValidIsoDate(from) && isValidIsoDate(to) && to < from) {
+    to = from;
+  }
+  return { from, to };
+}
+
+export function validateExpenseDateRange(
+  from: string,
+  to: string,
+  maxDate: string = localTodayIso(),
+): string | null {
+  const f = from.trim();
+  const t = to.trim();
+  if (f && !isValidIsoDate(f)) {
+    return 'Please select a valid Start / From date.';
+  }
+  if (t && !isValidIsoDate(t)) {
+    return 'Please select a valid End / To date.';
+  }
+  if (isValidIsoDate(maxDate) && ((f && f > maxDate) || (t && t > maxDate))) {
+    return 'Future dates are not allowed.';
+  }
+  if (f && t && f > t) {
+    return 'Start Date must be on or before End Date.';
+  }
+  return null;
+}
+
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '-';
   const dt = new Date(iso);
@@ -499,10 +563,13 @@ export function buildExpenseRequest(
   input: ExpenseFormInput,
   categoriesById: Map<string, ExpenseCategoryDto>,
   subcategoriesById: Map<string, ExpenseSubcategoryDto>,
-  options: { isEdit?: boolean } = {},
+  options: { isEdit?: boolean; maxDate?: string } = {},
 ): { payload?: ExpenseRequest; error?: string } {
   if (!isValidIsoDate(input.expenseDate)) {
     return { error: 'Please select a valid expense date.' };
+  }
+  if (options.maxDate && isValidIsoDate(options.maxDate) && input.expenseDate > options.maxDate) {
+    return { error: 'Future dates are not allowed for expenses.' };
   }
 
   const scope = input.scope === 'Business' ? 'Business' : 'Store';
@@ -695,6 +762,19 @@ export function closingDisplayStatus(summary: ClosingSummaryDto | null): 'Open' 
 
 export function formatClosingAuditDetails(audit: ClosingAuditDto): string {
   return audit.reason ? `${audit.details} (Reason: ${audit.reason})` : audit.details;
+}
+
+export function upsertMasterById<T extends { id: string }>(items: T[], next: T): T[] {
+  if (!next || !next.id) return items;
+  let replaced = false;
+  const updated = items.map(item => {
+    if (item.id === next.id) {
+      replaced = true;
+      return next;
+    }
+    return item;
+  });
+  return replaced ? updated : [...updated, next];
 }
 
 export interface PayRuleLopConfig {
