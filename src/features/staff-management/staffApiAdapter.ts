@@ -1,4 +1,4 @@
-﻿import { branchName } from '../attendance/attendanceEngine';
+import { branchName } from '../attendance/attendanceEngine';
 import type { AttendanceDb } from '../attendance/attendance.types';
 import type { StaffDocument, StaffMember } from './staff.types';
 import type { StoreOption } from '@/services/storeService';
@@ -155,7 +155,11 @@ export function toStaffMember(employee: EmployeeDto, hydration: StaffHydration):
   };
 }
 
-export function resolveReferenceIds(data: StaffEditData, hydration: StaffHydration): StaffReferenceIds {
+export function resolveReferenceIds(
+  data: StaffEditData,
+  hydration: StaffHydration,
+  allowUnassigned = false,
+): StaffReferenceIds {
   const deptValue = data.dept.trim();
   const roleValue = data.role.trim();
   const branchValue = data.branchId.trim();
@@ -174,8 +178,8 @@ export function resolveReferenceIds(data: StaffEditData, hydration: StaffHydrati
     '';
 
   return {
-    departmentId: requireUuid(departmentId, 'Department'),
-    designationId: requireUuid(designationId, 'Role'),
+    departmentId: allowUnassigned && !deptValue ? '' : requireUuid(departmentId, 'Department'),
+    designationId: allowUnassigned && !roleValue ? '' : requireUuid(designationId, 'Role'),
     primaryStoreId: requireUuid(primaryStoreId, 'Branch'),
   };
 }
@@ -214,6 +218,7 @@ export function toUpdateEmployeeRequest(
 ): UpdateEmployeeRequest {
   return {
     ...toCreateEmployeeRequest(data, ids),
+    designationId: ids.designationId || undefined, departmentId: ids.departmentId || undefined,
     rowVersion,
   };
 }

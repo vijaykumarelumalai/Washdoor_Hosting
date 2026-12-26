@@ -3660,3 +3660,12 @@
   .att.staff-root .staff-perf-tbl .staff-avatar { display: none; }
   .att.staff-root .staff-perf-tbl .att-expanded-row td > * { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
 }
+
+/* Attendance matrix date headers: no side padding, minimum day width */
+.att.staff-root.staff-root .att-matrix thead th.att-mdate-col { padding: 8px 0; }
+.att.staff-root.staff-root .att-matrix table { min-width: calc(var(--att-fixed-w, 170px) + var(--att-days, 31) * 28px); }
+
+.att.staff-root .staff-vp-modal-foot button { height: 36px; min-height: 36px; margin: 0; }
+
+/* Dropdown value must not take the field label style */
+.att .att-fld .staff-select-btn span { color: inherit; font-size: inherit; font-weight: inherit; }

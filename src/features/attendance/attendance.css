@@ -4007,3 +4007,12 @@
 .att-toast.is-error {
   border-left-color: #dc2626;
 }
+
+/* Native checkbox so the tick is always drawn in the attendance matrix */
+.att .att-matrix input[type='checkbox'],
+.att .att-check-all input[type='checkbox'] {
+  appearance: auto;
+  -webkit-appearance: auto;
+  background-image: none;
+  accent-color: var(--brand);
+}

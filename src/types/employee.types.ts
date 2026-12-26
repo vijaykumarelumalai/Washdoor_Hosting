@@ -74,6 +74,7 @@ export interface CreateEmployeeRequest {
 
 export interface UpdateEmployeeRequest extends Partial<CreateEmployeeRequest> {
   rowVersion: number;
+  clearDesignation?: boolean; clearDepartment?: boolean;
 }
 
 export interface UpdateEmployeeStatusRequest {

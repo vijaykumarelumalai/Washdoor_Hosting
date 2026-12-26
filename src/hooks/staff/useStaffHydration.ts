@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { useEmployees } from './useEmployees';
+import { listAllDepartments } from '@/services/departmentService';
+import { listAllStaffDesignations } from '@/services/staffDesignationService';
 import { useDepartments } from './useDepartments';
 import { useStaffDesignations } from './useStaffDesignations';
 import { staffErrorMessage } from './staffHookUtils';
@@ -34,6 +36,11 @@ interface EmployeeDetails {
   pf?: EmployeePfProfileDto;
   esi?: EmployeeEsiProfileDto;
   documents: StaffHydration['documents'];
+}
+
+async function withFreshLists(h: StaffHydration): Promise<StaffHydration> {
+  const [departments, designations] = await Promise.all([listAllDepartments(), listAllStaffDesignations()]);
+  return { ...h, departments, designations };
 }
 
 export function useStaffHydration(): {
@@ -191,7 +198,7 @@ export function useStaffHydration(): {
         throw new Error(`Employee code ${data.code} already exists (${duplicate.name}). Refresh and use a different code; no new employee was created.`);
       }
       const hydration = hydrationFor('');
-      const ids = resolveReferenceIds(data, hydration);
+      const ids = resolveReferenceIds(data, await withFreshLists(hydration));
       const employee = await employeesHook.create(toCreateEmployeeRequest(data, ids));
       try {
         const [latestComp, latestPf, latestEsi] = await Promise.all([
@@ -238,11 +245,15 @@ export function useStaffHydration(): {
       const runEmployeeUpdate = async (targetCurrent: StaffMember, targetHydration: ReturnType<typeof hydrationFor>) =>
         employeesHook.update(
           id,
-          toUpdateEmployeeRequest(
-            { ...targetCurrent, ...changes },
-            resolveReferenceIds({ ...targetCurrent, ...changes }, targetHydration),
-            targetCurrent.rowVersion ?? 0,
-          ),
+          {
+            ...toUpdateEmployeeRequest(
+              { ...targetCurrent, ...changes },
+              resolveReferenceIds({ ...targetCurrent, ...changes }, await withFreshLists(targetHydration), true),
+              targetCurrent.rowVersion ?? 0,
+            ),
+            // Clear the role only when the person explicitly chose "Unassigned"
+            clearDesignation: changes.role === '' || undefined, clearDepartment: changes.dept === '' || undefined,
+          },
         );
       let employee: Awaited<ReturnType<typeof employeesHook.update>>;
       try {
@@ -330,6 +341,7 @@ export function useStaffHydration(): {
   const removeStaff = useCallback(
     async (id: string): Promise<void> => {
       await employeesHook.remove(id);
+      window.dispatchEvent(new Event('washdoor:staff-changed'));
       await reload();
     },
     [employeesHook, reload],

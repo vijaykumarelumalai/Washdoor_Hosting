@@ -43,7 +43,7 @@ function yearsAgoIso(years: number): string {
   return formatLocalIsoDate(d);
 }
 
-function _maxDob(): string {
+function maxDob(): string {
   return yearsAgoIso(18);
 }
 
@@ -93,6 +93,7 @@ type FieldKey =
   | 'email'
   | 'dob'
   | 'refPhone'
+  | 'emergencyName'
   | 'emergencyPhone'
   | 'dept'
   | 'role'
@@ -282,10 +283,13 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       if (!isValidIsoDate(dob)) return 'Enter a valid date of birth.';
       const today = localToday();
       if (dob > today) return 'Date of birth cannot be in the future.';
-      if (dob < minDob()) return 'Enter a valid date of birth (employee age cannot exceed 100 years).';
+      if (dob < minDob()) return 'Enter a valid date of birth (employee age cannot exceed 100 years).'; if (dob > maxDob()) return 'Employee must be at least 18 years old.';
     }
     if (key === 'refPhone' && data.refPhone?.trim() && !isValidMobile10(data.refPhone)) {
       return 'Enter a valid 10-digit referral mobile number.';
+    }
+    if (key === 'emergencyName' && data.emergencyName.trim() && !/^\p{L}[\p{L}\p{M} .'-]{1,59}$/u.test(data.emergencyName.trim())) {
+      return 'Enter a valid name (letters only, 2 to 60 characters).';
     }
     if (key === 'emergencyPhone' && data.emergencyPhone.trim() && !isValidMobile10(data.emergencyPhone)) {
       return 'Enter a valid 10-digit emergency mobile number.';
@@ -370,7 +374,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
 
   function validateAll(data: StaffFormData, salStr = salaryInput): Partial<Record<FieldKey, string>> {
     const keys: FieldKey[] = [
-      'code', 'name', 'phone', 'email', 'dob', 'refPhone', 'emergencyPhone',
+      'code', 'name', 'phone', 'email', 'dob', 'refPhone', 'emergencyName', 'emergencyPhone',
       'dept', 'role', 'branchId', 'baseSalary', 'divisor', 'weekWorkingDaysDivisor', 'otRate', 'otMultiplier', 'allowance', 'pfPercent', 'esiPercent',
       'pfUan', 'esiNumber', 'bankName', 'accountNo', 'ifsc', 'upiId', 'upiMobile', 'username',
       ...REQUIRED_DOC_KEYS,
@@ -645,7 +649,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
                 <input
                   className={cls('dob')}
                   type="date"
-                  value={f.dob}
+                  value={f.dob} min={minDob()} max={maxDob()}
                   onChange={e => set('dob', e.target.value)}
                   onBlur={() => blurCheck('dob')}
                 />
@@ -673,9 +677,12 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
               </StaffFld>
               {errMsg('refPhone')}
             </div>
-            <StaffFld label="Emergency Contact Person">
-              <input placeholder="Contact person's name" value={f.emergencyName} onChange={e => set('emergencyName', e.target.value)} />
-            </StaffFld>
+            <div className="staff-field-wrap" data-field="emergencyName">
+              <StaffFld label="Emergency Contact Person">
+                <input className={cls('emergencyName')} maxLength={60} placeholder="Contact person's name" value={f.emergencyName} onChange={e => set('emergencyName', e.target.value)} onBlur={() => blurCheck('emergencyName')} />
+              </StaffFld>
+              {errMsg('emergencyName')}
+            </div>
             <div className="staff-field-wrap" data-field="emergencyPhone">
               <StaffFld label="Emergency Contact Number">
                 <input className={cls('emergencyPhone')} maxLength={16} inputMode="numeric" placeholder="10-digit contact number" value={f.emergencyPhone} onChange={e => set('emergencyPhone', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('emergencyPhone')} />
@@ -1145,3 +1152,4 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     </div>
   );
 }
+

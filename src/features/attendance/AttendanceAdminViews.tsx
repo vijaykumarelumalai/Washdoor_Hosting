@@ -57,6 +57,7 @@ import {
   summary,
   todayStr,
   uid,
+  formatDateDDMMYYYY,
 } from './attendanceEngine';
 import { Approve, Badge, Card, EmpSelect, ExportBar, Fld, Icon, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
@@ -605,10 +606,10 @@ export function Branches({ db }: ViewProps): ReactNode {
               onChange={e => setDate(e.target.value)}
               aria-label="Attendance date for branch summary"
             />
-            <span className="att-print-date">{date}</span>
+            <span className="att-print-date">{formatDateDDMMYYYY(date)}</span>
             <ExportBar
               filenameBase={`branch-attendance-${date}`}
-              title={`Branch Attendance (${date})`}
+              title={`Branch Attendance (${formatDateDDMMYYYY(date)})`}
               head={branchCols.visibleHead}
               rows={branchCols.filterRows(branchRows)}
             />
@@ -624,10 +625,10 @@ export function Branches({ db }: ViewProps): ReactNode {
         right={
           <div className="att-inline">
             {deptCols.control}
-            <span className="att-note">{date}</span>
+            <span className="att-note">{formatDateDDMMYYYY(date)}</span>
             <ExportBar
               filenameBase={`department-attendance-${date}`}
-              title={`Department Attendance (${date})`}
+              title={`Department Attendance (${formatDateDDMMYYYY(date)})`}
               head={deptCols.visibleHead}
               rows={deptCols.filterRows(deptRows)}
             />

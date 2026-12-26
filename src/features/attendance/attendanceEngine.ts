@@ -449,6 +449,13 @@ export function useAttendanceDb(): {
     }
   }, []);
 
+  // Refetch when an employee is deleted elsewhere in the app
+  useEffect(() => {
+    const onStaffChanged = (): void => { void reload(); };
+    window.addEventListener('washdoor:staff-changed', onStaffChanged);
+    return () => window.removeEventListener('washdoor:staff-changed', onStaffChanged);
+  }, [reload]);
+
   const mergeRecords = useCallback((incoming: AttendanceRecord[]): void => {
     if (!incoming.length) return;
     setDb(prev => {

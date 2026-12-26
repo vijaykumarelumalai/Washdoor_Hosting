@@ -1,1466 +1,1155 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
-import { useAuth } from '@/features/authentication';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { MAX_DOC_BYTES } from './docUtils';
+import { uploadFile } from '@/services/fileService';
+import { getPayRuleDefaults } from '@/services/payrollApiService';
+import { StoreRefreshError } from '@/services/storeService';
+import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { Fld, Icon } from '../attendance/attendanceUi';
+import { useAttendanceDb } from '../attendance/attendanceEngine';
+import { useOrg } from './orgStore';
+import StaffSelect from './StaffSelect';
+import { showMessage } from './confirmDialog';
+import { useStaffPrefs } from './staffPrefs';
 import {
-  bulkMarkAttendance,
-  createLeave,
-  createLeaveType,
-  createShiftChange,
-  decideLeave,
-  decideOvertimeRequest,
-  decideRegularization,
-  getAttendanceDashboard,
-  mapRecordDtoToRecord,
-  updateMonthLock,
-  upsertAttendanceRecord,
-  type DashboardSummaryDto,
-} from '@/services/attendanceApiService';
-import type {
-  Employee,
-  HalfDayPart,
-  ViewProps,
-} from './attendance.types';
-import {
-  DAYS,
-  addDays,
-  branchName,
-  calc,
-  computeHoverCardPosition,
-  dayCount,
-  dayStatus,
-  dow,
-  empOf,
-  fmtDur,
-  formatDateDDMMYYYY,
-  formatMatrixDateHeader,
-  getMatrixCellStatus,
-  hm,
-  isMonthLocked,
-  monthRange,
-  nameOf,
-  performanceFor,
-  persistAttendanceAction,
-  range,
-  requiredShiftMinutes,
-  resolveEmployeeDateOvertime,
-  shiftOf,
-  summary,
-  todayStr,
-  type HoverCardRect,
-} from './attendanceEngine';
-import { Approve, Badge, Card, EmpSelect, Fld, Icon, LockedBanner, ProgressRing, Stat, Tbl } from './attendanceUi';
-import { useTableColumns } from './attendanceColumns';
-import StaffSelect from '../staff-management/StaffSelect';
+  cleanPhoneInput,
+  isValidMobile10,
+  validateBankAccountNo,
+  validateEmailAddress,
+  validateEsiNumber,
+  validateIfscCode,
+  validateIfscBank,
+  validateUanNumber,
+  validateUpiAddress,
+} from './staffValidation';
+import type { CrmLevel } from './orgStore';
+import type { EmploymentType, SalaryType, StaffDocument, StaffMember, StaffStatus } from './staff.types';
 
-/* ---------- 1. dashboard ---------- */
-export function Dashboard({ db, onNotify, reload }: ViewProps): ReactNode {
-  const today = todayStr();
-  const [branch, setBranch] = useState('');
-  const [dept, setDept] = useState('');
-  const [apiSummary, setApiSummary] = useState<DashboardSummaryDto | null>(null);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isUuid = (value: string): boolean => UUID_RE.test(value.trim());
 
-  useEffect(() => {
-    let active = true;
-    getAttendanceDashboard(today)
-      .then(res => {
-        if (active) setApiSummary(res);
-      })
-      .catch(() => {
-        /* fallback display uses loaded employee/record counts below if dashboard fails */
-      });
-    return () => {
-      active = false;
-    };
-  }, [today, db.records, db.leaves, db.regs, db.otRequests]);
+function formatLocalIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
-  const depts = [...new Set(db.employees.map(e => e.dept))];
-  const filteredEmps = db.employees.filter(e => (!branch || e.branchId === branch) && (!dept || e.dept === dept));
-  const st = filteredEmps.map(e => ({ e, s: dayStatus(db, e, today) }));
-  const count = (...l: string[]): number => st.filter(x => l.includes(x.s.label)).length;
+function localToday(): string {
+  return formatLocalIsoDate(new Date());
+}
 
-  const hasSyncedRoster = db.employees.length > 0;
-  const isUnfiltered = !branch && !dept;
-  const presentCount = hasSyncedRoster || !(isUnfiltered && apiSummary)
-    ? count('Present', 'Late', 'Worked on Holiday')
-    : apiSummary.presentCount;
-  const halfDayCount = count('Half-day');
-  const absentCount = hasSyncedRoster || !(isUnfiltered && apiSummary)
-    ? count('Absent')
-    : apiSummary.absentCount;
-  const lateCount = hasSyncedRoster || !(isUnfiltered && apiSummary)
-    ? count('Late')
-    : apiSummary.lateCount;
-  const onLeaveCount = hasSyncedRoster || !(isUnfiltered && apiSummary)
-    ? count('Leave')
-    : apiSummary.onLeaveCount;
-  const totalHeadcount = filteredEmps.length;
-  const pct = totalHeadcount ? ((presentCount + halfDayCount * 0.5) / totalHeadcount) * 100 : 0;
+function yearsAgoIso(years: number): string {
+  const now = new Date();
+  const d = new Date(now.getFullYear() - years, now.getMonth(), now.getDate());
+  if (d.getMonth() !== now.getMonth()) d.setDate(0);
+  return formatLocalIsoDate(d);
+}
 
-  const checkedIn = st.filter(x => Boolean(x.s.rec?.in)).length;
-  const checkedOut = st.filter(x => Boolean(x.s.rec?.in && x.s.rec?.out)).length;
-  const pendingOut = st.filter(x => Boolean(x.s.rec?.in && !x.s.rec?.out)).length;
+function maxDob(): string {
+  return yearsAgoIso(18);
+}
 
-  const weekDays = range(addDays(today, -6), today);
-  const trend = weekDays.map(d => ({
-    d,
-    present: filteredEmps.filter(e => ['Present', 'Late', 'Half-day', 'Worked on Holiday'].includes(dayStatus(db, e, d).label)).length,
-    late: filteredEmps.filter(e => dayStatus(db, e, d).label === 'Late').length,
-  }));
-  const maxPop = Math.max(1, totalHeadcount);
-  const maxLate = Math.max(1, ...trend.map(t => t.late));
+function minDob(): string {
+  return yearsAgoIso(100);
+}
 
-  const flagged = st.filter(x => ['Absent', 'Late', 'Half-day'].includes(x.s.label));
-  const onLeave = st.filter(x => x.s.label === 'Leave').map(x => {
-    const leaveType = db.leaveTypes.find(t => t.id === x.s.leave?.typeId)?.name ?? 'Approved Leave';
+function isValidIsoDate(raw: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!match) return false;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+const isMaskedAcc = (value: string | undefined | null): boolean =>
+  typeof value === 'string' && (value.includes('*') || value.includes('•'));
+
+export type StaffFormData = Omit<StaffMember, 'id'>;
+
+const MODULES = ['Dashboard', 'Orders & POS', 'Customers', 'Attendance', 'Payroll', 'Staff Management', 'Reports', 'Audit Log', 'Account'];
+const EMPLOYMENT_TYPES: EmploymentType[] = ['Full-time', 'Part-time', 'Contract', 'Intern', 'Temporary'];
+const SALARY_TYPES: SalaryType[] = ['Monthly', 'Weekly', 'Daily', 'Hourly', 'Garment-based', 'Delivery-based', 'Contract'];
+const PAY_MODES = ['Bank Transfer', 'UPI', 'Cash', 'Cheque'];
+const UPI_APPS = ['Google Pay', 'PhonePe', 'Paytm', 'BHIM', 'Other UPI App'];
+
+const DOC_TYPES: { type: string; required: boolean }[] = [
+  { type: 'Aadhaar', required: false },
+  { type: 'PAN', required: false },
+  { type: 'Address proof', required: false },
+  { type: 'Bank Passbook', required: false },
+  { type: 'UPI QR Code', required: false },
+  { type: 'Employee Photo', required: false },
+  { type: 'Resume', required: false },
+  { type: 'Educational certificate', required: false },
+  { type: 'Employment agreement', required: false },
+];
+
+type DocFieldKey = 'doc:Aadhaar' | 'doc:PAN' | 'doc:Address proof';
+
+type FieldKey =
+  | 'code'
+  | 'name'
+  | 'phone'
+  | 'email'
+  | 'dob'
+  | 'refPhone'
+  | 'emergencyName'
+  | 'emergencyPhone'
+  | 'dept'
+  | 'role'
+  | 'branchId'
+  | 'baseSalary'
+  | 'divisor'
+  | 'weekWorkingDaysDivisor'
+  | 'otRate'
+  | 'otMultiplier'
+  | 'allowance'
+  | 'pfPercent'
+  | 'esiPercent'
+  | 'pfUan'
+  | 'esiNumber'
+  | 'bankName'
+  | 'accountNo'
+  | 'ifsc'
+  | 'upiId'
+  | 'upiMobile'
+  | 'username'
+  | DocFieldKey;
+
+const docFieldKey = (docType: string): DocFieldKey => `doc:${docType}` as DocFieldKey;
+const REQUIRED_DOC_KEYS: DocFieldKey[] = DOC_TYPES.filter(d => d.required).map(d => docFieldKey(d.type));
+
+const makeEmpty = (defaultCode: string): StaffFormData => ({
+  code: defaultCode,
+  name: '', phone: '', email: '', dob: '', gender: '', address: '',
+  refName: '', refPhone: '',
+  emergencyName: '', emergencyPhone: '',
+  dept: '', role: '', branchId: '', shiftId: '',
+  joinDate: new Date().toISOString().slice(0, 10),
+  employmentType: 'Full-time', status: 'Active', workHistory: '',
+  salaryType: 'Monthly', baseSalary: 0, payMode: 'Bank Transfer', divisor: 30, weekWorkingDaysDivisor: 6, otRate: 0, otMultiplier: 1.5, allowance: 0, pfPercent: 12, esiPercent: 0.75,
+  pfApplicable: 'No', pfUan: '', pfMemberId: '', esiApplicable: 'No', esiNumber: '',
+  bankName: '', accountHolder: '', accountNo: '', ifsc: '', bankBranch: '',
+  upiApp: '', upiId: '', upiMobile: '',
+  crmAccess: false, username: '', permissions: [],
+  documents: [],
+});
+
+function StaffFld({ label, required, children }: { label: string; required?: boolean; children: ReactNode }): ReactNode {
+  return (
+    <label className={`att-fld${required ? ' is-req' : ''}`}>
+      <span>
+        {label}
+        {required && <em className="staff-req-mark" aria-hidden="true"> *</em>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+interface Props {
+  initial?: StaffMember;
+  defaultCode: string;
+  existingCodes: string[];
+  existingUsernames?: string[];
+  existingPhones?: string[];
+  existingEmails?: string[];
+  onSave: (data: StaffFormData) => void | Promise<void>;
+  onCancel: () => void;
+}
+
+export default function EmployeeForm({ initial, defaultCode, existingCodes, existingUsernames = [], existingPhones = [], existingEmails = [], onSave, onCancel }: Props): ReactNode {
+  const { db } = useAttendanceDb();
+  const { departments, roles, stores, reloadStores, createBranch, saveDepartment, saveRole } = useOrg();
+  const { currencySymbol, t } = useStaffPrefs();
+  const [f, setF] = useState<StaffFormData>(() => {
+    const seed = makeEmpty(initial?.code ?? defaultCode);
+    if (!initial) return seed;
+    const merged = { ...seed, ...initial };
     return {
-      emp: x.e,
-      leaveType,
-      dates: x.s.leave ? `${x.s.leave.from} to ${x.s.leave.to}` : today,
-      reason: x.s.leave?.reason || '-',
+      code: merged.code ?? seed.code,
+      name: merged.name ?? seed.name,
+      phone: merged.phone ?? seed.phone,
+      email: merged.email ?? seed.email,
+      dob: merged.dob ?? seed.dob,
+      gender: merged.gender ?? seed.gender,
+      address: merged.address ?? seed.address,
+      refName: merged.refName ?? seed.refName,
+      refPhone: merged.refPhone ?? seed.refPhone,
+      emergencyName: merged.emergencyName ?? seed.emergencyName,
+      emergencyPhone: merged.emergencyPhone ?? seed.emergencyPhone,
+      dept: merged.dept ?? seed.dept,
+      role: merged.role ?? seed.role,
+      branchId: merged.branchId ?? seed.branchId,
+      shiftId: merged.shiftId ?? seed.shiftId,
+      joinDate: merged.joinDate ?? seed.joinDate,
+      employmentType: merged.employmentType ?? seed.employmentType,
+      status: merged.status ?? seed.status,
+      workHistory: merged.workHistory ?? seed.workHistory,
+      salaryType: merged.salaryType ?? seed.salaryType,
+      baseSalary: merged.baseSalary ?? seed.baseSalary,
+      payMode: merged.payMode ?? seed.payMode,
+      divisor: merged.divisor ?? seed.divisor,
+      weekWorkingDaysDivisor: merged.weekWorkingDaysDivisor ?? seed.weekWorkingDaysDivisor,
+      otRate: merged.otRate ?? seed.otRate,
+      otMultiplier: merged.otMultiplier ?? seed.otMultiplier,
+      allowance: merged.allowance ?? seed.allowance,
+      pfPercent: merged.pfPercent ?? seed.pfPercent,
+      esiPercent: merged.esiPercent ?? seed.esiPercent,
+      pfApplicable: merged.pfApplicable ?? seed.pfApplicable,
+      pfUan: merged.pfUan ?? seed.pfUan,
+      pfMemberId: merged.pfMemberId ?? seed.pfMemberId,
+      esiApplicable: merged.esiApplicable ?? seed.esiApplicable,
+      esiNumber: merged.esiNumber ?? seed.esiNumber,
+      bankName: merged.bankName ?? seed.bankName,
+      accountNo: merged.accountNo ?? seed.accountNo,
+      ifsc: merged.ifsc ?? seed.ifsc,
+      bankBranch: merged.bankBranch ?? seed.bankBranch,
+      upiApp: merged.upiApp ?? seed.upiApp,
+      upiId: merged.upiId ?? seed.upiId,
+      upiMobile: merged.upiMobile ?? seed.upiMobile,
+      username: merged.username ?? seed.username,
+      permissions: merged.permissions ?? seed.permissions,
+      documents: merged.documents ?? seed.documents,
     };
   });
-  const upcomingHolidays = db.holidays.filter(h => h.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
-  const pendingLeaves = db.leaves.filter(l => l.status === 'Pending');
-  const pendingRegs = db.regs.filter(r => r.status === 'Pending');
-  const pendingOtReqs = db.otRequests.filter(r => r.status === 'Pending');
-  const pendingCount = pendingLeaves.length + pendingRegs.length + pendingOtReqs.length;
+  const [salaryInput, setSalaryInput] = useState<string>(() => (initial ? String(initial.baseSalary) : ''));
+  const [allowanceInput, setAllowanceInput] = useState<string>(() => (initial?.allowance ? String(initial.allowance) : ''));
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const [inlineErr, setInlineErr] = useState<{ dept?: string; role?: string; branch?: string }>({});
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
 
-  const unlockMonth = (monthKey: string, reason: string): void => {
-    void persistAttendanceAction(
-      () => updateMonthLock(monthKey, { month: monthKey, locked: false, reason }).then(() => undefined),
-      reload,
-      onNotify,
-      `Attendance period unlocked: ${monthKey}`,
-      'Failed to unlock attendance period.',
-    );
-  };
-
-  const attentionHead = ['Employee', 'Branch', 'Status', 'Check-in', 'Details'];
-  const attentionCols = useTableColumns('dash-attention', attentionHead);
-  const onLeaveHead = ['Employee', 'Leave type', 'Dates', 'Reason'];
-  const onLeaveCols = useTableColumns('dash-on-leave', onLeaveHead);
-
-  return (
-    <>
-      {isMonthLocked(db, today) && (
-        <LockedBanner month={today.slice(0, 7)} onUnlock={reason => unlockMonth(today.slice(0, 7), reason)} />
-      )}
-
-      <div className="att-filter-bar">
-        <div className="att-inline">
-          <Fld label="Branch">
-            <select value={branch} onChange={e => setBranch(e.target.value)} aria-label="Filter dashboard by branch">
-              <option value="">All branches</option>
-              {db.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </Fld>
-          <Fld label="Department">
-            <select value={dept} onChange={e => setDept(e.target.value)} aria-label="Filter dashboard by department">
-              <option value="">All departments</option>
-              {depts.map(d => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </Fld>
-        </div>
-        <div className="att-today-summary">
-          <span>Today&apos;s summary:</span>
-          <strong>{checkedIn} checked in</strong>
-          <span>•</span>
-          <strong>{checkedOut} checked out</strong>
-          <span>•</span>
-          <strong>{pendingOut} pending out</strong>
-        </div>
-      </div>
-
-      <div className="att-stats att-stats-7">
-        <Stat label="Total Staff" value={totalHeadcount} icon={<Icon name="daily" size={18} />} />
-        <Stat label="Present Today" value={presentCount} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label="Absent" value={absentCount} tone="bad" icon={<Icon name="close" size={18} />} />
-        <Stat label="Late Arrivals" value={lateCount} tone="warn" icon={<Icon name="overtime" size={18} />} />
-        <Stat label="On Leave" value={onLeaveCount} tone="info" icon={<Icon name="plane" size={18} />} />
-        <Stat label="Half-day" value={halfDayCount} tone="warn" icon={<Icon name="shifts" size={18} />} />
-        <ProgressRing percent={pct} label="Attendance" />
-      </div>
-
-      <div className="att-grid2">
-        <Card title="Weekly attendance chart" icon={<Icon name="reports" size={16} />}>
-          <div className="att-bars">
-            {trend.map(t => (
-              <div key={t.d} className="bar">
-                <div className="bar-track">
-                  <small>{t.present}</small>
-                  <i className={t.present === 0 ? 'zero' : ''} style={{ height: `${(t.present / maxPop) * 100}%` }} />
-                </div>
-                <em>{DAYS[dow(t.d)]}</em>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card title="Late arrival trend (7 days)" icon={<Icon name="overtime" size={16} />}>
-          <div className="att-bars">
-            {trend.map(t => (
-              <div key={t.d} className="bar">
-                <div className="bar-track">
-                  <small>{t.late}</small>
-                  <i className={t.late === 0 ? 'zero' : 'warn-bar'} style={{ height: `${(t.late / maxLate) * 100}%` }} />
-                </div>
-                <em>{DAYS[dow(t.d)]}</em>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
-
-      <div className="att-grid2">
-        <Card title="Branches today" icon={<Icon name="branches" size={16} />}>
-          {db.branches.map(b => {
-            const list = st.filter(x => x.e.branchId === b.id);
-            const p = list.filter(x => ['Present', 'Late', 'Half-day', 'Worked on Holiday'].includes(x.s.label)).length;
-            return (
-              <div key={b.id} className="att-prog">
-                <div><b>{b.name}</b><span>{p} of {list.length} present</span></div>
-                <div className="track"><i style={{ width: `${list.length ? (p / list.length) * 100 : 0}%` }} /></div>
-              </div>
-            );
-          })}
-        </Card>
-
-        <Card title={`Pending approvals (${pendingCount})`} icon={<Icon name="regularize" size={16} />}>
-          {pendingCount === 0 ? (
-            <p className="att-empty">No pending approvals.</p>
-          ) : (
-            <ul className="att-notes">
-              {pendingLeaves.slice(0, 3).map(l => (
-                <li key={l.id} className="info">
-                  <i />
-                  <span className="att-note-text">Leave: {nameOf(db, l.empId)} ({l.from} to {l.to})</span>
-                  <Approve
-                    onOk={() => {
-                      void persistAttendanceAction(
-                        () => decideLeave(l.id, { status: 'Approved', reason: 'Approved from dashboard' }).then(() => undefined),
-                        reload,
-                        onNotify,
-                        `Leave approved: ${nameOf(db, l.empId)}`,
-                        'Failed to approve leave request.',
-                      );
-                    }}
-                    onNo={() => {
-                      void persistAttendanceAction(
-                        () => decideLeave(l.id, { status: 'Rejected', reason: 'Rejected from dashboard' }).then(() => undefined),
-                        reload,
-                        onNotify,
-                        `Leave rejected: ${nameOf(db, l.empId)}`,
-                        'Failed to reject leave request.',
-                      );
-                    }}
-                  />
-                </li>
-              ))}
-              {pendingRegs.slice(0, 3).map(r => (
-                <li key={r.id} className="warn">
-                  <i />
-                  <span className="att-note-text">{r.type}: {nameOf(db, r.empId)} ({r.date})</span>
-                  <Approve
-                    onOk={() => {
-                      void persistAttendanceAction(
-                        () => decideRegularization(r.id, { status: 'Approved', reason: 'Approved from dashboard' }).then(() => undefined),
-                        reload,
-                        onNotify,
-                        `Regularization approved: ${nameOf(db, r.empId)}`,
-                        'Failed to approve regularization.',
-                      );
-                    }}
-                    onNo={() => {
-                      void persistAttendanceAction(
-                        () => decideRegularization(r.id, { status: 'Rejected', reason: 'Rejected from dashboard' }).then(() => undefined),
-                        reload,
-                        onNotify,
-                        `Regularization rejected: ${nameOf(db, r.empId)}`,
-                        'Failed to reject regularization.',
-                      );
-                    }}
-                  />
-                </li>
-              ))}
-              {pendingOtReqs.slice(0, 2).map(o => (
-                <li key={o.id} className="info">
-                  <i />
-                  <span className="att-note-text">Overtime: {nameOf(db, o.empId)} ({hm(o.minutes)})</span>
-                  <Approve
-                    onOk={() => {
-                      void persistAttendanceAction(
-                        () => decideOvertimeRequest(o.id, { status: 'Approved', reason: 'Approved from dashboard' }).then(() => undefined),
-                        reload,
-                        onNotify,
-                        `Overtime approved: ${nameOf(db, o.empId)}`,
-                        'Failed to approve overtime request.',
-                      );
-                    }}
-                    onNo={() => {
-                      void persistAttendanceAction(
-                        () => decideOvertimeRequest(o.id, { status: 'Rejected', reason: 'Rejected from dashboard' }).then(() => undefined),
-                        reload,
-                        onNotify,
-                        `Overtime rejected: ${nameOf(db, o.empId)}`,
-                        'Failed to reject overtime request.',
-                      );
-                    }}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-
-      <Card title="Needs attention today" icon={<Icon name="listAlert" size={16} />} right={attentionCols.control}>
-        <Tbl
-          resizable
-          resizeKey="washdoor_att_dash_attention_col_widths"
-          head={attentionHead}
-          visibleIndices={attentionCols.visibleIndices}
-          empty="Everyone is on time today."
-          defaultPageSize={5}
-          rows={flagged.map(x => {
-            const c = x.s.rec ? calc(x.s.rec, shiftOf(db, x.e), db.settings) : null;
-            const detail = x.s.label === 'Late' && c ? `${fmtDur(c.late)} late` : x.s.label === 'Half-day' ? (x.s.rec?.halfDayPart ?? 'Half-day') : 'Not checked in';
-            return [x.e.name, branchName(db, x.e.branchId), <Badge t={x.s.label} />, x.s.rec?.in || '-', detail];
-          })}
-        />
-      </Card>
-
-      <Card title="Employees on leave & upcoming holidays" icon={<Icon name="holidays" size={16} />} right={onLeaveCols.control}>
-        <Tbl
-          resizable
-          resizeKey="washdoor_att_dash_leave_col_widths"
-          head={onLeaveHead}
-          visibleIndices={onLeaveCols.visibleIndices}
-          empty="No employees on leave today."
-          defaultPageSize={5}
-          rows={onLeave.map(x => [x.emp.name, x.leaveType, x.dates, x.reason])}
-        />
-        {upcomingHolidays.length > 0 && (
-          <div className="att-sublist">
-            <strong>Upcoming holidays</strong>
-            <div className="att-inline">
-              {upcomingHolidays.map(h => (
-                <span key={h.id} className="att-badge">{h.date} • {h.name} ({h.category})</span>
-              ))}
-            </div>
-          </div>
-        )}
-      </Card>
-    </>
-  );
-}
-
-/* ---------- 2. employee attendance ---------- */
-interface MatrixFilterState {
-  month: string;
-  from: string;
-  to: string;
-  branch: string;
-  status: string;
-  search: string;
-}
-
-function defaultMatrixFilters(): MatrixFilterState {
-  const today = todayStr();
-  const [from, to] = monthRange(today);
-  return { month: today.slice(0, 7), from, to, branch: '', status: '', search: '' };
-}
-
-export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactNode {
-  const { user } = useAuth();
-  const normalizeClaim = (v: string): string => v.trim().toUpperCase().replace(/[\s-]+/g, '_');
-  const roleTokens = (user?.roles ?? []).map(normalizeClaim);
-  const permTokens = (user?.permissions ?? []).map(normalizeClaim);
-  const allowedRoles = new Set([
-    'ADMIN', 'ROLE_ADMIN', 'OWNER', 'ROLE_OWNER', 'STORE_OWNER', 'ROLE_STORE_OWNER',
-    'MANAGER', 'ROLE_MANAGER', 'STORE_MANAGER', 'ROLE_STORE_MANAGER', 'BRANCH_MANAGER',
-    'SUPERVISOR', 'SUPER_USER', 'SUPERUSER', 'SUPER_ADMIN',
-  ]);
-  const allowedPerms = new Set([
-    'ATTENDANCE_MARK', 'MARK_ATTENDANCE', 'ATTENDANCE_BULK_MARK', 'ATTENDANCE_WRITE',
-    'ATTENDANCE_MANAGE', 'ATTENDANCE:MARK', 'ATTENDANCE:*', '*',
-  ]);
-  const hasClaims = roleTokens.length > 0 || permTokens.length > 0;
-  const canEditAttendance = !hasClaims || roleTokens.some(r => allowedRoles.has(r)) || permTokens.some(p => allowedPerms.has(p));
-  const canBulkMark = canEditAttendance;
-  const scopedUser = user as (typeof user & {
-    allowedBranchIds?: string[] | null;
-    branchIds?: string[] | null;
-    allowedEmployeeIds?: string[] | null;
-  }) | null;
-  const allowedBranchIds = scopedUser?.allowedBranchIds ?? scopedUser?.branchIds ?? null;
-  const allowedEmployeeIds = scopedUser?.allowedEmployeeIds ?? null;
-  const canMarkEmp = (e: Employee): boolean =>
-    canEditAttendance &&
-    (!allowedBranchIds || allowedBranchIds.includes(e.branchId)) &&
-    (!allowedEmployeeIds || allowedEmployeeIds.includes(e.id));
-
-  const today = todayStr();
-  const [draft, setDraft] = useState<MatrixFilterState>(defaultMatrixFilters);
-  const [applied, setApplied] = useState<MatrixFilterState>(defaultMatrixFilters);
-  const [resetCount, setResetCount] = useState(0);
-  const [bulkDate, setBulkDate] = useState(today);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [activeCell, setActiveCell] = useState<{ empId: string; date: string } | null>(null);
-  const [hoverCell, setHoverCell] = useState<{
-    empId: string;
-    date: string;
-    anchor: HoverCardRect;
-    top: number;
-    left: number;
-    touchPreview: boolean;
-  } | null>(null);
-  const lastPointerTypeRef = useRef<string>('mouse');
-  const hoverHideTimerRef = useRef<number | null>(null);
-  const hoverCardRef = useRef<HTMLDivElement | null>(null);
-  const [savingCell, setSavingCell] = useState(false);
-  const [bulkSaving, setBulkSaving] = useState(false);
-  const [editForm, setEditForm] = useState<{
-    in: string; out: string; breakMin: number; statusOverride: 'Present' | 'Absent' | 'Half-day';
-    halfDayPart: HalfDayPart; remarks: string; reason: string;
-  }>({ in: '09:00', out: '18:00', breakMin: 60, statusOverride: 'Present', halfDayPart: 'First-half', remarks: '', reason: '' });
-
-  const clearHoverHideTimer = (): void => {
-    if (hoverHideTimerRef.current !== null) {
-      window.clearTimeout(hoverHideTimerRef.current);
-      hoverHideTimerRef.current = null;
-    }
-  };
-
-  const showHoverForElement = (el: HTMLElement, empId: string, date: string, touchPreview: boolean): void => {
-    const r = el.getBoundingClientRect();
-    const anchor: HoverCardRect = {
-      left: r.left,
-      right: r.right,
-      top: r.top,
-      bottom: r.bottom,
-      width: r.width,
-      height: r.height,
-    };
-    const pos = computeHoverCardPosition(anchor, { width: window.innerWidth, height: window.innerHeight });
-    setHoverCell({ empId, date, anchor, top: pos.top, left: pos.left, touchPreview });
-  };
-
-  useLayoutEffect(() => {
-    if (!hoverCell || !hoverCardRef.current) return;
-    const box = hoverCardRef.current.getBoundingClientRect();
-    if (!box.width || !box.height) return;
-    const pos = computeHoverCardPosition(
-      hoverCell.anchor,
-      { width: window.innerWidth, height: window.innerHeight },
-      { width: box.width, height: box.height }
-    );
-    if (pos.top !== hoverCell.top || pos.left !== hoverCell.left) {
-      setHoverCell(cur => (cur ? { ...cur, top: pos.top, left: pos.left } : cur));
-    }
-  }, [hoverCell]);
-
-  const permittedBranches = allowedBranchIds
-    ? db.branches.filter(b => allowedBranchIds.includes(b.id))
-    : db.branches;
-  const authorizedEmployees = db.employees.filter(e =>
-    (!allowedBranchIds || allowedBranchIds.includes(e.branchId)) &&
-    (!allowedEmployeeIds || allowedEmployeeIds.includes(e.id))
-  );
-
-  const dates = [...new Set(range(applied.from, applied.to))];
-  const dateHeaders = dates.map(formatDateDDMMYYYY);
-  const metaColumns = ['Employee', 'Branch', 'Shift', 'Attendance Status', 'Working Hours'];
-  const matrixHead = canEditAttendance
-    ? ['', ...metaColumns, ...dateHeaders]
-    : [...metaColumns, ...dateHeaders];
-  const matrixCols = useTableColumns('daily-matrix-v4', matrixHead, {
-    required: ['Employee'],
-    excluded: dateHeaders,
-    defaultVisible: ['Employee'],
-  });
-  const dateStartIdx = (canEditAttendance ? 1 : 0) + metaColumns.length;
-  const optionalMetaSet = new Set(['Branch', 'Shift', 'Attendance Status', 'Working Hours']);
-  const visibleExtraMetaCount = matrixCols.visibleHead.filter(h => optionalMetaSet.has(h)).length;
-  const fixedBaseWidth = (canEditAttendance ? 26 : 0) + 144;
-  const matrixTableStyle: CSSProperties & Record<`--${string}`, string> = {
-    '--att-fixed-w': `${fixedBaseWidth + visibleExtraMetaCount * 96}px`,
-    '--att-days': String(dates.length),
-  };
-
-  const needle = applied.search.trim().toLowerCase();
-  const filteredEmps = authorizedEmployees
-    .filter(e => !applied.branch || e.branchId === applied.branch)
-    .filter(e => !needle || e.name.toLowerCase().includes(needle) || (e.code || '').toLowerCase().includes(needle))
-    .filter(e => !applied.status || dates.some(d => getMatrixCellStatus(db, e, d, today).status === applied.status));
-
-  const markableRowIds = filteredEmps.filter(e => canMarkEmp(e)).map(e => e.id);
-  const activeSelected = selected.filter(id => markableRowIds.includes(id));
-
-  const activeMonthKey = (activeCell?.date ?? bulkDate ?? applied.from).slice(0, 7);
-  const isBulkLocked = isMonthLocked(db, bulkDate);
-
-  const toggleSelect = (id: string): void => {
-    setSelected(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
-  };
-
-  const handleApplyFilters = (ev: React.FormEvent<HTMLFormElement>): void => {
-    ev.preventDefault();
-    const safeTo = draft.to < draft.from ? draft.from : draft.to;
-    setApplied({ ...draft, to: safeTo });
-    void reload?.([draft.month, draft.from.slice(0, 7), safeTo.slice(0, 7)]);
-  };
-
-  const handleResetFilters = (): void => {
-    const def = defaultMatrixFilters();
-    setDraft(def);
-    setApplied(def);
-    setResetCount(c => c + 1);
-    void reload?.([def.month]);
-  };
-
-  const handleBulkMark = (targetStatus: 'Present' | 'Absent' | 'Half-day', part?: HalfDayPart): void => {
-    if (bulkSaving) return;
-    if (!canBulkMark) {
-      onNotify?.('You are not authorized for bulk attendance marking.');
-      return;
-    }
-    if (isBulkLocked) {
-      onNotify?.(`Month ${bulkDate.slice(0, 7)} is locked.`);
-      return;
-    }
-    const eligibleIds = activeSelected.filter(id => {
-      const emp = empOf(db, id);
-      return Boolean(emp && canMarkEmp(emp));
-    });
-    if (!eligibleIds.length) return;
-    const resolvedPart = targetStatus === 'Half-day' ? (part ?? 'First-half') : undefined;
-    const labelSuffix = resolvedPart ? ` (${resolvedPart})` : '';
-    setBulkSaving(true);
-    void persistAttendanceAction(
-      () =>
-        bulkMarkAttendance({
-          date: bulkDate,
-          employeeIds: eligibleIds,
-          status: targetStatus,
-          halfDayPart: resolvedPart,
-          remarks: `Bulk marked ${targetStatus}${labelSuffix}`,
-        }).then(() => undefined),
-      () => reload?.([bulkDate.slice(0, 7)]),
-      onNotify,
-      `Bulk marked ${eligibleIds.length} employee(s) as ${targetStatus}${labelSuffix} on ${bulkDate}`,
-      'Failed to save bulk attendance.',
-      `bulk:${bulkDate}:${targetStatus}:${resolvedPart ?? ''}`,
-    ).then(ok => {
-      setBulkSaving(false);
-      if (ok) setSelected([]);
-    });
-  };
-
-  const openCellDetail = (empId: string, cellDate: string): void => {
-    const emp = empOf(db, empId);
-    if (!emp) return;
-    const s = dayStatus(db, emp, cellDate);
-    const sh = shiftOf(db, emp);
-    setActiveCell({ empId, date: cellDate });
-    setEditForm({
-      in: s.rec?.in ?? sh.start,
-      out: s.rec?.out ?? sh.end,
-      breakMin: s.rec?.breakMin ?? sh.breakMin,
-      statusOverride: s.label === 'Absent' ? 'Absent' : s.label === 'Half-day' ? 'Half-day' : 'Present',
-      halfDayPart: s.rec?.halfDayPart ?? 'First-half',
-      remarks: s.rec?.remarks ?? '',
-      reason: s.rec ? '' : 'Attendance entry from register',
-    });
-  };
+  const [addDeptOpen, setAddDeptOpen] = useState(false);
+  const [newDept, setNewDept] = useState('');
+  const [addRoleOpen, setAddRoleOpen] = useState(false);
+  const [newRole, setNewRole] = useState('');
+  const [newRoleCrm, setNewRoleCrm] = useState<CrmLevel>('None');
+  const [addBranchOpen, setAddBranchOpen] = useState(false);
+  const [newBranch, setNewBranch] = useState('');
+  const [savingBranch, setSavingBranch] = useState(false);
+  const [branchRefreshRetryOnly, setBranchRefreshRetryOnly] = useState(false);
+  const [editingMaskedAcc, setEditingMaskedAcc] = useState(false);
 
   useEffect(() => {
-    if (!activeCell && !hoverCell) return undefined;
-    const onEsc = (ev: KeyboardEvent): void => {
-      if (ev.key !== 'Escape') return;
-      if (activeCell) setActiveCell(null);
-      else setHoverCell(null);
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onCancel();
     };
-    const onScrollDismiss = (): void => {
-      if (hoverCell) setHoverCell(null);
-    };
-    const onPointerOutside = (ev: PointerEvent): void => {
-      if (!hoverCell?.touchPreview) return;
-      const target = ev.target as HTMLElement | null;
-      if (target?.closest('.att-mhover') || target?.closest('.att-mcell')) return;
-      setHoverCell(null);
-    };
-    document.addEventListener('keydown', onEsc);
-    window.addEventListener('scroll', onScrollDismiss, true);
-    document.addEventListener('pointerdown', onPointerOutside);
-    return () => {
-      document.removeEventListener('keydown', onEsc);
-      window.removeEventListener('scroll', onScrollDismiss, true);
-      document.removeEventListener('pointerdown', onPointerOutside);
-    };
-  }, [activeCell, hoverCell]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
 
-  useEffect(() => () => clearHoverHideTimer(), []);
+  useEffect(() => {
+    const seed = makeEmpty(initial?.code ?? defaultCode);
+    let cancelled = false;
+    void getPayRuleDefaults().then(defaults => {
+      if (cancelled) return;
+      setF(prev => ({
+        ...prev,
+        divisor: (initial?.divisor !== undefined && initial.divisor !== null) || prev.divisor !== seed.divisor ? prev.divisor : defaults.monthDays,
+        weekWorkingDaysDivisor: (initial?.weekWorkingDaysDivisor !== undefined && initial.weekWorkingDaysDivisor !== null) || prev.weekWorkingDaysDivisor !== seed.weekWorkingDaysDivisor
+          ? prev.weekWorkingDaysDivisor : defaults.weekWorkingDaysDivisor,
+        otMultiplier: (initial?.otMultiplier !== undefined && initial.otMultiplier !== null) || prev.otMultiplier !== seed.otMultiplier
+          ? prev.otMultiplier : defaults.otMultiplier,
+        pfPercent: (initial?.pfPercent !== undefined && initial.pfPercent !== null) || prev.pfPercent !== seed.pfPercent
+          ? prev.pfPercent : defaults.pfPercent,
+        esiPercent: (initial?.esiPercent !== undefined && initial.esiPercent !== null) || prev.esiPercent !== seed.esiPercent
+          ? prev.esiPercent : defaults.esiPercent,
+      }));
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [initial, defaultCode]);
 
-  const saveCellCorrection = (): void => {
-    if (!activeCell || !canEditAttendance || savingCell) return;
-    const emp = empOf(db, activeCell.empId);
-    if (!emp || !canMarkEmp(emp)) return;
-    if (isMonthLocked(db, activeCell.date)) {
-      onNotify?.(`Month ${activeCell.date.slice(0, 7)} is locked.`);
+  function validateField(key: FieldKey, data: StaffFormData, salStr = salaryInput): string {
+    if (key === 'code') {
+      const code = data.code.trim().toUpperCase();
+      if (!code) return 'Employee ID is required.';
+      if (!initial && existingCodes.some(c => c.toUpperCase() === code)) return `Employee ID ${code} is already in use.`;
+    }
+    if (key === 'name' && !data.name.trim()) return 'Full name is required.';
+    if (key === 'phone') {
+      const digits = cleanPhoneInput(data.phone);
+      if (!digits) return 'Mobile number is required.';
+      if (!isValidMobile10(digits)) return 'Enter a valid 10-digit mobile number (starting with 6–9).';
+      if (existingPhones.some(p => cleanPhoneInput(p ?? '') === digits)) return 'This mobile number is already used by another employee.';
+    }
+    if (key === 'email' && data.email.trim() && existingEmails.some(e => (e ?? '').trim().toLowerCase() === data.email.trim().toLowerCase())) {
+      return 'This email ID is already used by another employee.';
+    }
+    if (key === 'email') return validateEmailAddress(data.email);
+    if (key === 'dob' && data.dob) {
+      const dob = data.dob.trim();
+      if (!isValidIsoDate(dob)) return 'Enter a valid date of birth.';
+      const today = localToday();
+      if (dob > today) return 'Date of birth cannot be in the future.';
+      if (dob < minDob()) return 'Enter a valid date of birth (employee age cannot exceed 100 years).'; if (dob > maxDob()) return 'Employee must be at least 18 years old.';
+    }
+    if (key === 'refPhone' && data.refPhone?.trim() && !isValidMobile10(data.refPhone)) {
+      return 'Enter a valid 10-digit referral mobile number.';
+    }
+    if (key === 'emergencyName' && data.emergencyName.trim() && !/^\p{L}[\p{L}\p{M} .'-]{1,59}$/u.test(data.emergencyName.trim())) {
+      return 'Enter a valid name (letters only, 2 to 60 characters).';
+    }
+    if (key === 'emergencyPhone' && data.emergencyPhone.trim() && !isValidMobile10(data.emergencyPhone)) {
+      return 'Enter a valid 10-digit emergency mobile number.';
+    }
+    if (key === 'dept' && !data.dept) return 'Please select a department.';
+    if (key === 'role' && !data.role) return 'Please select a role.';
+    if (key === 'branchId' && !data.branchId) return 'Please select a branch.'
+    if (key === 'branchId' && data.branchId && !isUuid(data.branchId)) {
+      return 'Selected branch is not a valid backend store. Select a store from the list.';
+    };
+    if (key === 'baseSalary') {
+      if (salStr.trim() === '') return 'Salary amount is required.';
+      if (!Number.isFinite(data.baseSalary) || data.baseSalary < 0) return 'Salary amount must be 0 or greater.';
+    }
+    if (key === 'divisor' && (!Number.isFinite(data.divisor ?? 30) || (data.divisor ?? 30) < 1)) {
+      return 'Month working days divisor must be at least 1.';
+    }
+    if (key === 'weekWorkingDaysDivisor' && (!Number.isFinite(data.weekWorkingDaysDivisor ?? 6) || (data.weekWorkingDaysDivisor ?? 6) < 1)) {
+      return 'Week working days divisor must be at least 1.';
+    }
+    if (key === 'otRate' && (!Number.isFinite(data.otRate ?? 0) || (data.otRate ?? 0) < 0)) {
+      return 'Overtime rate cannot be negative.';
+    }
+    if (key === 'otMultiplier' && (!Number.isFinite(data.otMultiplier ?? 1.5) || (data.otMultiplier ?? 1.5) < 0)) {
+      return 'Overtime multiplier cannot be negative.';
+    }
+    if (key === 'allowance' && (!Number.isFinite(data.allowance ?? 0) || (data.allowance ?? 0) < 0)) {
+      return 'Allowance cannot be negative.';
+    }
+    if (key === 'pfPercent' && (!Number.isFinite(data.pfPercent ?? 12) || (data.pfPercent ?? 12) < 0 || (data.pfPercent ?? 12) > 100)) {
+      return 'Default PF % must be between 0 and 100.';
+    }
+    if (key === 'esiPercent' && (!Number.isFinite(data.esiPercent ?? 0.75) || (data.esiPercent ?? 0.75) < 0 || (data.esiPercent ?? 0.75) > 100)) {
+      return 'Default ESI % must be between 0 and 100.';
+    }
+    if (key === 'pfUan') return validateUanNumber(data.pfUan ?? '', data.pfApplicable);
+    if (key === 'esiNumber') return validateEsiNumber(data.esiNumber ?? '', data.esiApplicable);
+    const isCash = (data.payMode ?? '').trim().toLowerCase() === 'cash';
+    if (isCash && (key === 'bankName' || key === 'accountNo' || key === 'ifsc')) return '';
+    if (key === 'bankName') return '';
+    if (key === 'accountNo') {
+      const v = data.accountNo.trim();
+      const unchangedMasked = Boolean(initial?.accountNo) && isMaskedAcc(v) && v === initial?.accountNo?.trim();
+      if (!v) return '';
+      if (!unchangedMasked) {
+        if (isMaskedAcc(v)) return 'Enter the full bank account number (masked value cannot be saved).';
+        const fmt = validateBankAccountNo(v);
+        if (fmt) return fmt;
+      }
+    }
+    if (key === 'ifsc') {
+      const v = data.ifsc.trim();
+      if (!v) return '';
+      const fmt = validateIfscCode(v) || validateIfscBank(data.bankName, v);
+      if (fmt) return fmt;
+    }
+    if (key === 'upiId') {
+      const fmt = validateUpiAddress(data.upiId ?? '');
+      if (fmt) return fmt;
+      if ((data.upiApp?.trim() || data.upiMobile?.trim()) && !data.upiId?.trim()) {
+        return 'UPI ID is required when UPI app or mobile is provided.';
+      }
+    }
+    if (key === 'upiMobile' && data.upiMobile?.trim() && !isValidMobile10(data.upiMobile)) {
+      return 'Enter a valid 10-digit UPI mobile number.';
+    }
+    if (key === 'username' && data.crmAccess) {
+      const u = data.username.trim();
+      if (!u) return 'Username is required when CRM access is enabled.';
+      if (existingUsernames.includes(u.toLowerCase())) return `Username "${u}" is already in use.`;
+    }
+    if (key.startsWith('doc:')) {
+      const docType = key.slice(4);
+      const isReq = DOC_TYPES.some(d => d.type === docType && d.required);
+      const doc = data.documents.find(d => d.type === docType);
+      if (isReq && !doc?.fileName?.trim()) {
+        return `${docType} document is required.`;
+      }
+    }
+    return '';
+  }
+
+  function validateAll(data: StaffFormData, salStr = salaryInput): Partial<Record<FieldKey, string>> {
+    const keys: FieldKey[] = [
+      'code', 'name', 'phone', 'email', 'dob', 'refPhone', 'emergencyName', 'emergencyPhone',
+      'dept', 'role', 'branchId', 'baseSalary', 'divisor', 'weekWorkingDaysDivisor', 'otRate', 'otMultiplier', 'allowance', 'pfPercent', 'esiPercent',
+      'pfUan', 'esiNumber', 'bankName', 'accountNo', 'ifsc', 'upiId', 'upiMobile', 'username',
+      ...REQUIRED_DOC_KEYS,
+    ];
+    const next: Partial<Record<FieldKey, string>> = {};
+    keys.forEach(k => {
+      const msg = validateField(k, data, salStr);
+      if (msg) next[k] = msg;
+    });
+    return next;
+  }
+
+  function set<K extends keyof StaffFormData>(key: K, value: StaffFormData[K], salStr = salaryInput): void {
+    const nextData = { ...f, [key]: value };
+    setF(nextData);
+    if (key in fieldErrors) {
+      const msg = validateField(key as FieldKey, nextData, salStr);
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        if (msg) copy[key as FieldKey] = msg;
+        else delete copy[key as FieldKey];
+        return copy;
+      });
+    }
+    if (key === 'crmAccess' && value === false) {
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        delete copy.username;
+        return copy;
+      });
+    }
+    if (key === 'pfApplicable' && value === 'No') {
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        delete copy.pfUan;
+        return copy;
+      });
+    }
+    if (key === 'esiApplicable' && value === 'No') {
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        delete copy.esiNumber;
+        return copy;
+      });
+    }
+    if (key === 'joinDate' && nextData.dob) {
+      const dobMsg = validateField('dob', nextData, salStr);
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        if (dobMsg) copy.dob = dobMsg;
+        else delete copy.dob;
+        return copy;
+      });
+    }
+  }
+
+  function blurCheck(key: FieldKey): void {
+    const msg = validateField(key, f);
+    setFieldErrors(prev => {
+      const copy = { ...prev };
+      if (msg) copy[key] = msg;
+      else delete copy[key];
+      return copy;
+    });
+  }
+
+  function setDoc(type: string, patch: Partial<StaffDocument>): void {
+    const others = f.documents.filter(d => d.type !== type);
+    const current = f.documents.find(d => d.type === type) ?? { type, fileName: '' };
+    const nextDocs = [...others, { ...current, ...patch }];
+    const nextData = { ...f, documents: nextDocs };
+    setF(nextData);
+    const dKey = docFieldKey(type);
+    if (dKey in fieldErrors) {
+      const msg = validateField(dKey, nextData);
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        if (msg) copy[dKey] = msg;
+        else delete copy[dKey];
+        return copy;
+      });
+    }
+  }
+
+  async function pickFile(type: string, file?: File): Promise<void> {
+    if (!file) { setDoc(type, { fileName: '', dataUrl: '', storedFileId: undefined }); return; }
+    if (file.size > MAX_DOC_BYTES) {
+      setError('File is larger than 800 KB. Choose a smaller file or photo.');
+      void showMessage('File is larger than 800 KB. Choose a smaller file.');
       return;
     }
-    const prev = dayStatus(db, emp, activeCell.date);
-    const reason = editForm.reason.trim();
-    if (prev.rec && !reason) return;
-    const targetDate = activeCell.date;
-    setSavingCell(true);
-    void persistAttendanceAction(
-      async () => {
-        const saved = await upsertAttendanceRecord(emp.id, targetDate, {
-          status: editForm.statusOverride,
-          halfDayPart: editForm.statusOverride === 'Half-day' ? editForm.halfDayPart : undefined,
-          checkIn: editForm.statusOverride === 'Absent' ? '' : editForm.in,
-          checkOut: editForm.statusOverride === 'Absent' ? '' : editForm.out,
-          breakMin: editForm.statusOverride === 'Absent' ? 0 : editForm.breakMin,
-          remarks: editForm.remarks.trim() || reason || 'Manual attendance entry',
-          otReason: reason || undefined,
-        });
-        mergeRecords?.([mapRecordDtoToRecord(saved)]);
-      },
-      () => reload?.([targetDate.slice(0, 7)]),
-      onNotify,
-      `Attendance updated: ${emp.name} (${formatDateDDMMYYYY(targetDate)})`,
-      'Failed to update attendance record.',
-      `upsert:${emp.id}:${targetDate}`,
-    ).then(ok => {
-      setSavingCell(false);
-      if (ok) setActiveCell(null);
-    });
-  };
+    try {
+      const stored = await uploadFile(file);
+      setError('');
+      setDoc(type, {
+        fileName: stored.fileName || file.name,
+        dataUrl: '',
+        storedFileId: stored.id,
+        contentType: stored.contentType ?? file.type,
+        fileSize: stored.size ?? file.size,
+      });
+    } catch (caught) {
+      setError(staffErrorMessage(caught));
+    }
+  }
 
-  const inspectedEmp = activeCell ? empOf(db, activeCell.empId) : undefined;
-  const inspectedStatus = activeCell && inspectedEmp ? dayStatus(db, inspectedEmp, activeCell.date) : null;
-  const inspectedShift = inspectedEmp ? shiftOf(db, inspectedEmp) : null;
-  const inspectedCalc = inspectedStatus?.rec && inspectedShift ? calc(inspectedStatus.rec, inspectedShift, db.settings) : null;
-  const canEditActiveCell = Boolean(
-    activeCell && inspectedEmp && canEditAttendance && canMarkEmp(inspectedEmp)
-  );
-  const activeCellLocked = activeCell ? isMonthLocked(db, activeCell.date) : false;
+  function togglePermission(m: string): void {
+    set('permissions', f.permissions.includes(m) ? f.permissions.filter(p => p !== m) : [...f.permissions, m]);
+  }
 
-  const hoverEmp = hoverCell ? empOf(db, hoverCell.empId) : undefined;
-  const hoverMatrixCell = hoverCell && hoverEmp ? getMatrixCellStatus(db, hoverEmp, hoverCell.date, today) : null;
-  const hoverShift = hoverEmp ? shiftOf(db, hoverEmp) : null;
-  const hoverRec = hoverMatrixCell?.detail.rec;
-  const hoverOt = hoverCell && hoverEmp ? resolveEmployeeDateOvertime(db, hoverEmp, hoverCell.date) : null;
-  const hoverHasPunch = Boolean(hoverRec?.in && hoverRec?.out);
-  const hoverWorkedMin = hoverHasPunch && hoverRec && hoverShift
-    ? calc(hoverRec, hoverShift, db.settings).worked
-    : 0;
-  const hoverReqMin = hoverEmp ? requiredShiftMinutes(db, hoverEmp) : 0;
-  const hoverPerf = performanceFor(hoverWorkedMin, hoverReqMin, hoverHasPunch);
-  const hoverPct = hoverReqMin > 0 ? Math.min(100, Math.round((hoverWorkedMin / hoverReqMin) * 100)) : 0;
-  const hoverPerfLabel =
-    hoverPerf.status === 'below'
-      ? 'Below Shift'
-      : hoverPerf.status === 'complete'
-        ? 'Completed'
-        : hoverPerf.status === 'overtime'
-          ? 'Overtime'
-          : 'No Punch';
-  const hoverDeltaText = !hoverHasPunch
-    ? '-'
-    : hoverPerf.extraMin > 0
-      ? `+${fmtDur(hoverPerf.extraMin)} overtime`
-      : hoverPerf.shortMin > 0
-        ? `-${fmtDur(hoverPerf.shortMin)} shortfall`
-        : 'On target';
-  const hoverStatusBadge = hoverMatrixCell
-    ? (hoverMatrixCell.detail.rec || hoverMatrixCell.status === 'Absent' || hoverMatrixCell.detail.label !== 'Absent'
-        ? hoverMatrixCell.detail.label
-        : hoverMatrixCell.status)
-    : '';
+  async function retryBranchRefresh(): Promise<void> {
+    if (savingBranch) return;
+    try {
+      setSavingBranch(true);
+      await reloadStores();
+      setBranchRefreshRetryOnly(false);
+      setNewBranch('');
+      setAddBranchOpen(false);
+      setInlineErr(p => ({ ...p, branch: undefined }));
+    } catch (caught) {
+      setInlineErr(p => ({ ...p, branch: staffErrorMessage(caught) }));
+    } finally {
+      setSavingBranch(false);
+    }
+  }
+
+  async function handleAddBranch(): Promise<void> {
+    if (savingBranch) return;
+    if (branchRefreshRetryOnly) {
+      await retryBranchRefresh();
+      return;
+    }
+    const name = newBranch.trim();
+    if (!name) { setInlineErr(p => ({ ...p, branch: 'Enter a branch name.' })); return; }
+    if (stores.some(s => s.name.trim().toLowerCase() === name.toLowerCase())) {
+      setInlineErr(p => ({ ...p, branch: `"${name}" already exists.` }));
+      return;
+    }
+    try {
+      setSavingBranch(true);
+      const created = await createBranch({ name });
+      set('branchId', created.id);
+      setNewBranch('');
+      setAddBranchOpen(false);
+      setBranchRefreshRetryOnly(false);
+      setInlineErr(p => ({ ...p, branch: undefined }));
+    } catch (caught) {
+      if (caught instanceof StoreRefreshError) {
+        set('branchId', caught.createdStore.id);
+        setBranchRefreshRetryOnly(true);
+      }
+      setInlineErr(p => ({ ...p, branch: staffErrorMessage(caught) }));
+    } finally {
+      setSavingBranch(false);
+    }
+  }
+  async function handleAddDept(): Promise<void> {
+    const name = newDept.trim();
+    if (!name) { setInlineErr(p => ({ ...p, dept: 'Enter a department name.' })); return; }
+    if (departments.some(d => d.name.toLowerCase() === name.toLowerCase())) {
+      setInlineErr(p => ({ ...p, dept: `"${name}" already exists.` }));
+      return;
+    }
+    try {
+      await saveDepartment({ id: 'd' + Date.now().toString(36), name, headId: '', active: true });
+      set('dept', name);
+      setNewDept('');
+      setInlineErr(p => ({ ...p, dept: undefined }));
+      setAddDeptOpen(false);
+    } catch (caught) {
+      setInlineErr(p => ({ ...p, dept: staffErrorMessage(caught) }));
+    }
+  }
+
+  async function handleAddRole(): Promise<void> {
+    const name = newRole.trim();
+    if (!name) { setInlineErr(p => ({ ...p, role: 'Enter a role name.' })); return; }
+    if (roles.some(r => r.name.toLowerCase() === name.toLowerCase())) {
+      setInlineErr(p => ({ ...p, role: `"${name}" already exists.` }));
+      return;
+    }
+    try {
+      await saveRole({ id: 'r' + Date.now().toString(36), name, crmAccess: newRoleCrm, active: true });
+      set('role', name);
+      setNewRole('');
+      setInlineErr(p => ({ ...p, role: undefined }));
+      setAddRoleOpen(false);
+    } catch (caught) {
+      setInlineErr(p => ({ ...p, role: staffErrorMessage(caught) }));
+    }
+  }
+
+  async function handleSave(): Promise<void> {
+    if (saving) return;
+    const errs = validateAll(f);
+    setFieldErrors(errs);
+    const errList = Object.entries(errs);
+    if (errList.length > 0) {
+      setError(`Please fix ${errList.length} highlighted field${errList.length > 1 ? 's' : ''} before saving.`);
+      const firstKey = errList[0][0];
+      requestAnimationFrame(() => {
+        const el = bodyRef.current?.querySelector(`[data-field="${firstKey}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      return;
+    }
+    setError('');
+    setSaving(true);
+    try {
+      await onSave({ ...f, code: f.code.trim().toUpperCase(), ifsc: f.ifsc.trim().toUpperCase() });
+    } catch (caught) {
+      setError(staffErrorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const errMsg = (k: FieldKey): ReactNode =>
+    fieldErrors[k] ? <span className="staff-fld-err" role="alert">{fieldErrors[k]}</span> : null;
+  const cls = (k: FieldKey): string => (fieldErrors[k] ? 'is-invalid' : '');
 
   return (
-    <>
-      {isMonthLocked(db, activeMonthKey) && (
-        <LockedBanner
-          month={activeMonthKey}
-          onUnlock={reason => {
-            void persistAttendanceAction(
-              () => updateMonthLock(activeMonthKey, { month: activeMonthKey, locked: false, reason }).then(() => undefined),
-              reload,
-              onNotify,
-              `Attendance period unlocked: ${activeMonthKey}`,
-              'Failed to unlock attendance period.',
-            );
-          }}
-        />
-      )}
-
-      <Card>
-        <form className="att-matrix-toolbar" onSubmit={handleApplyFilters}>
-          <Fld label="Month">
-            <input
-              type="month"
-              value={draft.month}
-              aria-label="Filter by month"
-              onChange={e => {
-                const mVal = e.target.value;
-                if (!mVal) return;
-                const [fDate, tDate] = monthRange(`${mVal}-01`);
-                setDraft(prev => ({ ...prev, month: mVal, from: fDate, to: tDate }));
-              }}
-            />
-          </Fld>
-          <Fld label="From Date">
-            <input
-              type="date"
-              value={draft.from}
-              aria-label="From date"
-              onChange={e => {
-                const v = e.target.value;
-                if (!v) return;
-                setDraft(prev => ({ ...prev, from: v, month: v.slice(0, 7), to: prev.to < v ? v : prev.to }));
-              }}
-            />
-          </Fld>
-          <Fld label="To Date">
-            <input
-              type="date"
-              value={draft.to}
-              min={draft.from}
-              aria-label="To date"
-              onChange={e => {
-                const v = e.target.value;
-                if (!v) return;
-                setDraft(prev => ({ ...prev, to: v, from: prev.from > v ? v : prev.from }));
-              }}
-            />
-          </Fld>
-          <Fld label="Branch">
-            <StaffSelect
-              value={draft.branch}
-              aria-label="Filter by branch"
-              onChange={v => setDraft(prev => ({ ...prev, branch: v }))}
-              options={[
-                { value: '', label: 'All branches' },
-                ...permittedBranches.map(b => ({ value: b.id, label: b.name })),
-              ]}
-            />
-          </Fld>
-          <Fld label="Status">
-            <StaffSelect
-              value={draft.status}
-              aria-label="Filter by attendance status"
-              onChange={v => setDraft(prev => ({ ...prev, status: v }))}
-              options={[
-                { value: '', label: 'All statuses' },
-                { value: 'Present', label: 'Present' },
-                { value: 'Absent', label: 'Absent' },
-                { value: 'Half-day', label: 'Half-day' },
-                { value: 'No Entry', label: 'No Entry' },
-              ]}
-            />
-          </Fld>
-          <label className="att-fld att-matrix-search-fld">
-            <span>Search</span>
-            <div className="att-matrix-search">
-              <Icon name="search" size={14} />
-              <input
-                type="search"
-                value={draft.search}
-                onChange={e => setDraft(prev => ({ ...prev, search: e.target.value }))}
-                placeholder="Search by ID or name"
-                aria-label="Search employees by ID or name"
-              />
-            </div>
-          </label>
-          <div className="att-matrix-action-row">
-            <div className="att-matrix-actions">
-              <button type="submit" className="primary">
-                Apply
-              </button>
-              <button type="button" className="mini att-reset-btn" onClick={handleResetFilters}>
-                <Icon name="reset" size={14} /> Reset
-              </button>
-            </div>
-            {matrixCols.control}
-          </div>
-        </form>
-
-        <div className="att-legend-bar" aria-label="Attendance status legend">
-          <span className="att-legend-lbl">Legend:</span>
-          <span className="att-leg-pill present"><strong>X</strong> Present</span>
-          <span className="att-leg-pill absent"><strong>A</strong> Absent</span>
-          <span className="att-leg-pill half"><strong>/</strong> Half-day</span>
-          <span className="att-leg-pill empty"><strong>—</strong> No Entry</span>
+    <div
+      className="att-modal-overlay att-view-modal-overlay"
+      onClick={onCancel}
+      role="dialog"
+      aria-modal="true"
+      aria-label={initial ? `Edit ${initial.name}` : 'Add Employee'}
+    >
+      <div className="att-modal staff-emp-modal staff-emp-dialog" onClick={e => e.stopPropagation()}>
+        <div className="att-modal-head">
+          <h3>{initial ? `${t('staff_edit_employee', 'Edit Employee')} · ${initial.name}` : t('staff_add_employee', 'Add Employee')}</h3>
+          <button type="button" className="att-modal-close" onClick={onCancel} aria-label="Close">
+            <Icon name="close" size={16} />
+          </button>
         </div>
 
-        {canBulkMark && (
-          <div className="att-bulk-bar">
-            <label className="att-check-all">
-              <input
-                type="checkbox"
-                checked={markableRowIds.length > 0 && markableRowIds.every(id => activeSelected.includes(id))}
-                onChange={e => setSelected(e.target.checked ? markableRowIds : [])}
+        <div className="att-modal-body" ref={bodyRef}>
+          <div className="staff-modal-banner">
+            Personal details, job assignment, documents, salary, PF/ESI, bank &amp; UPI details, and CRM access.{' '}
+            <strong>Fields in bold with <span className="staff-req-mark">*</span> are required.</strong>
+          </div>
+
+          <h4 className="staff-sec-head first">{t('staff_sec_personal', '01 · Personal Details')}</h4>
+          <div className="staff-modal-grid">
+            <div className="staff-field-wrap" data-field="code">
+              <StaffFld label="Employee ID" required>
+                <input className={cls('code')} value={f.code} readOnly={!!initial} onChange={e => set('code', e.target.value)} onBlur={() => blurCheck('code')} placeholder="EMP-001" />
+              </StaffFld>
+              {errMsg('code')}
+            </div>
+            <div className="staff-field-wrap" data-field="name">
+              <StaffFld label="Full Name" required>
+                <input autoFocus={typeof window !== 'undefined' && window.innerWidth > 768} className={cls('name')} placeholder="Full name" value={f.name} onChange={e => set('name', e.target.value)} onBlur={() => blurCheck('name')} />
+              </StaffFld>
+              {errMsg('name')}
+            </div>
+            <div className="staff-field-wrap" data-field="phone">
+              <StaffFld label="Mobile Number" required>
+                <input className={cls('phone')} maxLength={16} inputMode="numeric" placeholder="10-digit mobile number" value={f.phone} onChange={e => set('phone', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('phone')} />
+              </StaffFld>
+              {errMsg('phone')}
+            </div>
+            <div className="staff-field-wrap" data-field="email">
+              <StaffFld label="Email ID">
+                <input className={cls('email')} type="email" placeholder="name@example.com" value={f.email} onChange={e => set('email', e.target.value)} onBlur={() => blurCheck('email')} />
+              </StaffFld>
+              {errMsg('email')}
+            </div>
+            <div className="staff-field-wrap" data-field="dob">
+              <StaffFld label="Date of Birth">
+                <input
+                  className={cls('dob')}
+                  type="date"
+                  value={f.dob} min={minDob()} max={maxDob()}
+                  onChange={e => set('dob', e.target.value)}
+                  onBlur={() => blurCheck('dob')}
+                />
+              </StaffFld>
+              {errMsg('dob')}
+            </div>
+            <StaffFld label="Gender">
+              <StaffSelect
+                value={f.gender}
+                onChange={v => set('gender', v)}
+                placeholder="Select gender"
+                options={['Male', 'Female', 'Other']}
+                aria-label="Gender"
               />
-              <span>Select all ({activeSelected.length} selected)</span>
-            </label>
-            <div className="att-inline">
-              <label className="att-bulk-date">
-                <span>Date</span>
-                <input type="date" value={bulkDate} onChange={e => setBulkDate(e.target.value)} aria-label="Bulk attendance date" />
-              </label>
-              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked || bulkSaving} onClick={() => handleBulkMark('Present')}>Mark Present</button>
-              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked || bulkSaving} onClick={() => handleBulkMark('Absent')}>Mark Absent</button>
-              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked || bulkSaving} onClick={() => handleBulkMark('Half-day', 'First-half')}>First Half</button>
-              <button type="button" className="mini" disabled={!activeSelected.length || isBulkLocked || bulkSaving} onClick={() => handleBulkMark('Half-day', 'Second-half')}>Second Half</button>
+            </StaffFld>
+            <StaffFld label="Address">
+              <input placeholder="Residential address" value={f.address} onChange={e => set('address', e.target.value)} />
+            </StaffFld>
+            <StaffFld label="Referred Person Name">
+              <input placeholder="Referral name" value={f.refName ?? ''} onChange={e => set('refName', e.target.value)} />
+            </StaffFld>
+            <div className="staff-field-wrap" data-field="refPhone">
+              <StaffFld label="Referred Person Contact Number">
+                <input className={cls('refPhone')} maxLength={16} inputMode="numeric" placeholder="10-digit contact number" value={f.refPhone ?? ''} onChange={e => set('refPhone', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('refPhone')} />
+              </StaffFld>
+              {errMsg('refPhone')}
+            </div>
+            <div className="staff-field-wrap" data-field="emergencyName">
+              <StaffFld label="Emergency Contact Person">
+                <input className={cls('emergencyName')} maxLength={60} placeholder="Contact person's name" value={f.emergencyName} onChange={e => set('emergencyName', e.target.value)} onBlur={() => blurCheck('emergencyName')} />
+              </StaffFld>
+              {errMsg('emergencyName')}
+            </div>
+            <div className="staff-field-wrap" data-field="emergencyPhone">
+              <StaffFld label="Emergency Contact Number">
+                <input className={cls('emergencyPhone')} maxLength={16} inputMode="numeric" placeholder="10-digit contact number" value={f.emergencyPhone} onChange={e => set('emergencyPhone', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('emergencyPhone')} />
+              </StaffFld>
+              {errMsg('emergencyPhone')}
             </div>
           </div>
-        )}
 
-        <Tbl
-          key={`${applied.from}-${applied.to}-${applied.branch}-${applied.status}-${applied.search}-${resetCount}`}
-          className={`att-matrix${canEditAttendance ? '' : ' att-matrix-ro'}`}
-          head={matrixHead}
-          visibleIndices={matrixCols.visibleIndices}
-          tableStyle={matrixTableStyle}
-          colClassName={(colIdx, label) => {
-            if (colIdx >= dateStartIdx) return 'att-mdate-col';
-            if (canEditAttendance && colIdx === 0) return 'att-mchk-col';
-            if (label === 'Employee') return 'att-mname-col';
-            return 'att-mmeta-col';
-          }}
-          renderHead={(label, colIdx) => {
-            if (colIdx < dateStartIdx) return label;
-            const isoDate = dates[colIdx - dateStartIdx];
-            if (!isoDate) return label;
-            const { day, weekday } = formatMatrixDateHeader(isoDate);
-            return (
-              <span className="att-mdate-hdr" title={label}>
-                <strong>{day}</strong>
-                <small>{weekday}</small>
-              </span>
-            );
-          }}
-          empty="No employees match the selected filters."
-          rows={filteredEmps.map(e => {
-            const rowPermitted = canEditAttendance && canMarkEmp(e);
-            const empPeriod = summary(db, e, applied.from, applied.to);
-            const refDate = applied.from === applied.to
-              ? applied.from
-              : (today >= applied.from && today <= applied.to ? today : applied.to);
-            const refDay = dayStatus(db, e, refDate);
-            // Do not auto-mark unmarked employees as Absent; only explicit records/leaves/holidays/week-offs carry a status.
-            const rowStatusLabel = (!refDay.rec && refDay.label === 'Absent') ? 'No Entry' : refDay.label;
-            const empShift = shiftOf(db, e);
-            const empReqMin = requiredShiftMinutes(db, e);
-            const dateCells = dates.map(d => {
-              const cell = getMatrixCellStatus(db, e, d, today);
-              const isSelectedCell = activeCell?.empId === e.id && activeCell?.date === d;
-              const rec = cell.detail.rec;
-              const hasPunch = Boolean(rec?.in && rec?.out);
-              const perf = cell.tone === 'present' && hasPunch && rec
-                ? performanceFor(calc(rec, empShift, db.settings).worked, empReqMin, true)
-                : null;
-              const perfCls = perf && perf.status !== 'none' ? ` att-perf-${perf.status}` : '';
-              const isHoverTarget = hoverCell?.empId === e.id && hoverCell?.date === d;
+          <h4 className="staff-sec-head">{t('staff_sec_job', '02 · Job Details')}</h4>
+          <div className="staff-modal-grid">
+            <div className="staff-field-wrap" data-field="dept">
+              <StaffFld label="Department" required>
+                <StaffSelect
+                  className={cls('dept')}
+                  value={f.dept}
+                  onChange={v => set('dept', v)}
+                  onBlur={() => blurCheck('dept')}
+                  placeholder="Select department"
+                  options={[...new Set([...departments.map(d => d.name), ...(f.dept ? [f.dept] : [])])]}
+                  aria-label="Department"
+                />
+              </StaffFld>
+              {errMsg('dept')}
+              {addDeptOpen ? (
+                <>
+                  <div className="staff-inline-add">
+                    <input className={inlineErr.dept ? 'is-invalid' : ''} value={newDept} onChange={e => { setNewDept(e.target.value); setInlineErr(p => ({ ...p, dept: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleAddDept(); } }} placeholder="New department" />
+                    <button type="button" className="mini on" onClick={() => { void handleAddDept(); }}>Add</button>
+                    <button type="button" className="mini cancel" onClick={() => { setAddDeptOpen(false); setInlineErr(p => ({ ...p, dept: undefined })); }}>Cancel</button>
+                  </div>
+                  {inlineErr.dept && <span className="staff-fld-err" role="alert">{inlineErr.dept}</span>}
+                </>
+              ) : (
+                <button type="button" className="mini" style={{ marginTop: 6, alignSelf: 'flex-start' }} onClick={() => setAddDeptOpen(true)}>+ Add Department</button>
+              )}
+            </div>
+
+            <div className="staff-field-wrap" data-field="role">
+              <StaffFld label="Role" required>
+                <StaffSelect
+                  className={cls('role')}
+                  value={f.role}
+                  onChange={v => set('role', v)}
+                  onBlur={() => blurCheck('role')}
+                  placeholder="Select role"
+                  options={[...new Set([...roles.filter(r => r.active).map(r => r.name), ...(f.role ? [f.role] : [])])]}
+                  aria-label="Role"
+                />
+              </StaffFld>
+              {errMsg('role')}
+              {addRoleOpen ? (
+                <>
+                  <div className="staff-inline-add">
+                    <input className={inlineErr.role ? 'is-invalid' : ''} value={newRole} onChange={e => { setNewRole(e.target.value); setInlineErr(p => ({ ...p, role: undefined })); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleAddRole(); } }} placeholder="New role" />
+                    <StaffSelect
+                      size="sm"
+                      value={newRoleCrm}
+                      onChange={v => setNewRoleCrm(v as CrmLevel)}
+                      options={[
+                        { value: 'None', label: 'CRM: None' },
+                        { value: 'Limited', label: 'CRM: Limited' },
+                        { value: 'Full', label: 'CRM: Full' },
+                      ]}
+                      aria-label="Default CRM access"
+                    />
+                    <button type="button" className="mini on" onClick={() => { void handleAddRole(); }}>Add</button>
+                    <button type="button" className="mini cancel" onClick={() => { setAddRoleOpen(false); setInlineErr(p => ({ ...p, role: undefined })); }}>Cancel</button>
+                  </div>
+                  {inlineErr.role && <span className="staff-fld-err" role="alert">{inlineErr.role}</span>}
+                </>
+              ) : (
+                <button type="button" className="mini" style={{ marginTop: 6, alignSelf: 'flex-start' }} onClick={() => setAddRoleOpen(true)}>+ Add Role</button>
+              )}
+            </div>
+
+            <div className="staff-field-wrap" data-field="branchId">
+              <StaffFld label="Branch" required>
+                <StaffSelect
+                  className={cls('branchId')}
+                  value={f.branchId}
+                  onChange={v => set('branchId', v)}
+                  onBlur={() => blurCheck('branchId')}
+                  placeholder="Select branch"
+                  options={stores.map(store => ({ value: store.id, label: store.name }))}
+                  aria-label="Branch"
+                />
+              </StaffFld>
+              {errMsg('branchId')}
+              {f.branchId && !isUuid(f.branchId) && (
+                <span className="staff-fld-err" role="alert">Current branch is not a valid backend store. Select a store.</span>
+              )}
+              {addBranchOpen ? (
+                <div className="staff-addrow" style={{ flexWrap: 'wrap' }}>
+                  <input placeholder="Branch name *" value={newBranch} disabled={branchRefreshRetryOnly} onChange={e => { setNewBranch(e.target.value); setInlineErr(p => ({ ...p, branch: undefined })); }} aria-label="New branch name" />
+                  <button type="button" className="mini on" disabled={savingBranch} onClick={() => { void handleAddBranch(); }}>{savingBranch ? 'Saving...' : branchRefreshRetryOnly ? 'Retry Refresh' : 'Save Branch'}</button>
+                  <button type="button" className="mini cancel" disabled={savingBranch} onClick={() => { setAddBranchOpen(false); setNewBranch(''); setBranchRefreshRetryOnly(false); setInlineErr(p => ({ ...p, branch: undefined })); }}>Cancel</button>
+                  {inlineErr.branch && <span className="staff-fld-err" role="alert" style={{ width: '100%' }}>{inlineErr.branch}</span>}
+                </div>
+              ) : (
+                <button type="button" className="mini" style={{ marginTop: 6, alignSelf: 'flex-start' }} onClick={() => { setNewBranch(''); setBranchRefreshRetryOnly(false); setInlineErr(p => ({ ...p, branch: undefined })); setAddBranchOpen(true); }}>+ Add Branch</button>
+              )}
+            </div>
+
+            <StaffFld label="Shift">
+              <StaffSelect
+                value={f.shiftId ?? ''}
+                onChange={v => set('shiftId', v)}
+                placeholder="Not assigned"
+                options={db.shifts.map(s => ({ value: s.id, label: `${s.name} (${s.start}-${s.end})` }))}
+                aria-label="Shift"
+              />
+            </StaffFld>
+
+            <StaffFld label="Joining Date">
+              <input type="date" value={f.joinDate} onChange={e => set('joinDate', e.target.value)} />
+            </StaffFld>
+            <StaffFld label="Employment Type">
+              <StaffSelect
+                value={f.employmentType}
+                onChange={v => set('employmentType', v as EmploymentType)}
+                options={EMPLOYMENT_TYPES}
+                aria-label="Employment Type"
+              />
+            </StaffFld>
+            <StaffFld label="Employee Status" required>
+              <StaffSelect
+                value={f.status}
+                onChange={v => set('status', v as StaffStatus)}
+                options={['Active', 'Probation', 'On Leave', 'Inactive']}
+                aria-label="Employee Status"
+              />
+            </StaffFld>
+
+            <div className="wide">
+              <StaffFld label="Working Experience / Previous Work History">
+                <textarea rows={2} placeholder="Previous company, role and experience" value={f.workHistory ?? ''} onChange={e => set('workHistory', e.target.value)} />
+              </StaffFld>
+            </div>
+          </div>
+
+          <h4 className="staff-sec-head">{t('staff_sec_docs', '03 · Documents')}</h4>
+          <div className="staff-doc-grid">
+            {DOC_TYPES.map(d => {
+              const doc = f.documents.find(x => x.type === d.type);
+              const hasFile = Boolean(doc?.fileName);
+              const dKey = docFieldKey(d.type);
+              const docErr = d.required ? fieldErrors[dKey] : undefined;
               return (
-                <button
-                  key={`${e.id}-${d}`}
-                  type="button"
-                  className={`att-mcell t-${cell.tone}${perfCls}${isSelectedCell || isHoverTarget ? ' active' : ''}`}
-                  onPointerDown={ev => {
-                    lastPointerTypeRef.current = ev.pointerType || 'mouse';
-                  }}
-                  onMouseEnter={ev => {
-                    if (lastPointerTypeRef.current === 'touch') return;
-                    clearHoverHideTimer();
-                    showHoverForElement(ev.currentTarget, e.id, d, false);
-                  }}
-                  onMouseLeave={() => {
-                    if (lastPointerTypeRef.current === 'touch') return;
-                    clearHoverHideTimer();
-                    hoverHideTimerRef.current = window.setTimeout(() => {
-                      setHoverCell(cur => (cur?.empId === e.id && cur?.date === d && !cur.touchPreview ? null : cur));
-                    }, 60);
-                  }}
-                  onFocus={ev => {
-                    if (lastPointerTypeRef.current === 'touch') return;
-                    clearHoverHideTimer();
-                    showHoverForElement(ev.currentTarget, e.id, d, false);
-                  }}
-                  onBlur={() => {
-                    clearHoverHideTimer();
-                    setHoverCell(cur => (cur?.empId === e.id && cur?.date === d && !cur.touchPreview ? null : cur));
-                  }}
-                  onClick={ev => {
-                    if (lastPointerTypeRef.current === 'touch') {
-                      const alreadyPreviewing = hoverCell?.empId === e.id && hoverCell?.date === d && hoverCell.touchPreview;
-                      if (!alreadyPreviewing) {
-                        showHoverForElement(ev.currentTarget, e.id, d, true);
-                        return;
-                      }
-                    }
-                    setHoverCell(null);
-                    openCellDetail(e.id, d);
-                  }}
-                  aria-label={`${e.name} (${e.code?.trim() || e.id}), ${formatDateDDMMYYYY(d)}: ${cell.status}`}
+                <div
+                  key={d.type}
+                  data-field={d.required ? dKey : undefined}
+                  className={`staff-doc-card${docErr ? ' is-invalid' : ''}`}
                 >
-                  {cell.symbol}
-                </button>
+                  <div className="staff-doc-card-head">
+                    <b>{d.type}</b>
+                    <div className="att-inline">
+                      <span className={`att-badge ${d.required ? 't-pending' : ''}`}>{d.required ? 'Required' : 'Optional'}</span>
+                      <span className={`att-badge ${hasFile ? 't-present' : ''}`}>{hasFile ? 'Uploaded' : 'Empty'}</span>
+                    </div>
+                  </div>
+                  <div className="staff-doc-upload">
+                    <label className="mini">
+                      <Icon name="upload" size={13} />
+                      {hasFile ? 'Replace' : 'Upload'}
+                      <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" onChange={e => { void pickFile(d.type, e.target.files?.[0]); e.target.value = ''; }} />
+                    </label>
+                    <span className={`staff-doc-name${hasFile ? ' has' : ''}`} title={doc?.fileName || 'No file chosen'}>
+                      {doc?.fileName || 'No file chosen'}
+                    </span>
+                    {hasFile && (
+                      <button type="button" className="mini no" onClick={() => setDoc(d.type, { fileName: '', dataUrl: '', storedFileId: undefined })} title="Remove file" aria-label={`Remove ${d.type}`}>
+                        <Icon name="close" size={12} />
+                      </button>
+                    )}
+                  </div>
+                  {docErr && <span className="staff-fld-err" role="alert">{docErr}</span>}
+                  <Fld label="Expiry date (if any)">
+                    <div className="staff-doc-expiry-wrap">
+                      <input type="date" value={doc?.expiry ?? ''} onChange={e => setDoc(d.type, { expiry: e.target.value })} />
+                      {doc?.expiry && (
+                        <button
+                          type="button"
+                          className="mini cancel staff-doc-expiry-clear"
+                          onClick={() => setDoc(d.type, { expiry: '' })}
+                          title={`Clear ${d.type} expiry date`}
+                          aria-label={`Clear ${d.type} expiry date`}
+                        >
+                          <Icon name="close" size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </Fld>
+                </div>
               );
-            });
-            const baseCells: ReactNode[] = [
-              <span key={`${e.id}-emp`} className="att-emp-cell" data-emp-id={e.code?.trim() || e.id}>
-                <strong>{e.name}</strong>
-                <span>{e.dept}</span>
-              </span>,
-              <span key={`${e.id}-branch`} className="att-matrix-text">{branchName(db, e.branchId)}</span>,
-              <span key={`${e.id}-shift`} className="att-matrix-text">{shiftOf(db, e).name}</span>,
-              <span key={`${e.id}-status`} className="att-matrix-text"><Badge t={rowStatusLabel} /></span>,
-              <span key={`${e.id}-hours`} className="att-matrix-text num">{empPeriod.worked > 0 ? hm(empPeriod.worked) : '-'}</span>,
-              ...dateCells,
-            ];
-            if (!canEditAttendance) return baseCells;
-            return [
-              <input
-                key={`${e.id}-chk`}
-                type="checkbox"
-                disabled={!rowPermitted}
-                checked={rowPermitted && activeSelected.includes(e.id)}
-                onChange={() => toggleSelect(e.id)}
-                aria-label={`Select ${e.name}`}
-              />,
-              ...baseCells,
-            ];
-          })}
-        />
-      </Card>
+            })}
+          </div>
+          <p className="att-note" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
+            Files are uploaded to the Staff API and linked to this employee (up to 800 KB per file).
+            {(() => {
+              const missingReq = DOC_TYPES.filter(d => d.required && !f.documents.find(x => x.type === d.type)?.fileName).map(d => d.type);
+              return missingReq.length > 0 ? ` Pending required: ${missingReq.join(', ')}.` : '';
+            })()}
+          </p>
 
-      {hoverCell && hoverEmp && hoverMatrixCell && hoverShift && !activeCell && (
-        <div
-          ref={hoverCardRef}
-          className={`att-mhover${hoverCell.touchPreview ? ' is-interactive' : ''}`}
-          role="status"
-          aria-live="polite"
-          style={{ top: hoverCell.top, left: hoverCell.left }}
-          onMouseEnter={clearHoverHideTimer}
-          onMouseLeave={() => {
-            if (!hoverCell.touchPreview) setHoverCell(null);
-          }}
-        >
-          <div className="att-mhover-head">
-            <div className="att-mhover-emp">
-              <span className="att-mhover-ico"><Icon name="daily" size={14} /></span>
-              <div className="att-mhover-emp-meta">
-                <strong>{hoverEmp.name}</strong>
-                <span>{hoverEmp.code?.trim() || '-'} • {hoverEmp.dept}</span>
+          <h4 className="staff-sec-head">{t('staff_sec_salary', '04 · Salary & Bank Details')}</h4>
+          <div className="staff-subsec">Salary Settings</div>
+          <div className="staff-modal-grid">
+            <StaffFld label="Salary Type" required>
+              <StaffSelect
+                value={f.salaryType}
+                onChange={v => set('salaryType', v as SalaryType)}
+                options={SALARY_TYPES}
+                aria-label="Salary Type"
+              />
+            </StaffFld>
+            <div className="staff-field-wrap" data-field="baseSalary">
+              <StaffFld label={`Salary Amount (${currencySymbol})`} required>
+                <input
+                  className={cls('baseSalary')}
+                  type="number"
+                  min={0}
+                  placeholder="Enter salary amount"
+                  value={salaryInput}
+                  onChange={e => {
+                    const raw = e.target.value;
+                    setSalaryInput(raw);
+                    set('baseSalary', raw.trim() === '' ? 0 : Number(raw), raw);
+                  }}
+                  onBlur={() => blurCheck('baseSalary')}
+                />
+              </StaffFld>
+              {errMsg('baseSalary')}
+            </div>
+<StaffFld label="Pay Mode">
+                <StaffSelect
+                  value={f.payMode ?? 'Bank Transfer'}
+                  onChange={v => set('payMode', v)}
+                  options={PAY_MODES}
+                  aria-label="Pay Mode"
+                />
+              </StaffFld>
+                        <div className="staff-field-wrap" data-field="weekWorkingDaysDivisor">
+              <StaffFld label="Week Working Days Divisor">
+                <input className={cls('weekWorkingDaysDivisor')} type="number" min={1} value={f.weekWorkingDaysDivisor ?? 6} onChange={e => set('weekWorkingDaysDivisor', Number(e.target.value))} onBlur={() => blurCheck('weekWorkingDaysDivisor')} />
+              </StaffFld>
+              {errMsg('weekWorkingDaysDivisor')}
+            </div>
+            <div className="staff-field-wrap" data-field="otRate">
+              <StaffFld label={`Overtime Rate (per hour ${currencySymbol})`}>
+                <input className={cls('otRate')} type="number" min={0} value={f.otRate ?? 0} onChange={e => set('otRate', Number(e.target.value))} onBlur={() => blurCheck('otRate')} />
+              </StaffFld>
+              {errMsg('otRate')}
+            </div>
+            <div className="staff-field-wrap" data-field="otMultiplier">
+              <StaffFld label="Overtime Multiplier">
+                <input className={cls('otMultiplier')} type="number" min={0} step="0.01" value={f.otMultiplier ?? 1.5} onChange={e => set('otMultiplier', Number(e.target.value))} onBlur={() => blurCheck('otMultiplier')} />
+              </StaffFld>
+              {errMsg('otMultiplier')}
+            </div>
+            <div className="staff-field-wrap" data-field="allowance">
+              <StaffFld label={`Default Allowance (${currencySymbol})`}>
+                <input
+                  className={cls('allowance')}
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Enter allowance amount"
+                  value={allowanceInput}
+                  onChange={e => {
+                    const raw = e.target.value.replace(/,/g, '');
+                    if (!/^\d*\.?\d{0,2}$/.test(raw)) return;
+                    setAllowanceInput(raw);
+                    set('allowance', Number(raw) || 0);
+                  }}
+                  onBlur={() => blurCheck('allowance')}
+                />
+              </StaffFld>
+              {errMsg('allowance')}
+            </div>
+            <div className="staff-field-wrap" data-field="pfPercent">
+              <StaffFld label="Default PF (%)">
+                <input className={cls('pfPercent')} type="number" min={0} max={100} step="0.01" value={f.pfPercent ?? 12} onChange={e => set('pfPercent', Number(e.target.value))} onBlur={() => blurCheck('pfPercent')} />
+              </StaffFld>
+              {errMsg('pfPercent')}
+            </div>
+            <div className="staff-field-wrap" data-field="esiPercent">
+              <StaffFld label="Default ESI (%)">
+                <input className={cls('esiPercent')} type="number" min={0} max={100} step="0.01" value={f.esiPercent ?? 0.75} onChange={e => set('esiPercent', Number(e.target.value))} onBlur={() => blurCheck('esiPercent')} />
+              </StaffFld>
+              {errMsg('esiPercent')}
+            </div>
+          </div>
+
+<div className="staff-subsec">PF &amp; ESI Details</div>
+          <div className="staff-modal-grid">
+            <StaffFld label="PF Applicable">
+              <StaffSelect
+                value={f.pfApplicable ?? 'No'}
+                onChange={v => set('pfApplicable', v as 'Yes' | 'No')}
+                options={['No', 'Yes']}
+                aria-label="PF Applicable"
+              />
+            </StaffFld>
+            <div className="staff-field-wrap" data-field="pfUan">
+              <StaffFld label="UAN Number" required={f.pfApplicable === 'Yes'}>
+                <input className={cls('pfUan')} maxLength={12} inputMode="numeric" placeholder="12-digit UAN number" value={f.pfUan ?? ''} onChange={e => set('pfUan', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('pfUan')} />
+              </StaffFld>
+              {errMsg('pfUan')}
+            </div>
+            <StaffFld label="PF Member / Account ID">
+              <input placeholder="PF member ID" value={f.pfMemberId ?? ''} onChange={e => set('pfMemberId', e.target.value)} />
+            </StaffFld>
+            <StaffFld label="ESI Applicable">
+              <StaffSelect
+                value={f.esiApplicable ?? 'No'}
+                onChange={v => set('esiApplicable', v as 'Yes' | 'No')}
+                options={['No', 'Yes']}
+                aria-label="ESI Applicable"
+              />
+            </StaffFld>
+            <div className="staff-field-wrap" data-field="esiNumber">
+              <StaffFld label="ESI Number" required={f.esiApplicable === 'Yes'}>
+                <input className={cls('esiNumber')} maxLength={17} inputMode="numeric" placeholder="10–17 digit ESI number" value={f.esiNumber ?? ''} onChange={e => set('esiNumber', e.target.value.replace(/\D/g, ''))} onBlur={() => blurCheck('esiNumber')} />
+              </StaffFld>
+              {errMsg('esiNumber')}
+            </div>
+          </div>
+
+          <div className="staff-subsec">Bank &amp; UPI Payment Details</div>
+          <div className="staff-modal-grid">
+            <div className="staff-field-wrap" data-field="bankName">
+              <StaffFld label="Bank Name">
+                <input className={cls('bankName')} placeholder="Bank name" value={f.bankName} onChange={e => set('bankName', e.target.value)} onBlur={() => blurCheck('bankName')} />
+              </StaffFld>
+              {errMsg('bankName')}
+            </div>
+            <StaffFld label="Account Holder Name">
+              <input placeholder="Name as per bank account" value={f.accountHolder ?? ''} onChange={e => set('accountHolder', e.target.value)} />
+            </StaffFld>
+            <div className="staff-field-wrap" data-field="accountNo">
+              <StaffFld label="Bank Account Number">
+                <div className="staff-secret-row">
+                  <input
+                    className={cls('accountNo')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    readOnly={Boolean(initial?.accountNo) && isMaskedAcc(f.accountNo) && !editingMaskedAcc}
+                    placeholder={editingMaskedAcc && initial?.accountNo ? `New account no. (saved: ${initial.accountNo})` : 'Enter full account number'}
+                    value={f.accountNo}
+                    onKeyDown={e => {
+                      if (initial?.accountNo && isMaskedAcc(f.accountNo) && !editingMaskedAcc) {
+                        if (/^\d$/.test(e.key)) {
+                          e.preventDefault();
+                          setEditingMaskedAcc(true);
+                          set('accountNo', e.key);
+                        } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                          e.preventDefault();
+                          setEditingMaskedAcc(true);
+                          set('accountNo', '');
+                        }
+                      }
+                    }}
+                    onChange={e => set('accountNo', e.target.value.replace(/\D/g, ''))}
+                    onBlur={() => {
+                      if (editingMaskedAcc && !f.accountNo && initial?.accountNo && isMaskedAcc(initial.accountNo)) {
+                        setEditingMaskedAcc(false);
+                        set('accountNo', initial.accountNo);
+                      } else {
+                        blurCheck('accountNo');
+                      }
+                    }}
+                  />
+                  {Boolean(initial?.accountNo) && isMaskedAcc(initial?.accountNo) && (
+                    <button
+                      type="button"
+                      className="mini cancel staff-secret-toggle"
+                      onClick={() => {
+                        if (editingMaskedAcc) {
+                          setEditingMaskedAcc(false);
+                          set('accountNo', initial?.accountNo ?? '');
+                          setFieldErrors(prev => {
+                            const copy = { ...prev };
+                            delete copy.accountNo;
+                            return copy;
+                          });
+                        } else {
+                          setEditingMaskedAcc(true);
+                          set('accountNo', '');
+                        }
+                      }}
+                    >
+                      {editingMaskedAcc ? 'Keep saved' : 'Change'}
+                    </button>
+                  )}
+                </div>
+              </StaffFld>
+              {errMsg('accountNo')}
+            </div>
+            <div className="staff-field-wrap" data-field="ifsc">
+              <StaffFld label="IFSC Code">
+                <input className={cls('ifsc')} placeholder="IFSC code" value={f.ifsc} onChange={e => set('ifsc', e.target.value.toUpperCase())} onBlur={() => blurCheck('ifsc')} />
+              </StaffFld>
+              {errMsg('ifsc')}
+            </div>
+            <StaffFld label="Bank Branch">
+              <input placeholder="Bank branch" value={f.bankBranch ?? ''} onChange={e => set('bankBranch', e.target.value)} />
+            </StaffFld>
+            <StaffFld label="UPI App">
+              <StaffSelect
+                value={f.upiApp ?? ''}
+                onChange={v => set('upiApp', v)}
+                placeholder="Select UPI app"
+                options={UPI_APPS}
+                aria-label="UPI App"
+              />
+            </StaffFld>
+            <div className="staff-field-wrap" data-field="upiId">
+              <StaffFld label="UPI ID">
+                <input className={cls('upiId')} placeholder="name@upi" value={f.upiId ?? ''} onChange={e => set('upiId', e.target.value)} onBlur={() => blurCheck('upiId')} />
+              </StaffFld>
+              {errMsg('upiId')}
+            </div>
+            <div className="staff-field-wrap" data-field="upiMobile">
+              <StaffFld label="UPI Registered Mobile Number">
+                <input className={cls('upiMobile')} maxLength={16} inputMode="numeric" placeholder="10-digit mobile number" value={f.upiMobile ?? ''} onChange={e => set('upiMobile', cleanPhoneInput(e.target.value))} onBlur={() => blurCheck('upiMobile')} />
+              </StaffFld>
+              {errMsg('upiMobile')}
+            </div>
+          </div>
+
+          <h4 className="staff-sec-head">{t('staff_sec_crm', '05 · CRM Access')}</h4>
+          <label className="staff-check" style={{ marginBottom: f.crmAccess ? 12 : 0 }}>
+            <input type="checkbox" checked={f.crmAccess} onChange={e => set('crmAccess', e.target.checked)} />
+            <b>Allow this employee to log in to the CRM</b>
+          </label>
+          {f.crmAccess && (
+            <div className="staff-modal-grid">
+              <div className="staff-field-wrap" data-field="username">
+                <StaffFld label="Username" required>
+                  <input className={cls('username')} placeholder="CRM username" value={f.username} onChange={e => set('username', e.target.value)} onBlur={() => blurCheck('username')} />
+                </StaffFld>
+                {errMsg('username')}
               </div>
-            </div>
-            <Badge t={hoverStatusBadge} />
-          </div>
-
-          <div className="att-mhover-sub">
-            <span className="att-mhover-date">
-              <Icon name="calendarCheck" size={12} />
-              <span>{formatDateDDMMYYYY(hoverCell.date)} ({DAYS[dow(hoverCell.date)]})</span>
-            </span>
-            <span className={`att-perf-pill ${hoverPerf.status}`}>{hoverPerfLabel}</span>
-          </div>
-
-          <div className="att-mhover-prog">
-            <div className="att-work-bar" aria-hidden="true">
-              <div className={`att-work-bar-fill ${hoverPerf.status}`} style={{ width: `${hoverHasPunch ? hoverPct : 0}%` }} />
-            </div>
-            <div className="att-work-meta">
-              <span>{hoverHasPunch ? `${hoverPct}% of ${fmtDur(hoverReqMin)}` : `Target ${fmtDur(hoverReqMin)}`}</span>
-              <span className={`att-work-delta ${hoverPerf.extraMin > 0 ? 'over' : hoverPerf.shortMin > 0 ? 'under' : 'ok'}`}>
-                {hoverDeltaText}
-              </span>
-            </div>
-          </div>
-
-          <div className="att-mhover-shift">
-            <span className="att-mhover-shift-lbl"><Icon name="shifts" size={11} /> Shift:</span>
-            <strong>{hoverShift.name} ({hoverShift.start} – {hoverShift.end})</strong>
-          </div>
-
-          <div className="att-mhover-grid">
-            <div>
-              <span>Check-in</span>
-              <strong>{hoverRec?.in || '-'}</strong>
-            </div>
-            <div>
-              <span>Check-out</span>
-              <strong>{hoverRec?.out || '-'}</strong>
-            </div>
-            <div>
-              <span>Actual Hours</span>
-              <strong>{hoverHasPunch ? hm(hoverWorkedMin) : '-'}</strong>
-            </div>
-            <div>
-              <span>Target Hours</span>
-              <strong>{fmtDur(hoverReqMin)}</strong>
-            </div>
-          </div>
-
-          <div className="att-mhover-shift">
-            <span className="att-mhover-shift-lbl"><Icon name="overtime" size={11} /> Overtime:</span>
-            <strong>
-              {hoverOt && hoverOt.minutes > 0
-                ? `${hm(hoverOt.minutes)} (${hoverOt.status}${hoverOt.kind === 'req' && hoverOt.requestReason ? ` • ${hoverOt.requestReason}` : ''})`
-                : (hoverPerf.extraMin > 0 ? `+${fmtDur(hoverPerf.extraMin)}` : '0m')}
-            </strong>
-          </div>
-
-          {hoverCell.touchPreview && (
-            <div className="att-mhover-foot">
-              <button
-                type="button"
-                className="primary"
-                onClick={() => {
-                  const targetEmpId = hoverEmp.id;
-                  const targetDate = hoverCell.date;
-                  setHoverCell(null);
-                  openCellDetail(targetEmpId, targetDate);
-                }}
-              >
-                <Icon name="edit" size={12} /> View / Edit
-              </button>
-              <button type="button" className="mini" onClick={() => setHoverCell(null)}>Close</button>
+              <div className="wide">
+                <p className="att-note" style={{ marginBottom: 8 }}>Modules this employee can open:</p>
+                <div className="att-chips">
+                  {MODULES.map(m => (
+                    <label key={m} className={f.permissions.includes(m) ? 'on' : ''}>
+                      <input type="checkbox" checked={f.permissions.includes(m)} onChange={() => togglePermission(m)} />
+                      {m}
+                    </label>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
+
+          {error && <div className="staff-err" role="alert">{error}</div>}
         </div>
-      )}
 
-      {activeCell && inspectedEmp && inspectedStatus && inspectedShift && (
-        <div className="att-modal-overlay" role="dialog" aria-modal="true" aria-label="Attendance cell details" onClick={() => setActiveCell(null)}>
-          <div className="att-modal" onClick={e => e.stopPropagation()}>
-            <div className="att-modal-head">
-              <h3>{inspectedEmp.name} ({inspectedEmp.code}) — {formatDateDDMMYYYY(activeCell.date)}</h3>
-              <button type="button" className="att-modal-close" onClick={() => setActiveCell(null)} aria-label="Close details">
-                <Icon name="close" size={16} />
-              </button>
-            </div>
-            <div className="att-modal-body">
-              <div className="att-view-grid">
-                <div><span>Employee ID</span><strong>{inspectedEmp.code}</strong></div>
-                <div><span>Branch / Dept</span><strong>{branchName(db, inspectedEmp.branchId)} • {inspectedEmp.dept}</strong></div>
-                <div><span>Shift</span><strong>{inspectedShift.name} ({inspectedShift.start} – {inspectedShift.end})</strong></div>
-                <div>
-                  <span>Status</span>
-                  <strong>
-                    <Badge t={inspectedStatus.label} />
-                    {inspectedStatus.rec?.halfDayPart ? ` (${inspectedStatus.rec.halfDayPart})` : ''}
-                  </strong>
-                </div>
-                <div><span>Check-in</span><strong>{inspectedStatus.rec?.in || '-'}</strong></div>
-                <div><span>Check-out</span><strong>{inspectedStatus.rec?.out || '-'}</strong></div>
-                <div><span>Working Hours</span><strong>{inspectedCalc && inspectedStatus.rec?.out ? hm(inspectedCalc.worked) : '-'}</strong></div>
-                <div><span>Remarks</span><strong>{inspectedStatus.rec?.remarks || (inspectedStatus.leave ? inspectedStatus.leave.reason : '-')}</strong></div>
-              </div>
-
-              {canEditActiveCell && (
-                <div className="att-modal-edit">
-                  <h4>{inspectedStatus.rec ? 'Correct Attendance' : 'Mark Attendance'}</h4>
-                  {activeCellLocked && (
-                    <p className="att-note">Month {activeCell.date.slice(0, 7)} is locked. Reopen the month to save changes.</p>
-                  )}
-                  <div className="att-form">
-                    <Fld label="Status">
-                      <select value={editForm.statusOverride} disabled={activeCellLocked} onChange={e => setEditForm({ ...editForm, statusOverride: e.target.value as 'Present' | 'Absent' | 'Half-day' })}>
-                        <option value="Present">Present (X)</option>
-                        <option value="Half-day">Half-day (/)</option>
-                        <option value="Absent">Absent (A)</option>
-                      </select>
-                    </Fld>
-                    {editForm.statusOverride === 'Half-day' && (
-                      <Fld label="Half-day">
-                        <select value={editForm.halfDayPart} disabled={activeCellLocked} onChange={e => setEditForm({ ...editForm, halfDayPart: e.target.value as HalfDayPart })}>
-                          <option value="First-half">First-half</option>
-                          <option value="Second-half">Second-half</option>
-                        </select>
-                      </Fld>
-                    )}
-                    <Fld label="Check-in"><input type="time" disabled={activeCellLocked || editForm.statusOverride === 'Absent'} value={editForm.in} onChange={e => setEditForm({ ...editForm, in: e.target.value })} /></Fld>
-                    <Fld label="Check-out"><input type="time" disabled={activeCellLocked || editForm.statusOverride === 'Absent'} value={editForm.out} onChange={e => setEditForm({ ...editForm, out: e.target.value })} /></Fld>
-                    <Fld label="Break (min)"><input type="number" min={0} disabled={activeCellLocked} value={editForm.breakMin} onChange={e => setEditForm({ ...editForm, breakMin: Number(e.target.value) })} /></Fld>
-                    <Fld label="Remarks"><input disabled={activeCellLocked} value={editForm.remarks} onChange={e => setEditForm({ ...editForm, remarks: e.target.value })} placeholder="Notes" /></Fld>
-                    <Fld label={inspectedStatus.rec ? 'Correction reason *' : 'Reason'}>
-                      <input disabled={activeCellLocked} value={editForm.reason} onChange={e => setEditForm({ ...editForm, reason: e.target.value })} placeholder="Why was this updated?" />
-                    </Fld>
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="att-modal-foot">
-              <button type="button" className="mini" onClick={() => setActiveCell(null)}>Close</button>
-              {canEditActiveCell && (
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={savingCell || activeCellLocked || Boolean(inspectedStatus.rec && !editForm.reason.trim())}
-                  onClick={saveCellCorrection}
-                >
-                  {savingCell ? 'Saving...' : 'Save Attendance'}
-                </button>
-              )}
-            </div>
-          </div>
+        <div className="att-modal-foot">
+          <button type="button" className="cancel" onClick={onCancel}>{t('staff_cancel', 'Cancel')}</button>
+          <button type="button" className="primary" disabled={saving} onClick={() => { void handleSave(); }}>
+            {saving ? 'Saving...' : (initial ? t('staff_update_employee', 'Update Employee') : t('staff_save_employee', 'Save Employee'))}
+          </button>
         </div>
-      )}
-    </>
-  );
-}
-
-/* ---------- 3. tracking ---------- */
-export function Tracking({ db }: ViewProps): ReactNode {
-  const [from, setFrom] = useState(addDays(todayStr(), -6));
-  const [to, setTo] = useState(todayStr());
-  const [emp, setEmp] = useState('');
-  const [search, setSearch] = useState('');
-  const [onlyMissing, setOnlyMissing] = useState(false);
-
-  const needle = search.trim().toLowerCase();
-  const rows = db.records
-    .filter(r => r.date >= from && r.date <= to && (!emp || r.empId === emp))
-    .sort((a, b) => b.date.localeCompare(a.date) || (a.in || '').localeCompare(b.in || ''))
-    .flatMap(r => {
-      const e = empOf(db, r.empId);
-      if (!e) return [];
-      if (needle && !e.name.toLowerCase().includes(needle) && !(e.code || '').toLowerCase().includes(needle)) return [];
-      const sh = shiftOf(db, e);
-      return [{ r, e, sh, c: calc(r, sh, db.settings), s: dayStatus(db, e, r.date) }];
-    })
-    .filter(x => !onlyMissing || x.c.missingIn || x.c.missingOut);
-
-  const trackingHead = ['Employee ID', 'Employee', 'Attendance Date', 'Status', 'Check-in', 'Check-out', 'Break Duration', 'Worked Hours', 'Late Arrival', 'Early Departure', 'Extra Hours', 'Flags'];
-  const trackingCols = useTableColumns('tracking-hours', trackingHead, { required: ['Employee'] });
-
-  /* Summary stat cards temporarily commented out
-  const sum = (k: 'worked' | 'late' | 'early' | 'ot') => rows.reduce((a, x) => a + x.c[k], 0);
-  const totalBreak = rows.reduce((a, x) => a + x.r.breakMin, 0);
-  const missingPunches = rows.filter(x => x.c.missingIn || x.c.missingOut).length;
-  */
-
-  return (
-    <>
-      {/* Summary stat cards temporarily commented out
-      <div className="att-stats">
-        <Stat label="Total working hours" value={hm(sum('worked'))} icon={<Icon name="overtime" size={18} />} />
-        <Stat label="Total break time" value={hm(totalBreak)} tone="info" icon={<Icon name="shifts" size={18} />} />
-        <Stat label="Late time" value={fmtDur(sum('late'))} tone="warn" icon={<Icon name="tracking" size={18} />} />
-        <Stat label="Early departure" value={fmtDur(sum('early'))} tone="bad" icon={<Icon name="close" size={18} />} />
-        <Stat label="Extra working hours" value={hm(sum('ot'))} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label="Missing punches" value={missingPunches} tone={missingPunches ? 'bad' : ''} icon={<Icon name="listAlert" size={18} />} />
       </div>
-      */}
-
-      <Card
-        title="Working hours, breaks & punctuality"
-        right={trackingCols.control}
-      >
-        <div className="att-form compact" style={{ marginBottom: 12 }}>
-          <Fld label="From"><input type="date" value={from} onChange={e => setFrom(e.target.value)} /></Fld>
-          <Fld label="To"><input type="date" value={to} onChange={e => setTo(e.target.value)} /></Fld>
-          <Fld label="Employee"><EmpSelect all db={db} value={emp} onChange={setEmp} /></Fld>
-          <Fld label="Search"><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search ID or name" aria-label="Search tracking by employee ID or name" /></Fld>
-          <label className="att-check-all" style={{ minHeight: 36, alignSelf: 'flex-end' }}>
-            <input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} />
-            <span>Missing punch only</span>
-          </label>
-        </div>
-        <div className="att-tracking">
-        <Tbl
-          resizable
-          resizeKey="washdoor_att_tracking_col_widths"
-          head={trackingHead}
-          visibleIndices={trackingCols.visibleIndices}
-          empty="No attendance in this range."
-          rows={rows.map(({ r, e, c, s }) => {
-            const flag = c.missingIn ? <Badge t="Missing In" /> : c.missingOut ? <Badge t="Missing Out" /> : <Badge t="Complete" />;
-            return [
-              <span key={`${r.id}-code`} style={{ fontVariantNumeric: 'tabular-nums' }}>{e.code?.trim() || '-'}</span>,
-              <span key={`${r.id}-name`}>{e.name}</span>,
-              r.date,
-              <Badge key={`${r.id}-status`} t={s.label} />,
-              r.in || '-',
-              r.out || '-',
-              `${r.breakMin}m`,
-              r.out ? hm(c.worked) : '-',
-              fmtDur(c.late),
-              fmtDur(c.early),
-              hm(c.ot),
-              flag,
-            ];
-          })}
-        />
-        </div>
-      </Card>
-    </>
+    </div>
   );
 }
 
-/* ---------- 4. shifts (assignment only; configuration lives in Payroll) ---------- */
-export function Shifts({ db, onNotify, reload }: ViewProps): ReactNode {
-  const [effDate, setEffDate] = useState(todayStr());
-  const assignHead = ['Employee', 'Department', 'Branch', 'Current shift', 'Change to'];
-  const assignCols = useTableColumns('shifts-assign', assignHead);
-
-  return (
-    <>
-      <Card
-        title="Assign shifts to employees"
-        icon={<Icon name="shifts" size={16} />}
-        right={
-          <div className="att-inline att-shifts-toolbar">
-            <span className="att-count-pill">{db.employees.length} employees</span>
-            <label className="att-inline-date-fld">
-              <span>Effective date</span>
-              <input type="date" value={effDate} onChange={e => setEffDate(e.target.value)} />
-            </label>
-            {assignCols.control}
-          </div>
-        }
-      >
-        <Tbl
-          resizable
-          resizeKey="washdoor_att_shifts_col_widths"
-          head={assignHead}
-          visibleIndices={assignCols.visibleIndices}
-          rows={db.employees.map(e => [
-            e.name,
-            e.dept,
-            branchName(db, e.branchId),
-            shiftOf(db, e)?.name ?? '-',
-            <select
-              key={e.id}
-              value={e.shiftId}
-              onChange={ev => {
-                const nextId = ev.target.value;
-                if (nextId === e.shiftId) return;
-                const oldSh = shiftOf(db, e);
-                const newSh = db.shifts.find(s => s.id === nextId);
-                void persistAttendanceAction(
-                  () => createShiftChange({ employeeId: e.id, toShiftId: nextId, effectiveDate: effDate }).then(() => undefined),
-                  reload,
-                  onNotify,
-                  `Shift changed: ${e.name} (${oldSh?.name ?? '-'} -> ${newSh?.name ?? ''}, eff. ${effDate})`,
-                  'Failed to update shift assignment.',
-                );
-              }}
-            >
-              {db.shifts.map(s => <option key={s.id} value={s.id}>{s.name} ({s.start}-{s.end})</option>)}
-            </select>,
-          ])}
-        />
-      </Card>
-    </>
-  );
-}
-
-/* ---------- 5. leave ---------- */
-export function Leaves({ db, onNotify, reload }: ViewProps): ReactNode {
-  const t = todayStr();
-  const [f, setF] = useState({ empId: '', typeId: '', from: t, to: t, reason: '' });
-  const [statusFilter, setStatusFilter] = useState('');
-  const [rejectId, setRejectId] = useState('');
-  const [rejectReason, setRejectReason] = useState('');
-  const [lt, setLt] = useState({ name: '', days: 10, isPaid: true, carryForward: 2 });
-  const selectedEmpId = f.empId || db.employees[0]?.id || '';
-  const selectedTypeId = f.typeId || db.leaveTypes[0]?.id || '';
-
-  const used = (empId: string, typeId: string): number =>
-    db.leaves.filter(l => l.empId === empId && l.typeId === typeId && l.status === 'Approved').reduce((a, l) => a + dayCount(l.from, l.to), 0);
-  const filteredLeaves = db.leaves.filter(l => !statusFilter || l.status === statusFilter);
-  const leaveAppsHead = ['Employee', 'Type', 'Payroll', 'Dates', 'Days', 'Reason', 'Status', 'Decision Note', 'Action'];
-  const leaveAppsCols = useTableColumns('leaves-history', leaveAppsHead);
-  const leaveBalHead = ['Employee', ...db.leaveTypes.map(x => `${x.name} (${x.isPaid ? 'Paid' : 'Unpaid'})`)];
-  const leaveBalCols = useTableColumns('leaves-balance', leaveBalHead);
-  const leaveTypesHead = ['Leave type', 'Payroll', 'Days / year', 'Carry forward', ''];
-  const leaveTypesCols = useTableColumns('leaves-types', leaveTypesHead);
-
-  return (
-    <>
-      <Card title="Apply for leave">
-        <div className="att-form">
-          <Fld label="Employee"><EmpSelect db={db} value={selectedEmpId} onChange={v => setF({ ...f, empId: v })} /></Fld>
-          <Fld label="Leave type">
-            <select value={selectedTypeId} onChange={e => setF({ ...f, typeId: e.target.value })}>
-              {db.leaveTypes.map(x => <option key={x.id} value={x.id}>{x.name} ({x.isPaid ? 'Paid' : 'Unpaid'})</option>)}
-            </select>
-          </Fld>
-          <Fld label="From"><input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Fld>
-          <Fld label="To"><input type="date" min={f.from} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Fld>
-          <Fld label="Reason"><input value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="Reason for leave" /></Fld>
-          <button
-            type="button"
-            className="primary"
-            disabled={!selectedEmpId || !selectedTypeId || f.to < f.from}
-            onClick={() => {
-              void persistAttendanceAction(
-                () =>
-                  createLeave({
-                    employeeId: selectedEmpId,
-                    leaveTypeId: selectedTypeId,
-                    fromDate: f.from,
-                    toDate: f.to,
-                    reason: f.reason.trim(),
-                  }).then(() => undefined),
-                reload,
-                onNotify,
-                `Leave applied: ${nameOf(db, selectedEmpId)} (${f.from} to ${f.to})`,
-                'Failed to submit leave request.',
-              ).then(ok => {
-                if (ok) setF({ ...f, reason: '' });
-              });
-            }}
-          >
-            Submit request
-          </button>
-        </div>
-      </Card>
-
-      {rejectId && (
-        <Card title={`Reject leave request: ${nameOf(db, db.leaves.find(l => l.id === rejectId)?.empId ?? '')}`}>
-          <div className="att-form">
-            <Fld label="Rejection reason *"><input value={rejectReason} onChange={e => setRejectReason(e.target.value)} placeholder="Staff shortage, peak day..." /></Fld>
-            <button
-              type="button"
-              className="primary"
-              disabled={!rejectReason.trim()}
-              onClick={() => {
-                const lv = db.leaves.find(l => l.id === rejectId);
-                void persistAttendanceAction(
-                  () => decideLeave(rejectId, { status: 'Rejected', reason: rejectReason.trim() }).then(() => undefined),
-                  reload,
-                  onNotify,
-                  `Leave rejected: ${nameOf(db, lv?.empId ?? '')}`,
-                  'Failed to reject leave request.',
-                ).then(ok => {
-                  if (ok) {
-                    setRejectId('');
-                    setRejectReason('');
-                  }
-                });
-              }}
-            >
-              Confirm Rejection
-            </button>
-            <button type="button" className="mini" onClick={() => { setRejectId(''); setRejectReason(''); }}>Cancel</button>
-          </div>
-        </Card>
-      )}
-
-      <Card
-        title="Leave applications & history"
-        right={
-          <div className="att-inline">
-            {leaveAppsCols.control}
-            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="Filter leave requests by status">
-              <option value="">All statuses</option>
-              {['Pending', 'Approved', 'Rejected'].map(st => <option key={st} value={st}>{st}</option>)}
-            </select>
-          </div>
-        }
-      >
-        <Tbl
-          resizable
-          resizeKey="washdoor_att_leaves_history_col_widths"
-          head={leaveAppsHead}
-          visibleIndices={leaveAppsCols.visibleIndices}
-          empty="No leave requests match this filter."
-          rows={filteredLeaves.map(l => {
-            const ltObj = db.leaveTypes.find(x => x.id === l.typeId);
-            return [
-              nameOf(db, l.empId),
-              ltObj?.name ?? '-',
-              <Badge t={ltObj?.isPaid === false ? 'Unpaid' : 'Paid'} />,
-              `${l.from} to ${l.to}`,
-              dayCount(l.from, l.to),
-              l.reason || '-',
-              <Badge t={l.status} />,
-              l.decisionReason || (l.decidedAt ? `Decided ${l.decidedAt}` : '-'),
-              l.status === 'Pending' ? (
-                <Approve
-                  onOk={() => {
-                    void persistAttendanceAction(
-                      () => decideLeave(l.id, { status: 'Approved', reason: 'Approved by manager' }).then(() => undefined),
-                      reload,
-                      onNotify,
-                      `Leave approved: ${nameOf(db, l.empId)}`,
-                      'Failed to approve leave request.',
-                    );
-                  }}
-                  onNo={() => { setRejectId(l.id); setRejectReason(''); }}
-                />
-              ) : '-',
-            ];
-          })}
-        />
-      </Card>
-
-      <Card title="Leave balance (remaining / yearly quota)" right={leaveBalCols.control}>
-        <Tbl
-          resizable
-          resizeKey="washdoor_att_leaves_balance_col_widths"
-          head={leaveBalHead}
-          visibleIndices={leaveBalCols.visibleIndices}
-          rows={db.employees.map(e => [e.name, ...db.leaveTypes.map(x => `${x.days - used(e.id, x.id)} / ${x.days}`)])}
-        />
-      </Card>
-
-      <Card title="Leave types & policy" right={leaveTypesCols.control}>
-        <div className="att-form">
-          <Fld label="Leave type"><input value={lt.name} onChange={e => setLt({ ...lt, name: e.target.value })} placeholder="e.g. Maternity Leave" /></Fld>
-          <Fld label="Days / year"><input type="number" min={1} value={lt.days} onChange={e => setLt({ ...lt, days: Number(e.target.value) })} /></Fld>
-          <Fld label="Carry forward"><input type="number" min={0} value={lt.carryForward} onChange={e => setLt({ ...lt, carryForward: Number(e.target.value) })} /></Fld>
-          <Fld label="Payroll impact">
-            <select value={lt.isPaid ? 'paid' : 'unpaid'} onChange={e => setLt({ ...lt, isPaid: e.target.value === 'paid' })}>
-              <option value="paid">Paid Leave</option>
-              <option value="unpaid">Unpaid Leave (Deducted)</option>
-            </select>
-          </Fld>
-          <button
-            type="button"
-            className="primary"
-            disabled={!lt.name.trim()}
-            onClick={() => {
-              void persistAttendanceAction(
-                () =>
-                  createLeaveType({
-                    name: lt.name.trim(),
-                    annualDays: lt.days,
-                    isPaid: lt.isPaid,
-                    carryForwardDays: lt.carryForward,
-                  }).then(() => undefined),
-                reload,
-                onNotify,
-                `Leave type added: ${lt.name.trim()}`,
-                'Failed to add leave type.',
-              ).then(ok => {
-                if (ok) setLt({ name: '', days: 10, isPaid: true, carryForward: 2 });
-              });
-            }}
-          >
-            Add leave type
-          </button>
-        </div>
-        <Tbl
-          resizable
-          resizeKey="washdoor_att_leaves_types_col_widths"
-          head={leaveTypesHead}
-          visibleIndices={leaveTypesCols.visibleIndices}
-          rows={db.leaveTypes.map(x => [
-            x.name,
-            <Badge t={x.isPaid ? 'Paid' : 'Unpaid'} />,
-            x.days,
-            `${x.carryForward} days`,
-            '-',
-          ])}
-        />
-      </Card>
-    </>
-  );
-}
