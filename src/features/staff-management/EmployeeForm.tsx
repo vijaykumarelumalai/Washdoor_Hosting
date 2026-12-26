@@ -202,6 +202,7 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       esiApplicable: merged.esiApplicable ?? seed.esiApplicable,
       esiNumber: merged.esiNumber ?? seed.esiNumber,
       bankName: merged.bankName ?? seed.bankName,
+      accountHolder: merged.accountHolder ?? seed.accountHolder,
       accountNo: merged.accountNo ?? seed.accountNo,
       ifsc: merged.ifsc ?? seed.ifsc,
       bankBranch: merged.bankBranch ?? seed.bankBranch,
@@ -247,15 +248,21 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
       if (cancelled) return;
       setF(prev => ({
         ...prev,
-        divisor: (initial?.divisor !== undefined && initial.divisor !== null) || prev.divisor !== seed.divisor ? prev.divisor : defaults.monthDays,
+        divisor: (initial?.divisor !== undefined && initial.divisor !== null) || prev.divisor !== seed.divisor
+          ? prev.divisor
+          : (Number.isFinite(defaults.monthDays) && defaults.monthDays >= 1 ? defaults.monthDays : prev.divisor),
         weekWorkingDaysDivisor: (initial?.weekWorkingDaysDivisor !== undefined && initial.weekWorkingDaysDivisor !== null) || prev.weekWorkingDaysDivisor !== seed.weekWorkingDaysDivisor
-          ? prev.weekWorkingDaysDivisor : defaults.weekWorkingDaysDivisor,
+          ? prev.weekWorkingDaysDivisor
+          : (Number.isFinite(defaults.weekWorkingDaysDivisor) && defaults.weekWorkingDaysDivisor >= 1 ? defaults.weekWorkingDaysDivisor : prev.weekWorkingDaysDivisor),
         otMultiplier: (initial?.otMultiplier !== undefined && initial.otMultiplier !== null) || prev.otMultiplier !== seed.otMultiplier
-          ? prev.otMultiplier : defaults.otMultiplier,
+          ? prev.otMultiplier
+          : (Number.isFinite(defaults.otMultiplier) && defaults.otMultiplier >= 0 ? defaults.otMultiplier : prev.otMultiplier),
         pfPercent: (initial?.pfPercent !== undefined && initial.pfPercent !== null) || prev.pfPercent !== seed.pfPercent
-          ? prev.pfPercent : defaults.pfPercent,
+          ? prev.pfPercent
+          : (Number.isFinite(defaults.pfPercent) && defaults.pfPercent >= 0 ? defaults.pfPercent : prev.pfPercent),
         esiPercent: (initial?.esiPercent !== undefined && initial.esiPercent !== null) || prev.esiPercent !== seed.esiPercent
-          ? prev.esiPercent : defaults.esiPercent,
+          ? prev.esiPercent
+          : (Number.isFinite(defaults.esiPercent) && defaults.esiPercent >= 0 ? defaults.esiPercent : prev.esiPercent),
       }));
     }).catch(() => undefined);
     return () => { cancelled = true; };
@@ -349,9 +356,6 @@ export default function EmployeeForm({ initial, defaultCode, existingCodes, exis
     if (key === 'upiId') {
       const fmt = validateUpiAddress(data.upiId ?? '');
       if (fmt) return fmt;
-      if ((data.upiApp?.trim() || data.upiMobile?.trim()) && !data.upiId?.trim()) {
-        return 'UPI ID is required when UPI app or mobile is provided.';
-      }
     }
     if (key === 'upiMobile' && data.upiMobile?.trim() && !isValidMobile10(data.upiMobile)) {
       return 'Enter a valid 10-digit UPI mobile number.';

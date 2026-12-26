@@ -88,14 +88,20 @@ function getErrorMessage(data: unknown, status: number): string {
 
   const record = asRecord(data) as ApiErrorData | null;
   if (!record) return `Request failed (${status})`;
+  if (record.errors && typeof record.errors === 'object') {
+    const fieldMessages = Object.entries(record.errors)
+      .flatMap(([field, value]) => {
+        if (Array.isArray(value)) {
+          return value.filter(Boolean).map(msg => `${field}: ${String(msg)}`);
+        }
+        return value ? [`${field}: ${String(value)}`] : [];
+      });
+    if (fieldMessages.length > 0) return fieldMessages.join('; ');
+  }
   if (typeof record.detail === 'string') return record.detail;
   if (typeof record.message === 'string') return record.message;
   if (typeof record.Message === 'string') return record.Message;
   if (typeof record.title === 'string') return record.title;
-  if (record.errors && typeof record.errors === 'object') {
-    const first = Object.values(record.errors).flat().find(Boolean);
-    if (first) return String(first);
-  }
   return `Request failed (${status})`;
 }
 

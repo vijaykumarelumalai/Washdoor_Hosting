@@ -6,9 +6,9 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const apiProxy = {
     '/api': {
-      target: 'https://washdoor-api-430364703237.asia-south1.run.app',
+      target: 'https://latest-backend---washdoor-api-gfjfwip3pa-el.a.run.app',
       changeOrigin: true,
-      secure: true,
+      secure: false,
     },
   };
   return {

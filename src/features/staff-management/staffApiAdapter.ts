@@ -232,14 +232,16 @@ export function toCompensationRequest(
   rowVersion: number,
 ): UpdateCompensationRequest {
   const accountNumber = data.accountNo.trim();
+  const parsedDivisor = Number(data.divisor);
+  const parsedWeekDivisor = Number(data.weekWorkingDaysDivisor);
   return {
-    salaryType: data.salaryType,
-    baseSalary: Number(data.baseSalary) || 0,
-    payMode: data.payMode ?? 'Bank Transfer',
-    workingDaysDivisor: Number.isFinite(Number(data.divisor)) && Number(data.divisor) >= 1
-      ? Math.max(1, Number(data.divisor)) : undefined,
-    weekWorkingDaysDivisor: Number.isFinite(Number(data.weekWorkingDaysDivisor)) && Number(data.weekWorkingDaysDivisor) >= 1
-      ? Math.max(1, Number(data.weekWorkingDaysDivisor)) : undefined,
+    salaryType: data.salaryType?.trim() || 'Monthly',
+    baseSalary: Math.max(0, Number(data.baseSalary) || 0),
+    payMode: data.payMode?.trim() || 'Bank Transfer',
+    workingDaysDivisor: Number.isFinite(parsedDivisor) && parsedDivisor >= 1
+      ? Math.max(1, Math.round(parsedDivisor)) : 26,
+    weekWorkingDaysDivisor: Number.isFinite(parsedWeekDivisor) && parsedWeekDivisor >= 1
+      ? Math.max(1, Math.round(parsedWeekDivisor)) : undefined,
     otRate: Math.max(0, Number(data.otRate ?? 0) || 0),
     otMultiplier: Number.isFinite(Number(data.otMultiplier)) && Number(data.otMultiplier) >= 0
       ? Number(data.otMultiplier) : undefined,
@@ -250,8 +252,8 @@ export function toCompensationRequest(
     defaultAllowance: Math.max(0, Number(data.allowance ?? 0) || 0),
     bankName: data.bankName.trim() || undefined,
     accountHolder: data.accountHolder?.trim() || undefined,
-    accountNumber: isMaskedSecret(accountNumber) ? undefined : accountNumber,
-    ifscCode: data.ifsc.trim().toUpperCase(),
+    accountNumber: isMaskedSecret(accountNumber) ? undefined : (accountNumber || undefined),
+    ifscCode: data.ifsc.trim().toUpperCase() || undefined,
     bankBranch: data.bankBranch?.trim() || undefined,
     upiApp: data.upiApp || undefined,
     upiId: data.upiId?.trim() || undefined,

@@ -28,7 +28,7 @@ export interface UpdateCompensationRequest {
   baseSalary: number;
   payMode: string;
   accountNumber?: string;
-  ifscCode: string;
+  ifscCode?: string;
   rowVersion: number;
   workingDaysDivisor?: number;
   weekWorkingDaysDivisor?: number;
