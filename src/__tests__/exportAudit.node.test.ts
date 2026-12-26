@@ -80,12 +80,13 @@ test('ReportsModule.jsx provides Report Download Audit Trail and multi-format ex
   assert.match(content, /Audit Verification/);
 });
 
-test('App.jsx provides topbar Reports & Audit button and renders ReportsModule on report tab', () => {
+test('App.jsx omits topbar Reports & Audit button and renders ReportsModule on report tab', () => {
   const appPath = path.resolve(__dirname, '../App.tsx');
   const content = fs.readFileSync(appPath, 'utf8');
 
   assert.match(content, /import ReportsModule from '\.\/features\/reports'/);
-  assert.match(content, /Reports &amp; Audit|Reports & Audit/);
+  assert.doesNotMatch(content, /Reports &amp; Audit|Reports & Audit/);
+  assert.doesNotMatch(content, /topbar-reports-btn/);
   assert.match(content, /<ReportsModule/);
 });
 

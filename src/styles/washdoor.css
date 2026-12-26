@@ -5508,16 +5508,16 @@ body.light-theme textarea {
 }
 
 /* Hover State: Mild Blue highlight */
-[data-theme="light"] .field input:not(.toolbar-search-input):not(.pos-search-input):hover,
+[data-theme="light"] .field input:not(.toolbar-search-input):not(.pos-search-input):not([type="checkbox"]):not([type="radio"]):hover,
 [data-theme="light"] .field select:hover,
 [data-theme="light"] .field textarea:hover,
-[data-theme="light"] input:not(.toolbar-search-input):not(.pos-search-input):hover,
+[data-theme="light"] input:not(.toolbar-search-input):not(.pos-search-input):not([type="checkbox"]):not([type="radio"]):hover,
 [data-theme="light"] select:hover,
 [data-theme="light"] textarea:hover,
-body.light-theme .field input:not(.toolbar-search-input):not(.pos-search-input):hover,
+body.light-theme .field input:not(.toolbar-search-input):not(.pos-search-input):not([type="checkbox"]):not([type="radio"]):hover,
 body.light-theme .field select:hover,
 body.light-theme .field textarea:hover,
-body.light-theme input:not(.toolbar-search-input):not(.pos-search-input):hover,
+body.light-theme input:not(.toolbar-search-input):not(.pos-search-input):not([type="checkbox"]):not([type="radio"]):hover,
 body.light-theme select:hover,
 body.light-theme textarea:hover {
   border-color: #93c5fd !important;
@@ -5525,16 +5525,16 @@ body.light-theme textarea:hover {
 }
 
 /* Focus State: Mild Blue ring matching exact box radius & size */
-[data-theme="light"] .field input:not(.toolbar-search-input):not(.pos-search-input):focus,
+[data-theme="light"] .field input:not(.toolbar-search-input):not(.pos-search-input):not([type="checkbox"]):not([type="radio"]):focus,
 [data-theme="light"] .field select:focus,
 [data-theme="light"] .field textarea:focus,
-[data-theme="light"] input:not(.toolbar-search-input):not(.pos-search-input):focus,
+[data-theme="light"] input:not(.toolbar-search-input):not(.pos-search-input):not([type="checkbox"]):not([type="radio"]):focus,
 [data-theme="light"] select:focus,
 [data-theme="light"] textarea:focus,
-body.light-theme .field input:not(.toolbar-search-input):not(.pos-search-input):focus,
+body.light-theme .field input:not(.toolbar-search-input):not(.pos-search-input):not([type="checkbox"]):not([type="radio"]):focus,
 body.light-theme .field select:focus,
 body.light-theme .field textarea:focus,
-body.light-theme input:not(.toolbar-search-input):not(.pos-search-input):focus,
+body.light-theme input:not(.toolbar-search-input):not(.pos-search-input):not([type="checkbox"]):not([type="radio"]):focus,
 body.light-theme select:focus,
 body.light-theme textarea:focus {
   border-color: #3b82f6 !important;

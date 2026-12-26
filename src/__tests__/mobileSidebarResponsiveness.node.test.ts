@@ -113,7 +113,7 @@ test('8. Mobile device hides marked fields (search, notification bell, currency,
   assert.match(appContent, /!isMobile\s*&&\s*\(\s*<button[\s\S]*?topbar-notification-btn/);
   assert.match(appContent, /!isMobile\s*&&\s*\(\s*<div[\s\S]*?top-currency-dropdown-wrap/);
   assert.match(appContent, /!isMobile\s*&&\s*\(\s*<div[\s\S]*?top-language-dropdown-wrap/);
-  assert.match(appContent, /!isMobile\s*&&\s*\(\s*<button[\s\S]*?topbar-reports-btn/);
+  assert.doesNotMatch(appContent, /topbar-reports-btn/);
 
   // App.jsx: renders professional mobile brand header on mobile
   assert.match(appContent, /isMobile\s*&&\s*\(\s*<div\s+className="topbar-mobile-left"/);

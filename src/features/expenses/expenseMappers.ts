@@ -1,5 +1,12 @@
 import type { AuthUser } from '../../types/auth.ts';
 import type { ApiProblem } from '../../types/api.types.ts';
+import type { EmployeeCompensationProfileDto } from '../../types/employeeCompensation.types.ts';
+import type {
+  AttendanceRecordDto,
+  LeaveRequestDto,
+  LeaveTypeDto,
+  MonthMatrixDto,
+} from '../../services/attendanceApiService.ts';
 import type { StoreOption } from '../../services/storeService.ts';
 import type {
   AdvanceEmployeeDto,
@@ -164,12 +171,12 @@ export function getExpensePermissionsFromAuth(user: AuthUser | null): ExpensePer
   );
   const canRead = Boolean(
     user &&
-      (isAdmin ||
-        hasPerm('Permissions.Expenses.Read') ||
-        hasPerm('EXPENSE_VIEW') ||
-        canCreate ||
-        canUpdate ||
-        canDelete),
+    (isAdmin ||
+      hasPerm('Permissions.Expenses.Read') ||
+      hasPerm('EXPENSE_VIEW') ||
+      canCreate ||
+      canUpdate ||
+      canDelete),
   );
 
   return {
@@ -193,11 +200,11 @@ export function extractExpenseApiError(err: unknown, fallback: string): Extracte
   const errObj =
     err && typeof err === 'object'
       ? (err as {
-          status?: number;
-          data?: ApiProblem | null;
-          userMessage?: string;
-          message?: string;
-        })
+        status?: number;
+        data?: ApiProblem | null;
+        userMessage?: string;
+        message?: string;
+      })
       : {};
 
   const status = typeof errObj.status === 'number' ? errObj.status : undefined;
@@ -688,4 +695,201 @@ export function closingDisplayStatus(summary: ClosingSummaryDto | null): 'Open' 
 
 export function formatClosingAuditDetails(audit: ClosingAuditDto): string {
   return audit.reason ? `${audit.details} (Reason: ${audit.reason})` : audit.details;
+}
+
+export interface PayRuleLopConfig {
+  monthDays?: number;
+  weekDays?: number;
+  hoursPerDay?: number;
+}
+
+export interface EmployeeLopInput {
+  employeeId: string;
+  month: string;
+  records: AttendanceRecordDto[];
+  matrix: MonthMatrixDto | null;
+  leaves: LeaveRequestDto[];
+  leaveTypes: LeaveTypeDto[];
+  compensation: EmployeeCompensationProfileDto | null;
+  payRules: PayRuleLopConfig | null;
+}
+
+export interface EmployeeLopSummary {
+  month: string;
+  absentDays: number;
+  unpaidLeaveDays: number;
+  lopDays: number;
+  perDayRate: number | null;
+  lopAmount: number | null;
+  displayText: string;
+  breakdownText: string;
+}
+
+function roundMoney2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function normalizeLopDate(raw?: string | number[] | null): string {
+  if (Array.isArray(raw) && raw.length >= 3) {
+    const [y, m, d] = raw;
+    return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  const str = typeof raw === 'string' ? raw.trim() : '';
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(str);
+  return match ? match[1] : str;
+}
+
+function enumerateMonthIsoDates(fromIso: string, toIso: string): string[] {
+  if (!isValidIsoDate(fromIso) || !isValidIsoDate(toIso) || fromIso > toIso) return [];
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  const cur = new Date(Date.UTC(fy, fm - 1, fd));
+  const end = Date.UTC(ty, tm - 1, td);
+  const out: string[] = [];
+  while (cur.getTime() <= end) {
+    const y = cur.getUTCFullYear();
+    const m = String(cur.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(cur.getUTCDate()).padStart(2, '0');
+    out.push(`${y}-${m}-${d}`);
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return out;
+}
+
+export function resolveEmployeePerDayRate(
+  compensation: EmployeeCompensationProfileDto | null | undefined,
+  payRules?: PayRuleLopConfig | null,
+): number | null {
+  const baseSalary = Number(compensation?.baseSalary ?? 0);
+  if (!compensation || !Number.isFinite(baseSalary) || baseSalary <= 0) return null;
+
+  const model = (compensation.salaryType ?? 'monthly').trim().toLowerCase();
+  const monthDiv = Math.max(1, Number(payRules?.monthDays || compensation.workingDaysDivisor || 26));
+  const weekDiv = Math.max(1, Number(compensation.weekWorkingDaysDivisor || payRules?.weekDays || 6));
+  const hoursPerDay = Math.max(1, Number(payRules?.hoursPerDay || 8));
+
+  if (model === 'monthly') return baseSalary / monthDiv;
+  if (model === 'weekly') return baseSalary / weekDiv;
+  if (model === 'daily') return baseSalary;
+  if (model === 'hourly') return baseSalary * hoursPerDay;
+  return null;
+}
+
+export function formatEmployeeLopDisplay(summary: {
+  lopDays: number;
+  lopAmount: number | null;
+}): string {
+  const dayLabel = `${summary.lopDays} ${summary.lopDays === 1 ? 'day' : 'days'}`;
+  if (summary.lopAmount !== null) {
+    return `${dayLabel} / ${formatInrMoney(summary.lopAmount)}`;
+  }
+  if (summary.lopDays === 0) {
+    return `${dayLabel} / ${formatInrMoney(0)}`;
+  }
+  return `${dayLabel} / Rate N/A`;
+}
+
+export function computeEmployeeMonthlyLop(input: EmployeeLopInput): EmployeeLopSummary {
+  const month = /^\d{4}-\d{2}$/.test(input.month) ? input.month : '';
+  const empKey = input.employeeId.trim().toLowerCase();
+  if (!empKey || !month) {
+    return {
+      month,
+      absentDays: 0,
+      unpaidLeaveDays: 0,
+      lopDays: 0,
+      perDayRate: null,
+      lopAmount: 0,
+      displayText: 'Select an employee',
+      breakdownText: 'Select an employee to view LOP reference',
+    };
+  }
+
+  const [yearNum, monthNum] = month.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
+  const monthStart = `${month}-01`;
+  const monthEnd = `${month}-${String(lastDay).padStart(2, '0')}`;
+
+  const leavePaidById = new Map<string, boolean>();
+  for (const lt of input.leaveTypes) {
+    leavePaidById.set(
+      lt.id.trim().toLowerCase(),
+      lt.isPaid ?? !lt.name.toLowerCase().includes('unpaid'),
+    );
+  }
+
+  const paidLeaveDates = new Set<string>();
+  const unpaidLeaveDates = new Set<string>();
+  for (const lv of input.leaves) {
+    if (lv.employeeId.trim().toLowerCase() !== empKey) continue;
+    const statusNorm = (lv.status ?? 'Approved').trim().toLowerCase();
+    if (statusNorm !== 'approved') continue;
+    const fromIso = normalizeLopDate(lv.fromDate);
+    const toIso = normalizeLopDate(lv.toDate || lv.fromDate);
+    if (!isValidIsoDate(fromIso) || !isValidIsoDate(toIso)) continue;
+    const start = fromIso < monthStart ? monthStart : fromIso;
+    const end = toIso > monthEnd ? monthEnd : toIso;
+    const isPaid = leavePaidById.get(lv.leaveTypeId.trim().toLowerCase()) ?? false;
+    for (const d of enumerateMonthIsoDates(start, end)) {
+      if (isPaid) paidLeaveDates.add(d);
+      else unpaidLeaveDates.add(d);
+    }
+  }
+
+  const dayStatusByDate = new Map<string, string>();
+  if (input.matrix?.employeeStatuses) {
+    for (const [rawEmpId, statusMap] of Object.entries(input.matrix.employeeStatuses)) {
+      if (rawEmpId.trim().toLowerCase() !== empKey || !statusMap) continue;
+      for (const [rawDate, status] of Object.entries(statusMap)) {
+        const d = normalizeLopDate(rawDate);
+        if (d.startsWith(`${month}-`) && status) {
+          dayStatusByDate.set(d, status);
+        }
+      }
+    }
+  }
+  for (const rec of input.records) {
+    if (rec.employeeId.trim().toLowerCase() !== empKey) continue;
+    const d = normalizeLopDate(rec.workDate);
+    if (d.startsWith(`${month}-`) && rec.status) {
+      dayStatusByDate.set(d, rec.status);
+    }
+  }
+
+  let unpaidLeaveDays = 0;
+  for (const d of unpaidLeaveDates) {
+    if (!paidLeaveDates.has(d)) {
+      unpaidLeaveDays += 1;
+    }
+  }
+
+  let absentDays = 0;
+  for (const [d, rawStatus] of dayStatusByDate.entries()) {
+    if (paidLeaveDates.has(d) || unpaidLeaveDates.has(d)) continue;
+    const norm = rawStatus.trim().toLowerCase();
+    if (norm === 'absent' || norm === 'a') {
+      absentDays += 1;
+    } else if (norm === 'unpaid leave' || norm === 'unpaid_leave' || norm === 'lop') {
+      unpaidLeaveDays += 1;
+    }
+  }
+
+  const lopDays = roundMoney2(absentDays + unpaidLeaveDays);
+  const perDayRaw = resolveEmployeePerDayRate(input.compensation, input.payRules);
+  const perDayRate = perDayRaw !== null ? roundMoney2(perDayRaw) : null;
+  const lopAmount = perDayRaw !== null ? roundMoney2(lopDays * perDayRaw) : null;
+  const displayText = formatEmployeeLopDisplay({ lopDays, lopAmount });
+  const rateNote = perDayRate !== null ? ` · Rate ${formatInrMoney(perDayRate)}/day` : ' · Salary rate not set';
+  const breakdownText = `${month}: Absent ${absentDays}, Unpaid Leave ${unpaidLeaveDays}${rateNote}`;
+
+  return {
+    month,
+    absentDays,
+    unpaidLeaveDays,
+    lopDays,
+    perDayRate,
+    lopAmount,
+    displayText,
+    breakdownText,
+  };
 }

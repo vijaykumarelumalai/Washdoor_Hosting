@@ -45,6 +45,7 @@ import {
 import {
   buildExpenseRequest,
   BUSINESS_SCOPE_ID,
+  computeEmployeeMonthlyLop,
   computeExpenseStats,
   deriveActivityAction,
   deriveActivityModule,
@@ -52,6 +53,7 @@ import {
   getExpensePermissionsFromAuth,
   mapActivityDtoToViewModel,
   mapExpenseDtoToViewModel,
+  resolveEmployeePerDayRate,
   validateAttachmentFile,
 } from '../features/expenses/expenseMappers.ts';
 import {
@@ -606,4 +608,211 @@ test('Expenses Activity History column filter captures currentTarget synchronous
   );
   assert.match(pageSrc, /const btn = ev\.currentTarget;\s*setOpenActColFilter/);
   assert.match(filterSrc, /anchorEl\?\.getBoundingClientRect\?\.\(\)/);
+});
+
+test('Add Expense allows optional subcategory and renders fields in recommended order', () => {
+  const catNormal: ExpenseCategoryDto = { id: 'cat-op', code: 'OP', name: 'Supplies', active: true, advance: false };
+  const subNormal: ExpenseSubcategoryDto = { id: 'sub-det', categoryId: 'cat-op', code: 'DET', name: 'Detergent', active: true, capital: false, employeeId: null };
+  const cats = new Map([[catNormal.id, catNormal]]);
+  const subs = new Map([[subNormal.id, subNormal]]);
+
+  const withoutSub = buildExpenseRequest(
+    {
+      expenseDate: '2026-12-26',
+      scope: 'Store',
+      branchId: 'store-1',
+      categoryId: catNormal.id,
+      subcategoryId: '',
+      employeeId: '',
+      paidVia: 'Cash',
+      paymentAccount: '',
+      amount: '500',
+      comments: 'No subcategory',
+      status: 'Submitted',
+    },
+    cats,
+    subs,
+  );
+  assert.equal(withoutSub.error, undefined);
+  assert.equal(withoutSub.payload?.subcategoryId, null);
+
+  const mismatchedSub = buildExpenseRequest(
+    {
+      expenseDate: '2026-12-26',
+      scope: 'Store',
+      branchId: 'store-1',
+      categoryId: 'cat-other',
+      subcategoryId: subNormal.id,
+      employeeId: '',
+      paidVia: 'Cash',
+      paymentAccount: '',
+      amount: '500',
+      comments: '',
+      status: 'Submitted',
+    },
+    new Map([[catNormal.id, catNormal], ['cat-other', { id: 'cat-other', code: 'OT', name: 'Other', active: true, advance: false }]]),
+    subs,
+  );
+  assert.equal(mismatchedSub.error, 'Selected subcategory does not belong to the chosen category.');
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
+  const addSectionMatch = pageSrc.match(/<section className="exp-add-card"[\s\S]*?<\/section>/);
+  assert.ok(addSectionMatch, 'Add Expense section should exist');
+  const addSection = addSectionMatch[0];
+
+  assert.doesNotMatch(addSection, /'Subcategory'\}\s*<span className="exp-req">/);
+  assert.match(
+    addSection,
+    /Expense Scope[\s\S]*?>Date\s*<span[\s\S]*?>Store\s*<span[\s\S]*?>Expense Category\s*<span[\s\S]*?'Subcategory'[\s\S]*?>Amount \([\s\S]*?>Mode of Payment\s*<span[\s\S]*?renderInlineStatusField\([\s\S]*?>Comments \/ Notes<[\s\S]*?>Attachment<[\s\S]*?\+ Add Expense/,
+  );
+});
+
+test('Category Management checkboxes preserve checked visual state on hover/focus and sync edit state on toggle', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const washdoorCss = fs.readFileSync(path.resolve(__dirname, '../styles/washdoor.css'), 'utf8');
+  const expensesCss = fs.readFileSync(path.resolve(__dirname, '../features/expenses/expenses.css'), 'utf8');
+  const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
+
+  assert.match(
+    washdoorCss,
+    /\[data-theme="light"\] input:not\(\.toolbar-search-input\):not\(\.pos-search-input\):not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):hover/,
+  );
+  assert.match(
+    washdoorCss,
+    /\[data-theme="light"\] input:not\(\.toolbar-search-input\):not\(\.pos-search-input\):not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):focus/,
+  );
+  assert.match(
+    washdoorCss,
+    /body\.light-theme input:not\(\.toolbar-search-input\):not\(\.pos-search-input\):not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):focus/,
+  );
+
+  assert.doesNotMatch(expensesCss, /var\(--line2\)/);
+  assert.match(
+    expensesCss,
+    /\.exp-root \.exp-check input\[type='checkbox'\][\s\S]*?border:\s*1\.5px solid #94a3b8 !important/,
+  );
+  assert.match(
+    expensesCss,
+    /\.exp-root \.exp-check input\[type='checkbox'\]:checked:focus[\s\S]*?background-color:\s*var\(--brand,\s*#2563eb\)\s*!important/,
+  );
+  assert.match(
+    expensesCss,
+    /\.exp-root \.exp-check input\[type='checkbox'\]:checked:hover[\s\S]*?background-image:\s*url\(/,
+  );
+
+  const catSectionMatch = pageSrc.match(/title="Category Management"[\s\S]*?title="Subcategory Management"/);
+  assert.ok(catSectionMatch, 'Category Management section should exist');
+  assert.match(
+    catSectionMatch[0],
+    /New category name[\s\S]*?Code \(optional\)[\s\S]*?>Active<[\s\S]*?>Salary Advance</,
+  );
+
+  assert.match(pageSrc, /setCatActive\(Boolean\(c\.active\)\);\s*setCatAdvance\(Boolean\(c\.advance\)\);/);
+  assert.match(pageSrc, /setSubActive\(Boolean\(s\.active\)\);\s*setSubCapital\(Boolean\(s\.capital\)\);/);
+  assert.match(pageSrc, /if \(editCatId === c\.id\)\s*\{\s*setCatActive\(!c\.active\);/);
+  assert.match(pageSrc, /if \(editSubId === s\.id\)\s*\{\s*setSubActive\(!s\.active\);/);
+});
+
+test('Salary Advance computes monthly live Attendance LOP reference and renders read-only field only for Salary Advance', () => {
+  const leaveTypes = [
+    { id: 'lt-paid', name: 'Casual Leave', annualDays: 12, isPaid: true },
+    { id: 'lt-unpaid', name: 'Unpaid Leave', annualDays: 30, isPaid: false },
+  ];
+
+  // Monthly employee: 15000 / 26 = 576.9231/day
+  const monthlyComp = { employeeId: 'emp-2', salaryType: 'monthly', baseSalary: 15000, version: 1 };
+  const payRules = { monthDays: 26, weekDays: 6, hoursPerDay: 8 };
+
+  const monthlyLop = computeEmployeeMonthlyLop({
+    employeeId: 'EMP-2',
+    month: '2026-12',
+    records: [
+      { id: 'r1', employeeId: 'emp-2', workDate: '2026-12-03', status: 'Absent' },
+      // Overlapping with unpaid leave below: must not double-count
+      { id: 'r2', employeeId: 'emp-2', workDate: '2026-12-10', status: 'Absent' },
+      // Paid leave on 2026-12-15 overrides Absent
+      { id: 'r3', employeeId: 'emp-2', workDate: '2026-12-15', status: 'Absent' },
+      { id: 'r4', employeeId: 'emp-2', workDate: '2026-12-18', status: 'Present' },
+      // Other month record ignored
+      { id: 'r5', employeeId: 'emp-2', workDate: '2026-11-25', status: 'Absent' },
+    ],
+    matrix: {
+      month: '2026-12',
+      dates: ['2026-12-03', '2026-12-10', '2026-12-18', '2026-12-20'],
+      employeeStatuses: {
+        'emp-2': {
+          '2026-12-03': 'Absent',
+          '2026-12-18': 'Present',
+          '2026-12-20': 'Present',
+        },
+      },
+    },
+    leaves: [
+      { id: 'l1', employeeId: 'emp-2', leaveTypeId: 'lt-unpaid', fromDate: '2026-12-10', toDate: '2026-12-10', status: 'Approved' },
+      { id: 'l2', employeeId: 'emp-2', leaveTypeId: 'lt-paid', fromDate: '2026-12-15', toDate: '2026-12-15', status: 'Approved' },
+      // Pending leave must not count as LOP
+      { id: 'l3', employeeId: 'emp-2', leaveTypeId: 'lt-unpaid', fromDate: '2026-12-22', toDate: '2026-12-23', status: 'Pending' },
+    ],
+    leaveTypes,
+    compensation: monthlyComp,
+    payRules,
+  });
+
+  assert.equal(monthlyLop.absentDays, 1);
+  assert.equal(monthlyLop.unpaidLeaveDays, 1);
+  assert.equal(monthlyLop.lopDays, 2);
+  assert.equal(monthlyLop.lopAmount, 1153.85);
+  assert.equal(monthlyLop.displayText, '2 days / ₹1,153.85');
+
+  // Weekly and daily rates
+  assert.equal(
+    resolveEmployeePerDayRate({ employeeId: 'e3', salaryType: 'weekly', baseSalary: 3000, weekWorkingDaysDivisor: 6, version: 1 }, payRules),
+    500,
+  );
+  assert.equal(
+    resolveEmployeePerDayRate({ employeeId: 'e4', salaryType: 'daily', baseSalary: 700, version: 1 }, payRules),
+    700,
+  );
+
+  // Zero LOP
+  const zeroLop = computeEmployeeMonthlyLop({
+    employeeId: 'emp-2',
+    month: '2026-12',
+    records: [{ id: 'r4', employeeId: 'emp-2', workDate: '2026-12-18', status: 'Present' }],
+    matrix: null,
+    leaves: [],
+    leaveTypes,
+    compensation: monthlyComp,
+    payRules,
+  });
+  assert.equal(zeroLop.lopDays, 0);
+  assert.equal(zeroLop.displayText, '0 days / ₹0');
+
+  // Missing salary rate with 1 LOP day
+  const noRateLop = computeEmployeeMonthlyLop({
+    employeeId: 'emp-2',
+    month: '2026-12',
+    records: [{ id: 'r1', employeeId: 'emp-2', workDate: '2026-12-03', status: 'Absent' }],
+    matrix: null,
+    leaves: [],
+    leaveTypes,
+    compensation: null,
+    payRules,
+  });
+  assert.equal(noRateLop.displayText, '1 day / Rate N/A');
+
+  // Verify ExpensesPage renders read-only Employee LOP strictly for Salary Advance right before Amount
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
+  const addSectionMatch = pageSrc.match(/<section className="exp-add-card"[\s\S]*?<\/section>/);
+  assert.ok(addSectionMatch, 'Add Expense section should exist');
+  assert.match(
+    addSectionMatch[0],
+    /Employee \(Salary Advance\)[\s\S]*?\{inlineIsAdvance && \([\s\S]*?>Employee LOP<[\s\S]*?readOnly[\s\S]*?aria-readonly="true"[\s\S]*?\)\}[\s\S]*?>Amount \(/,
+  );
+  assert.match(
+    pageSrc,
+    /\{editIsAdvance && \([\s\S]*?<Field label="Employee LOP \(Reference\)">[\s\S]*?readOnly[\s\S]*?aria-readonly="true"/,
+  );
 });

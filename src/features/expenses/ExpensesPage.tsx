@@ -69,14 +69,26 @@ import {
   type RegisterColumnKey,
 } from './expenseFilters';
 import {
+  getAttendanceMatrix,
+  listAttendanceRecords,
+  listLeaves,
+  listLeaveTypes,
+  type AttendanceRecordDto,
+  type LeaveRequestDto,
+  type LeaveTypeDto,
+  type MonthMatrixDto,
+} from '../../services/attendanceApiService';
+import { getCompensation } from '../../services/employeeCompensationService';
+import { getPayRuleDefaults, type PayRuleDefaults } from '../../services/payrollApiService';
+import type { EmployeeCompensationProfileDto } from '../../types/employeeCompensation.types';
+import {
   attachmentDtoToMeta,
   buildExpenseRequest,
   BUSINESS_SCOPE_ID,
+  computeEmployeeMonthlyLop,
   computeExpenseStats,
   DEFAULT_PAYMENT_METHODS,
   extractExpenseApiError,
-  formatClosingAuditDetails,
-  formatDateTime,
   formatExpenseDate,
   formatInrMoney,
   getExpensePermissionsFromAuth,
@@ -87,6 +99,7 @@ import {
   validateAttachmentFile,
   type ApiExpenseActivityRecord,
   type ApiExpenseRecord,
+  type EmployeeLopSummary,
   type ExpenseAttachmentMeta,
   type ExpensePermissions,
 } from './expenseMappers';
@@ -129,6 +142,160 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+interface EmployeeLopCache {
+  monthData: Map<string, Promise<{ records: AttendanceRecordDto[]; matrix: MonthMatrixDto | null; ok: boolean }>>;
+  leaveTypes: Promise<{ list: LeaveTypeDto[]; ok: boolean }> | null;
+  payRules: Promise<PayRuleDefaults | null> | null;
+  empLeaves: Map<string, Promise<{ list: LeaveRequestDto[]; ok: boolean }>>;
+  empComp: Map<string, Promise<EmployeeCompensationProfileDto | null>>;
+}
+
+function createEmployeeLopCache(): EmployeeLopCache {
+  return {
+    monthData: new Map(),
+    leaveTypes: null,
+    payRules: null,
+    empLeaves: new Map(),
+    empComp: new Map(),
+  };
+}
+
+interface EmployeeLopLookupResult {
+  loading: boolean;
+  unavailable: boolean;
+  summary: EmployeeLopSummary | null;
+  displayText: string;
+  titleText: string;
+}
+
+function useEmployeeMonthlyLop(
+  active: boolean,
+  employeeId: string,
+  expenseDate: string,
+  cacheRef: { current: EmployeeLopCache },
+  refreshNonce: number,
+): EmployeeLopLookupResult {
+  const [state, setState] = useState<{
+    key: string;
+    loading: boolean;
+    unavailable: boolean;
+    summary: EmployeeLopSummary | null;
+  }>({
+    key: '',
+    loading: false,
+    unavailable: false,
+    summary: null,
+  });
+
+  const targetMonth = isValidIsoDate(expenseDate) ? expenseDate.slice(0, 7) : todayStr().slice(0, 7);
+  const trimmedEmp = employeeId.trim();
+  const lookupKey = active && trimmedEmp ? `${trimmedEmp}::${targetMonth}::${refreshNonce}` : '';
+
+  useEffect(() => {
+    if (!lookupKey) return;
+
+    let cancelled = false;
+    setState(prev =>
+      prev.key === lookupKey ? prev : { key: lookupKey, loading: true, unavailable: false, summary: null },
+    );
+
+    const cache = cacheRef.current;
+    const monthPromise =
+      cache.monthData.get(targetMonth) ??
+      Promise.allSettled([
+        listAttendanceRecords({ month: targetMonth }),
+        getAttendanceMatrix({ month: targetMonth }),
+      ]).then(([recsRes, matRes]) => ({
+        records: recsRes.status === 'fulfilled' ? recsRes.value : [],
+        matrix: matRes.status === 'fulfilled' ? matRes.value : null,
+        ok: recsRes.status === 'fulfilled' || matRes.status === 'fulfilled',
+      }));
+    cache.monthData.set(targetMonth, monthPromise);
+
+    if (!cache.leaveTypes) {
+      cache.leaveTypes = listLeaveTypes()
+        .then(list => ({ list, ok: true }))
+        .catch(() => ({ list: [], ok: false }));
+    }
+    if (!cache.payRules) {
+      cache.payRules = getPayRuleDefaults().catch(() => null);
+    }
+
+    const leavesPromise =
+      cache.empLeaves.get(trimmedEmp) ??
+      listLeaves({ employeeId: trimmedEmp, status: 'Approved' })
+        .then(list => ({ list, ok: true }))
+        .catch(() => ({ list: [], ok: false }));
+    cache.empLeaves.set(trimmedEmp, leavesPromise);
+
+    const compPromise = cache.empComp.get(trimmedEmp) ?? getCompensation(trimmedEmp).catch(() => null);
+    cache.empComp.set(trimmedEmp, compPromise);
+
+    void Promise.all([monthPromise, cache.leaveTypes, cache.payRules, leavesPromise, compPromise]).then(
+      ([monthAtt, leaveTypesRes, payRules, leavesRes, compensation]) => {
+        if (cancelled) return;
+        if (!monthAtt.ok && !leavesRes.ok) {
+          setState({ key: lookupKey, loading: false, unavailable: true, summary: null });
+          return;
+        }
+        const summary = computeEmployeeMonthlyLop({
+          employeeId: trimmedEmp,
+          month: targetMonth,
+          records: monthAtt.records,
+          matrix: monthAtt.matrix,
+          leaves: leavesRes.list,
+          leaveTypes: leaveTypesRes.list,
+          compensation,
+          payRules,
+        });
+        setState({ key: lookupKey, loading: false, unavailable: false, summary });
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [lookupKey, trimmedEmp, targetMonth, cacheRef]);
+
+  if (!active) {
+    return { loading: false, unavailable: false, summary: null, displayText: '', titleText: '' };
+  }
+  if (!trimmedEmp) {
+    return {
+      loading: false,
+      unavailable: false,
+      summary: null,
+      displayText: 'Select an employee',
+      titleText: 'Select an employee to view monthly LOP reference',
+    };
+  }
+  if (state.key !== lookupKey || state.loading) {
+    return {
+      loading: true,
+      unavailable: false,
+      summary: null,
+      displayText: 'Calculating...',
+      titleText: `Loading ${targetMonth} LOP from Attendance...`,
+    };
+  }
+  if (state.unavailable || !state.summary) {
+    return {
+      loading: false,
+      unavailable: true,
+      summary: null,
+      displayText: 'Unavailable',
+      titleText: 'Attendance LOP reference could not be loaded for this role/session',
+    };
+  }
+  return {
+    loading: false,
+    unavailable: false,
+    summary: state.summary,
+    displayText: state.summary.displayText,
+    titleText: state.summary.breakdownText,
+  };
 }
 
 function Field({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }): ReactNode {
@@ -213,6 +380,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
   const [allEmployees, setAllEmployees] = useState<AdvanceEmployeeDto[]>([]);
   const [inlineBranchEmployees, setInlineBranchEmployees] = useState<AdvanceEmployeeDto[] | null>(null);
   const [editBranchEmployees, setEditBranchEmployees] = useState<AdvanceEmployeeDto[] | null>(null);
+  const lopCacheRef = useRef<EmployeeLopCache>(createEmployeeLopCache());
+  const [lopRefreshNonce, setLopRefreshNonce] = useState(0);
 
   // Expenses & attachments cache
   const [rawExpenses, setRawExpenses] = useState<ExpenseDto[]>([]);
@@ -282,16 +451,16 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
   const [closingTarget, setClosingTarget] = useState('');
   const [closingDate, setClosingDate] = useState(todayStr());
   const [closingSummary, setClosingSummary] = useState<ClosingSummaryDto | null>(null);
-  const [closingAudit, setClosingAudit] = useState<ClosingAuditDto[]>([]);
+  const [_closingAudit, setClosingAudit] = useState<ClosingAuditDto[]>([]);
   const [periods, setPeriods] = useState<ExpensePeriodDto[]>([]);
   const [closingLoading, setClosingLoading] = useState(false);
   const [closingError, setClosingError] = useState('');
   const [closingBreakdownOpen, setClosingBreakdownOpen] = useState(false);
-  const [periodFrom, setPeriodFrom] = useState(() => {
+  const [periodFrom, _setPeriodFrom] = useState(() => {
     const t = todayStr();
     return `${t.slice(0, 8)}01`;
   });
-  const [periodTo, setPeriodTo] = useState(todayStr());
+  const [periodTo, _setPeriodTo] = useState(todayStr());
   const [closingBusy, setClosingBusy] = useState(false);
   const [lockModalOpen, setLockModalOpen] = useState(false);
   const [lockReasonInput, setLockReasonInput] = useState('');
@@ -553,6 +722,21 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
   const editScope = editForm?.scope ?? '';
   const editBranchId = editForm?.branchId ?? '';
 
+  const inlineLop = useEmployeeMonthlyLop(
+    inlineIsAdvance,
+    inlineEmployeeId,
+    inlineDate,
+    lopCacheRef,
+    lopRefreshNonce,
+  );
+  const editLop = useEmployeeMonthlyLop(
+    editIsAdvance,
+    editForm?.employeeId ?? '',
+    editForm?.expenseDate ?? '',
+    lopCacheRef,
+    lopRefreshNonce,
+  );
+
   useEffect(() => {
     if (!editScope || !editIsAdvance || editScope !== 'Store' || !editBranchId) {
       setEditBranchEmployees(null);
@@ -715,6 +899,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
 
   const refreshAllVisibleViews = useCallback(async (): Promise<void> => {
     setConflictBanner(null);
+    lopCacheRef.current = createEmployeeLopCache();
+    setLopRefreshNonce(n => n + 1);
     await loadCoreData(false);
     if (tab === 'dashboard') await loadDashboardData();
     if (tab === 'closing') await loadClosingData();
@@ -781,11 +967,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     required: ['Metric', 'Amount'],
     adaptivePopover: true,
   });
-  const lockAuditCols = useTableColumns('expenses_lock_audit', ['Time', 'Actor', 'Action', 'Details'], {
+  const _lockAuditCols = useTableColumns('expenses_lock_audit', ['Time', 'Actor', 'Action', 'Details'], {
     required: ['Time', 'Action', 'Details'],
     adaptivePopover: true,
   });
-  const periodCols = useTableColumns('expenses_periods', ['From', 'To', 'Status', 'Reopened By', 'Reason', 'Actions'], {
+  const _periodCols = useTableColumns('expenses_periods', ['From', 'To', 'Status', 'Reopened By', 'Reason', 'Actions'], {
     required: ['From', 'To', 'Status', 'Actions'],
     adaptivePopover: true,
   });
@@ -1265,7 +1451,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     }
   };
 
-  const handleBatchPayrollSync = async (): Promise<void> => {
+  const _handleBatchPayrollSync = async (): Promise<void> => {
     if (!perms.canUpdate) {
       setToast('Update permission required to sync pending advances.');
       return;
@@ -1347,8 +1533,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
         code: c.code,
         name: c.name,
         active: !c.active,
-        advance: c.advance,
+        advance: Boolean(c.advance),
       });
+      if (editCatId === c.id) {
+        setCatActive(!c.active);
+      }
       await refreshAllVisibleViews();
       setToast(`${c.name} ${c.active ? 'deactivated' : 'activated'}.`);
     } catch (err) {
@@ -1424,9 +1613,12 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
         code: s.code,
         name: s.name,
         active: !s.active,
-        capital: s.capital,
+        capital: Boolean(s.capital),
         employeeId: s.employeeId,
       });
+      if (editSubId === s.id) {
+        setSubActive(!s.active);
+      }
       await refreshAllVisibleViews();
       setToast(`${s.name} ${s.active ? 'deactivated' : 'activated'}.`);
     } catch (err) {
@@ -1520,7 +1712,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     }
   };
 
-  const handleFinalizePeriod = async (): Promise<void> => {
+  const _handleFinalizePeriod = async (): Promise<void> => {
     if (!perms.canFinalize) {
       setToast('Update permission is required to finalize periods.');
       return;
@@ -2190,7 +2382,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
 
     const renderInlineStatusField = (spanClass: string): ReactNode => (
       <label className={`exp-add-fld ${spanClass}`}>
-        <span className="exp-add-lbl">Expense Status <span className="exp-req">*</span></span>
+        <span className="exp-add-lbl">Status <span className="exp-req">*</span></span>
         <div className="exp-ctrl-wrap">
           <span className="exp-ctrl-ico" aria-hidden="true">
             <Icon name="check" size={15} />
@@ -2224,6 +2416,45 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             <div className="exp-add-body">
               <div className="exp-add-grid">
                 <label className="exp-add-fld exp-fld-6">
+                  <span className="exp-add-lbl">Expense Scope <span className="exp-req">*</span></span>
+                  <div className="exp-ctrl-wrap">
+                    <span className="exp-ctrl-ico" aria-hidden="true">
+                      <Icon name="dashboard" size={15} />
+                    </span>
+                    <select
+                      value={inlineScope}
+                      onChange={e => {
+                        const next = e.target.value === 'Business' ? 'Business' : 'Store';
+                        setInlineScope(next);
+                        if (next === 'Store' && !inlineStore && permittedStores.length > 0) {
+                          setInlineStore(permittedStores[0].id);
+                        }
+                        if (inlineIsAdvance) setInlineEmployeeId('');
+                      }}
+                    >
+                      <option value="Store">Store Expense</option>
+                      {perms.canCreateBusiness && (
+                        <option value="Business">Business / Owner Expense</option>
+                      )}
+                    </select>
+                  </div>
+                </label>
+
+                <label className="exp-add-fld exp-fld-6">
+                  <span className="exp-add-lbl">Date <span className="exp-req">*</span></span>
+                  <div className="exp-ctrl-wrap">
+                    <span className="exp-ctrl-ico" aria-hidden="true">
+                      <Icon name="calendarCheck" size={15} />
+                    </span>
+                    <input
+                      type="date"
+                      value={inlineDate}
+                      onChange={e => setInlineDate(e.target.value)}
+                    />
+                  </div>
+                </label>
+
+                <label className="exp-add-fld exp-fld-6">
                   <span className="exp-add-lbl">Store <span className="exp-req">*</span></span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico" aria-hidden="true">
@@ -2248,45 +2479,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                         ))}
                       </select>
                     )}
-                  </div>
-                </label>
-
-                <label className="exp-add-fld exp-fld-6">
-                  <span className="exp-add-lbl">Expense Date <span className="exp-req">*</span></span>
-                  <div className="exp-ctrl-wrap">
-                    <span className="exp-ctrl-ico" aria-hidden="true">
-                      <Icon name="calendarCheck" size={15} />
-                    </span>
-                    <input
-                      type="date"
-                      value={inlineDate}
-                      onChange={e => setInlineDate(e.target.value)}
-                    />
-                  </div>
-                </label>
-
-                <label className="exp-add-fld exp-fld-6">
-                  <span className="exp-add-lbl">Expense Scope <span className="exp-req">*</span></span>
-                  <div className="exp-ctrl-wrap">
-                    <span className="exp-ctrl-ico" aria-hidden="true">
-                      <Icon name="dashboard" size={15} />
-                    </span>
-                    <select
-                      value={inlineScope}
-                      onChange={e => {
-                        const next = e.target.value === 'Business' ? 'Business' : 'Store';
-                        setInlineScope(next);
-                        if (next === 'Store' && !inlineStore && permittedStores.length > 0) {
-                          setInlineStore(permittedStores[0].id);
-                        }
-                        if (inlineIsAdvance) setInlineEmployeeId('');
-                      }}
-                    >
-                      <option value="Store">Store Expense</option>
-                      {perms.canCreateBusiness && (
-                        <option value="Business">Business / Owner Expense</option>
-                      )}
-                    </select>
                   </div>
                 </label>
 
@@ -2316,8 +2508,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
 
                 <label className="exp-add-fld exp-fld-6">
                   <span className="exp-add-lbl">
-                    {inlineIsAdvance ? 'Employee (Salary Advance)' : 'Expense Subcategory'}
-                    {inlineIsAdvance && <>{' '}<span className="exp-req">*</span></>}
+                    {inlineIsAdvance ? 'Employee (Salary Advance)' : 'Subcategory'}
+                    {inlineIsAdvance && <span className="exp-req"> *</span>}
                   </span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico" aria-hidden="true">
@@ -2351,8 +2543,31 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                <label className="exp-add-fld exp-fld-6">
-                  <span className="exp-add-lbl">Expense Amount ({'\u20B9'}) <span className="exp-req">*</span></span>
+                {inlineIsAdvance && (
+                  <label className="exp-add-fld exp-fld-5">
+                    <span className="exp-add-lbl">Employee LOP</span>
+                    <div
+                      className="exp-ctrl-wrap exp-ctrl-readonly"
+                      title={inlineLop.titleText}
+                    >
+                      <span className="exp-ctrl-ico" aria-hidden="true">
+                        <Icon name="lock" size={15} />
+                      </span>
+                      <input
+                        type="text"
+                        readOnly
+                        aria-readonly="true"
+                        tabIndex={-1}
+                        className="exp-readonly-input"
+                        value={inlineLop.displayText}
+                        aria-label="Employee LOP reference"
+                      />
+                    </div>
+                  </label>
+                )}
+
+                <label className={`exp-add-fld ${inlineIsAdvance ? 'exp-fld-4' : 'exp-fld-6'}`}>
+                  <span className="exp-add-lbl">Amount ({'\u20B9'}) <span className="exp-req">*</span></span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico exp-rupee-ico" aria-hidden="true">{'\u20B9'}</span>
                     <input
@@ -2366,8 +2581,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                <label className="exp-add-fld exp-fld-6">
-                  <span className="exp-add-lbl">Payment Method <span className="exp-req">*</span></span>
+                <label className={`exp-add-fld ${inlineIsAdvance ? 'exp-fld-5' : 'exp-fld-6'}`}>
+                  <span className="exp-add-lbl">Mode of Payment <span className="exp-req">*</span></span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico" aria-hidden="true">
                       <Icon name="reports" size={15} />
@@ -2380,28 +2595,10 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                {inlineScope === 'Business' ? (
-                  <label className="exp-add-fld exp-fld-6">
-                    <span className="exp-add-lbl">Owner Payment Account</span>
-                    <div className="exp-ctrl-wrap">
-                      <span className="exp-ctrl-ico" aria-hidden="true">
-                        <Icon name="reports" size={15} />
-                      </span>
-                      <input
-                        type="text"
-                        maxLength={120}
-                        placeholder="Account reference (optional)"
-                        value={inlinePaymentAccount}
-                        onChange={e => setInlinePaymentAccount(e.target.value)}
-                      />
-                    </div>
-                  </label>
-                ) : (
-                  renderInlineStatusField('exp-fld-6')
-                )}
+                {renderInlineStatusField(inlineIsAdvance ? 'exp-fld-4' : 'exp-fld-6')}
 
                 <label className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-8' : 'exp-fld-10'}`}>
-                  <span className="exp-add-lbl">Comments / Note</span>
+                  <span className="exp-add-lbl">Comments / Notes</span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico" aria-hidden="true">
                       <Icon name="edit" size={15} />
@@ -2417,7 +2614,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 </label>
 
                 <div className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-7' : 'exp-fld-9'}`}>
-                  <span className="exp-add-lbl">Attachment / Evidence</span>
+                  <span className="exp-add-lbl">Attachment</span>
                   <input
                     ref={inlineFileRef}
                     type="file"
@@ -2480,7 +2677,23 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   )}
                 </div>
 
-                {inlineScope === 'Business' && renderInlineStatusField('exp-fld-5')}
+                {inlineScope === 'Business' && (
+                  <label className="exp-add-fld exp-fld-5">
+                    <span className="exp-add-lbl">Owner Payment Account</span>
+                    <div className="exp-ctrl-wrap">
+                      <span className="exp-ctrl-ico" aria-hidden="true">
+                        <Icon name="reports" size={15} />
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        placeholder="Account reference (optional)"
+                        value={inlinePaymentAccount}
+                        onChange={e => setInlinePaymentAccount(e.target.value)}
+                      />
+                    </div>
+                  </label>
+                )}
 
                 <div className={`exp-add-fld exp-add-submit-wrap ${inlineScope === 'Business' ? 'exp-span-4' : 'exp-span-5'}`}>
                   <span className="exp-add-lbl exp-add-lbl-spacer" aria-hidden="true">&nbsp;</span>
@@ -2805,17 +3018,17 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
           <>
             <div className="exp-inline-form wrap">
               <input
+                value={catName}
+                maxLength={120}
+                onChange={e => setCatName(e.target.value)}
+                placeholder={editCatId ? 'Update category name' : 'New category name'}
+              />
+              <input
                 className="exp-inline-code"
                 value={catCode}
                 maxLength={40}
                 onChange={e => setCatCode(e.target.value)}
                 placeholder="Code (optional)"
-              />
-              <input
-                value={catName}
-                maxLength={120}
-                onChange={e => setCatName(e.target.value)}
-                placeholder={editCatId ? 'Update category name' : 'New category name'}
               />
               <label className="exp-check">
                 <input
@@ -2867,8 +3080,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                     setEditCatId(c.id);
                     setCatName(c.name);
                     setCatCode(c.code || '');
-                    setCatActive(c.active);
-                    setCatAdvance(c.advance);
+                    setCatActive(Boolean(c.active));
+                    setCatAdvance(Boolean(c.advance));
                     setCatErr('');
                   }}
                 >
@@ -2992,8 +3205,8 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                     setSubCatId(s.categoryId);
                     setSubName(s.name);
                     setSubCode(s.code || '');
-                    setSubActive(s.active);
-                    setSubCapital(s.capital);
+                    setSubActive(Boolean(s.active));
+                    setSubCapital(Boolean(s.capital));
                     setSubEmployeeId(s.employeeId || '');
                     setSubErr('');
                   }}
@@ -3061,7 +3274,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     const collection = closingSummary?.collection ?? 0;
     const netCashMovement = closingSummary?.netCashMovement ?? collection - cashOut;
 
-    const lockDisabledReason = !closingTarget
+    const _lockDisabledReason = !closingTarget
       ? 'Select a store or Business scope.'
       : isFinalized
         ? 'This date falls inside a finalized period.'
@@ -4216,6 +4429,20 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </select>
                 )}
               </Field>
+              {editIsAdvance && (
+                <Field label="Employee LOP (Reference)">
+                  <input
+                    type="text"
+                    readOnly
+                    aria-readonly="true"
+                    tabIndex={-1}
+                    className="exp-readonly-input"
+                    value={editLop.displayText}
+                    title={editLop.titleText}
+                    aria-label="Employee LOP reference"
+                  />
+                </Field>
+              )}
               <Field label="Payment Source">
                 <select
                   value={editForm.paidVia}
