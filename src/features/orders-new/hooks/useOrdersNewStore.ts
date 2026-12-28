@@ -12,6 +12,7 @@ import type {
   ServiceRateEntry,
 } from '../types/orderTypes';
 import { ORDER_STATUSES } from '../types/orderTypes';
+import { buildInitialGarments } from '../utils/laundryWorkflow';
 import {
   calculateLinesTotal,
   createDefaultRates,
@@ -122,19 +123,7 @@ export interface OrdersNewStore {
   placeOrder: (payload: CheckoutPayload) => PosOrder;
   updateOrder: (
     id: string,
-    data: Partial<{
-      status: OrderStatus;
-      payment: PaymentStatus;
-      method: PaymentMethod;
-      assignedDriver: string;
-      customerType: CustomerType;
-      pickupDate: string;
-      pickupTime: string;
-      delivery: string;
-      notes: string;
-      selectedAddressLabel: string;
-      selectedAddressText: string;
-    }>
+    data: Partial<PosOrder>
   ) => void;
   deleteOrder: (id: string) => void;
 }
@@ -415,7 +404,15 @@ export function useOrdersNewStore(): OrdersNewStore {
         status: ORDER_STATUSES[0],
         time: now.toLocaleString('en-IN'),
         day: today,
-        history: [],
+        history: [`${now.toLocaleString('en-IN')}: Order created (${ORDER_STATUSES[0]})`],
+        garments: buildInitialGarments(id, cart),
+        statusHistory: [
+          {
+            status: ORDER_STATUSES[0],
+            at: now.toLocaleString('en-IN'),
+            note: 'New order received',
+          },
+        ],
       };
       setOrders([newOrder, ...orders]);
       clearCartAndCustomer();
@@ -438,23 +435,13 @@ export function useOrdersNewStore(): OrdersNewStore {
   );
 
   const updateOrder = useCallback(
-    (
-      id: string,
-      data: Partial<{
-        status: OrderStatus;
-        payment: PaymentStatus;
-        method: PaymentMethod;
-        assignedDriver: string;
-        customerType: CustomerType;
-        delivery: string;
-        notes: string;
-        selectedAddressLabel: string;
-        selectedAddressText: string;
-      }>
-    ) => {
+    (id: string, data: Partial<PosOrder>) => {
       setOrders((prev) =>
-        updateOrderInList(prev, id, data as Partial<{ status: OrderStatus; payment: PaymentStatus; method: PaymentMethod }>)
-          .map((o) => (o.id === id ? { ...o, ...data } : o))
+        updateOrderInList(
+          prev,
+          id,
+          data as Partial<{ status: OrderStatus; payment: PaymentStatus; method: PaymentMethod }>
+        ).map((o) => (o.id === id ? { ...o, ...data } : o))
       );
     },
     [setOrders]

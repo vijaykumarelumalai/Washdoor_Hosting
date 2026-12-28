@@ -33,6 +33,7 @@ import ViewColumnIcon from '@mui/icons-material/ViewColumn';
 import { EditOrderDialog, OrderDetailsDialog } from './OrdersNewDialogs';
 import type { OrdersNewStore } from '../hooks/useOrdersNewStore';
 import { ORDER_STATUSES, type OrderStatus, type PosOrder } from '../types/orderTypes';
+import { countPendingGarments, getOrderGarments } from '../utils/laundryWorkflow';
 import { formatMoney, getServiceTitle } from '../utils/pricingCalculator';
 
 type ColumnId =
@@ -293,17 +294,27 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
       </Stack>
 
       <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-        <Stack
-          direction={{ xs: 'column', lg: 'row' }}
-          spacing={1.5}
+        <Box
           sx={{
             mb: 2,
             width: '100%',
+            display: 'flex',
+            flexWrap: 'wrap',
             justifyContent: 'space-between',
-            alignItems: { xs: 'stretch', lg: 'center' },
+            alignItems: 'center',
+            gap: 1.5,
           }}
         >
-          <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 0.75,
+              flex: '1 1 420px',
+              minWidth: 0,
+            }}
+          >
             {(['All', ...ORDER_STATUSES] as const).map((status) => {
               const count = matchingOrders.filter(
                 (o) => status === 'All' || o.status === status
@@ -321,18 +332,16 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                 />
               );
             })}
-          </Stack>
+          </Box>
 
-          <Stack
-            direction="row"
-            spacing={1}
-            alignItems="center"
-            flexWrap="wrap"
-            useFlexGap
+          <Box
             sx={{
-              ml: { lg: 'auto' },
-              justifyContent: { xs: 'flex-end', lg: 'flex-end' },
-              flexShrink: 0,
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: 1,
+              ml: 'auto',
             }}
           >
             <TextField
@@ -401,8 +410,8 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
             >
               Export
             </Button>
-          </Stack>
-        </Stack>
+          </Box>
+        </Box>
 
         {visibleOrders.length === 0 ? (
           <Typography
@@ -566,23 +575,34 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                               </Typography>
                             </TableCell>
                           );
-                        case 'status':
+                        case 'status': {
+                          const pending = countPendingGarments(getOrderGarments(order));
                           return (
                             <TableCell key={col.id}>
-                              <Chip
-                                label={order.status}
-                                size="small"
-                                color={
-                                  order.status === 'Cancelled'
-                                    ? 'error'
-                                    : order.status === 'Delivered'
-                                      ? 'success'
-                                      : 'primary'
-                                }
-                                variant="outlined"
-                              />
+                              <Stack spacing={0.5} alignItems="flex-start">
+                                <Chip
+                                  label={order.status}
+                                  size="small"
+                                  color={
+                                    order.status === 'Cancelled'
+                                      ? 'error'
+                                      : order.status === 'Collected / Delivered'
+                                        ? 'success'
+                                        : order.status === 'Yet to Update'
+                                          ? 'warning'
+                                          : 'primary'
+                                  }
+                                  variant="outlined"
+                                />
+                                {pending > 0 && order.status !== 'Cancelled' && (
+                                  <Typography variant="caption" color="warning.main" sx={{ fontSize: '0.68rem' }}>
+                                    {pending} garment(s) pending
+                                  </Typography>
+                                )}
+                              </Stack>
                             </TableCell>
                           );
+                        }
                         case 'payment':
                           return (
                             <TableCell key={col.id}>

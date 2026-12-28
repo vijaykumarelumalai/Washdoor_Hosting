@@ -139,12 +139,24 @@ export const WeightLoadEditor: React.FC<WeightLoadEditorProps> = ({
   };
 
   return (
-    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
+    <Paper
+      variant="outlined"
+      sx={{
+        p: 2,
+        borderRadius: 2,
+        height: { xs: 'auto', lg: 'calc(100vh - 235px)' },
+        minHeight: { lg: 400 },
+        maxHeight: { xs: 'none', lg: 680 },
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: { xs: 'visible', lg: 'hidden' },
+      }}
+    >
       <Stack
         direction="row"
         justifyContent="space-between"
         alignItems="center"
-        sx={{ mb: 2 }}
+        sx={{ mb: 1.5, flexShrink: 0 }}
       >
         <Typography variant="h6" fontWeight={700}>
           {FOLDPOS_SERVICES[serviceIndex]}
@@ -157,6 +169,22 @@ export const WeightLoadEditor: React.FC<WeightLoadEditorProps> = ({
           <Chip label="New load" size="small" color="primary" variant="outlined" />
         )}
       </Stack>
+
+      <Box
+        sx={{
+          flex: { xs: 'none', lg: 1 },
+          minHeight: 0,
+          overflowY: { xs: 'visible', lg: 'auto' },
+          pr: { xs: 0, lg: 0.75 },
+          mb: 1.5,
+          scrollbarWidth: 'thin',
+          '&::-webkit-scrollbar': { width: 6 },
+          '&::-webkit-scrollbar-thumb': {
+            bgcolor: 'divider',
+            borderRadius: 3,
+          },
+        }}
+      >
 
       <Grid container spacing={1.5} sx={{ mb: 2.5 }}>
         {[
@@ -345,16 +373,20 @@ export const WeightLoadEditor: React.FC<WeightLoadEditorProps> = ({
         </Grid>
       </Collapse>
 
-      <Button
-        variant="contained"
-        fullWidth
-        size="large"
-        disabled={!isWeightValid || (serviceIndex === 3 && quote.count === 0)}
-        onClick={handleSubmit}
-      >
-        {editingLine ? 'Update load' : 'Add to order'} ·{' '}
-        {formatMoney(quote.price, currencySymbol)}
-      </Button>
+      </Box>
+
+      <Box sx={{ flexShrink: 0 }}>
+        <Button
+          variant="contained"
+          fullWidth
+          size="large"
+          disabled={!isWeightValid || (serviceIndex === 3 && quote.count === 0)}
+          onClick={handleSubmit}
+        >
+          {editingLine ? 'Update load' : 'Add to order'} ·{' '}
+          {formatMoney(quote.price, currencySymbol)}
+        </Button>
+      </Box>
     </Paper>
   );
 };

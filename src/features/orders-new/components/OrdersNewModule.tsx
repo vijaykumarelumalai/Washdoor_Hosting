@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import GroupIcon from '@mui/icons-material/Group';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -54,6 +55,7 @@ export const OrdersNewModule: React.FC<OrdersNewModuleProps> = ({
 }) => {
   const { t } = useLanguage();
   const store = useOrdersNewStore();
+  const [customItemSignal, setCustomItemSignal] = useState(0);
 
   const getBadgeCount = (id: OrdersNewScreenId): number | null => {
     if (id === 'new-order' && store.cart.length > 0) {
@@ -137,17 +139,45 @@ export const OrdersNewModule: React.FC<OrdersNewModuleProps> = ({
           })}
         </Stack>
 
-        {/* <Chip
-          label="Frontend Only · Local Counter State"
-          size="small"
-          color="info"
-          variant="outlined"
-          sx={{ fontWeight: 600 }}
-        /> */}
+        {store.activeScreen === 'new-order' && (
+          <Box
+            sx={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              gap: 1.25,
+              ml: 'auto',
+            }}
+          >
+            <Button
+              variant="text"
+              onClick={() => store.setActiveScreen('new-order')}
+              sx={{
+                textTransform: 'none',
+                fontWeight: 700,
+                color: 'text.primary',
+              }}
+            >
+              New order
+            </Button>
+            <Button
+              variant="outlined"
+              startIcon={<AddIcon />}
+              onClick={() => setCustomItemSignal((n) => n + 1)}
+              sx={{ fontWeight: 700 }}
+            >
+              Custom item
+            </Button>
+          </Box>
+        )}
       </Paper>
 
       {store.activeScreen === 'new-order' && (
-        <NewOrderScreen store={store} currencySymbol={currencySymbol} />
+        <NewOrderScreen
+          store={store}
+          currencySymbol={currencySymbol}
+          customItemSignal={customItemSignal}
+        />
       )}
       {store.activeScreen === 'orders-pos' && (
         <OrdersListScreen store={store} currencySymbol={currencySymbol} />

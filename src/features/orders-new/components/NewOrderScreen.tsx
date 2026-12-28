@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Badge,
   Box,
   Button,
   Chip,
@@ -18,6 +17,7 @@ import AddIcon from '@mui/icons-material/Add';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import BoltIcon from '@mui/icons-material/Bolt';
 import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined';
+import CheckIcon from '@mui/icons-material/Check';
 import CheckroomIcon from '@mui/icons-material/Checkroom';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
@@ -84,11 +84,13 @@ const SERVICE_COLORS: ReadonlyArray<{ bg: string; fg: string }> = [
 export interface NewOrderScreenProps {
   store: OrdersNewStore;
   currencySymbol: string;
+  customItemSignal?: number;
 }
 
 export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
   store,
   currencySymbol,
+  customItemSignal = 0,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeDialog, setActiveDialog] = useState<
@@ -105,6 +107,12 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const billSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (customItemSignal > 0) {
+      setActiveDialog('custom');
+    }
+  }, [customItemSignal]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -174,100 +182,135 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
 
   return (
     <Box sx={{ pb: { xs: 8, lg: 0 } }}>
-      <Grid container spacing={2.5} alignItems="flex-start">
-        <Grid size={{ xs: 12, lg: 8 }}>
-          <Stack
-            direction="row"
-            justifyContent="space-between"
-            alignItems="center"
-            spacing={2}
-            sx={{ mb: 2 }}
-          >
-            <Typography variant="h5" fontWeight={700}>
-              New order
-            </Typography>
-            <Button
-              variant="outlined"
-              startIcon={<AddIcon />}
-              onClick={() => setActiveDialog('custom')}
-            >
-              Custom item
-            </Button>
-          </Stack>
-
-          <Typography
-            variant="overline"
-            color="text.secondary"
-            sx={{ display: 'block', mb: 1, fontWeight: 700, letterSpacing: 1 }}
-          >
-            01 · Main service
-          </Typography>
-
-          <Grid container spacing={1.25} sx={{ mb: 3 }}>
-            {FOLDPOS_SERVICES.map((serviceName, idx) => {
-              const IconComponent = SERVICE_ICONS[idx] ?? LocalLaundryServiceIcon;
-              const isSelected = store.selectedService === idx;
-              return (
-                <Grid size={{ xs: 6, sm: 4, md: 3 }} key={serviceName}>
-                  <Paper
-                    variant="outlined"
-                    onClick={() => handleSelectService(idx)}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={isSelected}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleSelectService(idx);
-                      }
-                    }}
+      <Paper
+        variant="outlined"
+        sx={{
+          p: 1,
+          mb: 2.5,
+          borderRadius: 3,
+          bgcolor: 'background.paper',
+        }}
+      >
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: {
+              xs: 'repeat(2, minmax(0, 1fr))',
+              sm: 'repeat(4, minmax(0, 1fr))',
+              lg: `repeat(${FOLDPOS_SERVICES.length}, minmax(0, 1fr))`,
+            },
+            gap: 1,
+          }}
+        >
+          {FOLDPOS_SERVICES.map((serviceName, idx) => {
+            const IconComponent = SERVICE_ICONS[idx] ?? LocalLaundryServiceIcon;
+            const isSelected = store.selectedService === idx;
+            return (
+              <Box
+                key={serviceName}
+                onClick={() => handleSelectService(idx)}
+                role="button"
+                tabIndex={0}
+                aria-pressed={isSelected}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleSelectService(idx);
+                  }
+                }}
+                sx={{
+                  px: 1.25,
+                  py: 0.75,
+                  cursor: 'pointer',
+                  borderRadius: '999px',
+                  border: '1px solid',
+                  borderColor: isSelected ? 'primary.main' : 'divider',
+                  bgcolor: isSelected ? 'primary.main' : 'background.paper',
+                  color: isSelected ? 'primary.contrastText' : 'text.primary',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1,
+                  minWidth: 0,
+                  transition: 'border-color 0.15s ease, background-color 0.15s ease',
+                  '&:hover': {
+                    borderColor: isSelected ? 'primary.main' : 'primary.light',
+                  },
+                }}
+              >
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  sx={{ minWidth: 0, flex: 1 }}
+                >
+                  <Box
                     sx={{
-                      p: 1.5,
-                      height: '100%',
-                      cursor: 'pointer',
-                      borderRadius: 2,
-                      borderColor: isSelected ? 'primary.main' : 'divider',
-                      borderWidth: isSelected ? 2 : 1,
-                      bgcolor: isSelected ? 'action.selected' : 'background.paper',
-                      transition: 'border-color 0.15s ease',
-                      '&:hover': { borderColor: 'primary.light' },
+                      width: 32,
+                      height: 32,
+                      borderRadius: '50%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      bgcolor: isSelected
+                        ? 'rgba(255, 255, 255, 0.22)'
+                        : SERVICE_COLORS[idx]?.bg ?? 'action.hover',
+                      color: isSelected
+                        ? '#ffffff'
+                        : SERVICE_COLORS[idx]?.fg ?? 'primary.main',
+                      flexShrink: 0,
                     }}
                   >
-                    <Stack direction="row" spacing={1.25} alignItems="center">
-                      <Box
-                        sx={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 1.5,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          bgcolor: isSelected
-                            ? 'primary.main'
-                            : SERVICE_COLORS[idx]?.bg ?? 'action.hover',
-                          color: isSelected
-                            ? 'primary.contrastText'
-                            : SERVICE_COLORS[idx]?.fg ?? 'primary.main',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <IconComponent fontSize="small" />
-                      </Box>
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" fontWeight={700} noWrap>
-                          {serviceName}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" noWrap>
-                          {getServiceUnitLabel(idx)}
-                        </Typography>
-                      </Box>
-                    </Stack>
-                  </Paper>
-                </Grid>
-              );
-            })}
-          </Grid>
+                    <IconComponent sx={{ fontSize: 17 }} />
+                  </Box>
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Typography
+                      variant="body2"
+                      fontWeight={700}
+                      noWrap
+                      sx={{ fontSize: '0.76rem', lineHeight: 1.2 }}
+                    >
+                      {serviceName}
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      noWrap
+                      sx={{
+                        display: 'block',
+                        fontSize: '0.66rem',
+                        lineHeight: 1.2,
+                        color: isSelected ? 'rgba(255, 255, 255, 0.85)' : 'text.secondary',
+                      }}
+                    >
+                      {getServiceUnitLabel(idx)}
+                    </Typography>
+                  </Box>
+                </Stack>
+                {isSelected && (
+                  <Box
+                    sx={{
+                      width: 16,
+                      height: 16,
+                      borderRadius: '50%',
+                      bgcolor: '#ffffff',
+                      color: 'primary.main',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <CheckIcon sx={{ fontSize: 11 }} />
+                  </Box>
+                )}
+              </Box>
+            );
+          })}
+        </Box>
+      </Paper>
 
+      <Grid container spacing={2.5} alignItems="stretch">
+        <Grid size={{ xs: 12, lg: 8 }} sx={{ display: 'flex', flexDirection: 'column' }}>
           <Typography
             variant="overline"
             color="text.secondary"
@@ -290,13 +333,25 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
               onCancelEdit={() => store.setEditingLine(null)}
             />
           ) : (
-            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                height: { xs: 'auto', lg: 'calc(100vh - 235px)' },
+                minHeight: { lg: 400 },
+                maxHeight: { xs: 'none', lg: 680 },
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: { xs: 'visible', lg: 'hidden' },
+              }}
+            >
               <Stack
                 direction={{ xs: 'column', sm: 'row' }}
                 justifyContent="space-between"
                 alignItems={{ sm: 'center' }}
                 spacing={1.5}
-                sx={{ mb: 2 }}
+                sx={{ mb: 2, flexShrink: 0 }}
               >
                 <Stack direction="row" spacing={1} alignItems="center">
                   <Typography variant="h6" fontWeight={700}>
@@ -346,6 +401,20 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                 </Stack>
               </Stack>
 
+              <Box
+                sx={{
+                  flex: { xs: 'none', lg: 1 },
+                  minHeight: 0,
+                  overflowY: { xs: 'visible', lg: 'auto' },
+                  pr: { xs: 0, lg: 0.75 },
+                  scrollbarWidth: 'thin',
+                  '&::-webkit-scrollbar': { width: 6 },
+                  '&::-webkit-scrollbar-thumb': {
+                    bgcolor: 'divider',
+                    borderRadius: 3,
+                  },
+                }}
+              >
               <Grid container spacing={1.5}>
                 {filteredCustomItems.map((customItem) => {
                   const line: PosCartLine = {
@@ -356,14 +425,16 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                     fast: store.express,
                     photo: customItem.photo,
                   };
-                  const existingQty = store.cart.find(
+                  const existingLineIndex = store.cart.findIndex(
                     (c) =>
                       !c.w &&
                       c.s === store.selectedService &&
                       c.name === customItem.name &&
                       Boolean(c.fast) === store.express &&
                       c.price === customItem.price
-                  )?.qty;
+                  );
+                  const existingQty =
+                    existingLineIndex >= 0 ? store.cart[existingLineIndex]?.qty ?? 0 : 0;
 
                   return (
                     <Grid size={{ xs: 6, sm: 4, md: 3 }} key={customItem.id}>
@@ -392,7 +463,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                           },
                         }}
                       >
-                        {existingQty && (
+                        {existingQty > 0 && (
                           <Chip
                             label={existingQty}
                             size="small"
@@ -432,21 +503,36 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                               </Typography>
                             </Typography>
                           </Box>
-                          <Box
-                            sx={{
-                              width: 30,
-                              height: 30,
-                              borderRadius: '50%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              bgcolor: '#eef4ff',
-                              color: 'primary.main',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <AddIcon fontSize="small" />
-                          </Box>
+                          {existingQty > 0 ? (
+                            <Box
+                              onClick={(e) => e.stopPropagation()}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              sx={{ flexShrink: 0 }}
+                            >
+                              <QuantityStepper
+                                value={existingQty}
+                                onChange={(nextQty) =>
+                                  handleQuantityChange(existingLineIndex, nextQty)
+                                }
+                              />
+                            </Box>
+                          ) : (
+                            <Box
+                              sx={{
+                                width: 30,
+                                height: 30,
+                                borderRadius: '50%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                bgcolor: '#eef4ff',
+                                color: 'primary.main',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <AddIcon fontSize="small" />
+                            </Box>
+                          )}
                         </Stack>
                       </Paper>
                     </Grid>
@@ -464,13 +550,15 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                     fast: store.express,
                     photo: { sheet: 'base', index: itemIdx },
                   };
-                  const existingQty = store.cart.find(
+                  const existingLineIndex = store.cart.findIndex(
                     (c) =>
                       c.i === itemIdx &&
                       c.s === store.selectedService &&
                       Boolean(c.fast) === store.express &&
                       c.price === basePrice
-                  )?.qty;
+                  );
+                  const existingQty =
+                    existingLineIndex >= 0 ? store.cart[existingLineIndex]?.qty ?? 0 : 0;
 
                   return (
                     <Grid size={{ xs: 6, sm: 4, md: 3 }} key={itemIdx}>
@@ -502,7 +590,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                           },
                         }}
                       >
-                        {existingQty && (
+                        {existingQty > 0 && (
                           <Chip
                             label={existingQty}
                             size="small"
@@ -538,21 +626,36 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                               </Typography>
                             </Typography>
                           </Box>
-                          <Box
-                            sx={{
-                              width: 30,
-                              height: 30,
-                              borderRadius: '50%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              bgcolor: '#eef4ff',
-                              color: 'primary.main',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <AddIcon fontSize="small" />
-                          </Box>
+                          {existingQty > 0 ? (
+                            <Box
+                              onClick={(e) => e.stopPropagation()}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              sx={{ flexShrink: 0 }}
+                            >
+                              <QuantityStepper
+                                value={existingQty}
+                                onChange={(nextQty) =>
+                                  handleQuantityChange(existingLineIndex, nextQty)
+                                }
+                              />
+                            </Box>
+                          ) : (
+                            <Box
+                              sx={{
+                                width: 30,
+                                height: 30,
+                                borderRadius: '50%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                bgcolor: '#eef4ff',
+                                color: 'primary.main',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <AddIcon fontSize="small" />
+                            </Box>
+                          )}
                         </Stack>
                       </Paper>
                     </Grid>
@@ -569,49 +672,66 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                   No matching items. Try another service or add a custom item.
                 </Typography>
               )}
+              </Box>
             </Paper>
           )}
         </Grid>
 
-        <Grid size={{ xs: 12, lg: 4 }} ref={billSectionRef}>
+        <Grid
+          size={{ xs: 12, lg: 4 }}
+          ref={billSectionRef}
+          sx={{ display: 'flex', flexDirection: 'column' }}
+        >
+          <Typography
+            variant="overline"
+            color="text.secondary"
+            sx={{
+              display: { xs: 'none', lg: 'block' },
+              mb: 1,
+              fontWeight: 700,
+              letterSpacing: 1,
+            }}
+          >
+            03 · Order summary
+          </Typography>
           <Paper
             variant="outlined"
             sx={{
               p: 2.25,
               borderRadius: 2.5,
-              position: { lg: 'sticky' },
-              top: { lg: 16 },
-              height: { lg: 'calc(100vh - 156px)' },
-              minHeight: { lg: 480 },
+              height: { xs: 'auto', lg: 'calc(100vh - 235px)' },
+              minHeight: { lg: 400 },
+              maxHeight: { xs: 'none', lg: 680 },
               display: 'flex',
               flexDirection: 'column',
+              overflow: { xs: 'visible', lg: 'hidden' },
             }}
           >
-            <Stack
-              direction="row"
-              justifyContent="space-between"
-              alignItems="center"
-              sx={{ mb: 1.5, flexShrink: 0 }}
+            <Box
+              sx={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 1,
+                mb: 1.5,
+                flexShrink: 0,
+              }}
             >
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                <Typography variant="h6" fontWeight={700}>
-                  Current order
-                </Typography>
-                <Badge badgeContent={totalItemsCount} color="primary" showZero={false}>
-                  <Box sx={{ width: 8 }} />
-                </Badge>
-              </Stack>
+              <Typography variant="subtitle1" fontWeight={700} sx={{ fontSize: '0.95rem' }}>
+                Current order
+              </Typography>
               {(store.cart.length > 0 || store.selectedCustomerPhone !== '') && (
                 <Button
                   size="small"
                   color="inherit"
-                  startIcon={<DeleteOutlinedIcon />}
+                  startIcon={<DeleteOutlinedIcon fontSize="small" />}
                   onClick={() => setActiveDialog('clear')}
+                  sx={{ textTransform: 'none', fontWeight: 600 }}
                 >
                   Clear
                 </Button>
               )}
-            </Stack>
+            </Box>
 
             <Paper
               elevation={0}
@@ -667,13 +787,29 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                   )}
                 </Box>
               </Stack>
-              <Typography
-                variant="caption"
-                fontWeight={700}
-                sx={{ color: '#1976D2', flexShrink: 0 }}
-              >
-                {store.selectedCustomerPhone ? 'Change' : '+ Add'}
-              </Typography>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
+                {totalItemsCount > 0 && (
+                  <Chip
+                    label={totalItemsCount}
+                    size="small"
+                    color="primary"
+                    sx={{
+                      height: 20,
+                      minWidth: 20,
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      '& .MuiChip-label': { px: 0.75 },
+                    }}
+                  />
+                )}
+                <Typography
+                  variant="caption"
+                  fontWeight={700}
+                  sx={{ color: '#1976D2' }}
+                >
+                  {store.selectedCustomerPhone ? 'Change' : '+ Add'}
+                </Typography>
+              </Stack>
             </Paper>
 
             {store.orderCustomerType === 'On-Call' && (
@@ -731,11 +867,17 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
             <Box
               className="orders-new-scroll"
               sx={{
-                flex: 1,
-                minHeight: 160,
-                overflowY: 'scroll',
-                pr: 0.75,
+                flex: { xs: 'none', lg: 1 },
+                minHeight: { xs: 120, lg: 0 },
+                overflowY: { xs: 'visible', lg: 'auto' },
+                pr: { xs: 0, lg: 0.75 },
                 mb: 1.5,
+                scrollbarWidth: 'thin',
+                '&::-webkit-scrollbar': { width: 6 },
+                '&::-webkit-scrollbar-thumb': {
+                  bgcolor: 'divider',
+                  borderRadius: 3,
+                },
               }}
             >
               {store.cart.length === 0 ? (
@@ -842,30 +984,41 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
               )}
             </Box>
 
-            <Box sx={{ flexShrink: 0 }}>
+            <Box sx={{ flexShrink: 0, pt: 0.5 }}>
               <Divider sx={{ mb: 1.5 }} />
 
-              <Stack spacing={1} sx={{ mb: 2 }}>
-                <Stack direction="row" justifyContent="space-between" gap={2}>
+              <Stack spacing={1} sx={{ mb: 2, px: 0.25 }}>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    width: '100%',
+                    gap: 2,
+                  }}
+                >
                   <Typography variant="body2" color="text.secondary">
                     Subtotal
                   </Typography>
                   <Typography variant="body2" fontWeight={600}>
                     {formatMoney(store.subtotal, currencySymbol)}
                   </Typography>
-                </Stack>
-                <Stack
-                  direction="row"
-                  justifyContent="space-between"
-                  alignItems="center"
-                  gap={2}
+                </Box>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    width: '100%',
+                    gap: 2,
+                  }}
                 >
                   <Button
                     size="small"
-                    startIcon={<PercentIcon fontSize="small" />}
+                    startIcon={<PercentIcon sx={{ fontSize: 14 }} />}
                     disabled={store.subtotal === 0}
                     onClick={() => setActiveDialog('discount')}
-                    sx={{ p: 0, minWidth: 0, textTransform: 'none' }}
+                    sx={{ p: 0, minWidth: 0, textTransform: 'none', fontSize: '0.8rem' }}
                   >
                     {store.appliedDiscount > 0 ? 'Edit discount' : 'Add discount'}
                   </Button>
@@ -873,16 +1026,25 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                     {store.appliedDiscount > 0 ? '−' : ''}
                     {formatMoney(store.appliedDiscount, currencySymbol)}
                   </Typography>
-                </Stack>
-                <Divider />
-                <Stack direction="row" justifyContent="space-between" gap={2}>
+                </Box>
+                <Divider sx={{ my: 0.5 }} />
+                <Box
+                  sx={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    width: '100%',
+                    gap: 2,
+                    py: 0.25,
+                  }}
+                >
                   <Typography variant="subtitle1" fontWeight={700}>
                     Total
                   </Typography>
                   <Typography variant="subtitle1" fontWeight={800} color="primary.main">
                     {formatMoney(store.totalDue, currencySymbol)}
                   </Typography>
-                </Stack>
+                </Box>
               </Stack>
 
               <Button

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -40,6 +40,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import { CustomerFormDialog } from './CustomerFormDialog';
 import { CUSTOM_GARMENT_GALLERY, ItemPhoto } from './ItemPhoto';
+import { OrderLaundryWorkspace } from './OrderLaundryWorkspace';
 import type {
   CustomerType,
   GarmentSpriteRef,
@@ -1068,13 +1069,7 @@ export interface OrderDetailsDialogProps {
   onClose: () => void;
   onUpdateOrder: (
     id: string,
-    data: Partial<{
-      status: OrderStatus;
-      payment: PaymentStatus;
-      method: PaymentMethod;
-      assignedDriver: string;
-      customerType: CustomerType;
-    }>
+    data: Partial<PosOrder>
   ) => void;
   onViewOrders?: () => void;
 }
@@ -1119,11 +1114,11 @@ export const OrderDetailsDialog: React.FC<OrderDetailsDialogProps> = ({
       open={open}
       onClose={onClose}
       fullWidth
-      maxWidth="sm"
+      maxWidth="lg"
       slotProps={{
         paper: {
           sx: {
-            maxWidth: 680,
+            maxWidth: 1120,
             borderRadius: 2.5,
             overflow: 'hidden',
           },
@@ -1187,7 +1182,7 @@ export const OrderDetailsDialog: React.FC<OrderDetailsDialogProps> = ({
             color={
               order.status === 'Cancelled'
                 ? 'error'
-                : order.status === 'Delivered'
+                : order.status === 'Collected / Delivered'
                   ? 'success'
                   : 'default'
             }
@@ -1197,11 +1192,45 @@ export const OrderDetailsDialog: React.FC<OrderDetailsDialogProps> = ({
               borderRadius: 99,
               px: 0.5,
               whiteSpace: 'nowrap',
-              ...(order.status !== 'Cancelled' && order.status !== 'Delivered'
+              ...(order.status !== 'Cancelled' && order.status !== 'Collected / Delivered'
                 ? { bgcolor: '#ffffff', color: '#1565C0' }
                 : {}),
             }}
           />
+          {showViewOrdersButton && onViewOrders && (
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => {
+                onClose();
+                onViewOrders();
+              }}
+              sx={{
+                height: 26,
+                color: '#ffffff',
+                borderColor: 'rgba(255,255,255,0.5)',
+                textTransform: 'none',
+                fontWeight: 700,
+              }}
+            >
+              View Orders
+            </Button>
+          )}
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<PrintIcon sx={{ fontSize: 15 }} />}
+            onClick={handlePrintReceipt}
+            sx={{
+              height: 26,
+              color: '#ffffff',
+              borderColor: 'rgba(255,255,255,0.5)',
+              textTransform: 'none',
+              fontWeight: 700,
+            }}
+          >
+            Print Receipt
+          </Button>
           <IconButton
             size="small"
             aria-label="Close"
@@ -1213,445 +1242,14 @@ export const OrderDetailsDialog: React.FC<OrderDetailsDialogProps> = ({
         </Stack>
       </DialogTitle>
 
-      <DialogContent className="washdoor-print-receipt-root" sx={{ pt: '4px !important', pb: 1.75, px: 2.5 }}>
-        <Stack spacing={1.5}>
-
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 1.75,
-              borderRadius: 2,
-              bgcolor: '#f1f6fd',
-              borderColor: '#dbeafe',
-            }}
-          >
-            <Stack
-              direction={{ xs: 'column', sm: 'row' }}
-              spacing={2}
-              divider={
-                <Divider
-                  orientation="vertical"
-                  flexItem
-                  sx={{ display: { xs: 'none', sm: 'block' }, borderColor: '#cbd5e1' }}
-                />
-              }
-              sx={{
-                justifyContent: 'space-between',
-                alignItems: { xs: 'stretch', sm: 'center' },
-              }}
-            >
-              <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
-                <Box
-                  sx={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: '50%',
-                    bgcolor: '#dbeafe',
-                    color: '#1565C0',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <PersonIcon />
-                </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={600}>
-                    Customer
-                  </Typography>
-                  <Typography variant="subtitle2" fontWeight={800} sx={{ lineHeight: 1.3 }}>
-                    {order.person.name} {order.person.phone}
-                  </Typography>
-                  {addressText && (
-                    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.35 }}>
-                      <LocationOnOutlinedIcon sx={{ fontSize: 14, color: 'primary.main', flexShrink: 0 }} />
-                      <Typography variant="caption" color="text.secondary" noWrap>
-                        {order.selectedAddressLabel ? `${order.selectedAddressLabel}: ` : ''}
-                        {addressText}
-                      </Typography>
-                    </Stack>
-                  )}
-                </Box>
-              </Stack>
-
-              <Box className="no-print" sx={{ minWidth: { sm: 225 }, flexShrink: 0 }}>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  fontWeight={600}
-                  sx={{ display: 'block', mb: 0.5 }}
-                >
-                  Assigned Driver
-                </Typography>
-                <Stack direction="row" spacing={0.75} alignItems="center">
-                  <TextField
-                    size="small"
-                    fullWidth
-                    placeholder="Driver name"
-                    value={driverInput}
-                    onChange={(e) => setDriverInput(e.target.value)}
-                    slotProps={{
-                      input: {
-                        startAdornment: (
-                          <LocalShippingOutlinedIcon
-                            fontSize="small"
-                            color="action"
-                            sx={{ mr: 0.75 }}
-                          />
-                        ),
-                      },
-                    }}
-                    sx={{
-                      '& .MuiOutlinedInput-root': {
-                        height: 38,
-                        bgcolor: '#ffffff',
-                        borderRadius: 1.5,
-                      },
-                      '&&& input.MuiInputBase-input': {
-                        border: 'none !important',
-                        background: 'transparent !important',
-                        boxShadow: 'none !important',
-                        height: '38px !important',
-                        minHeight: '38px !important',
-                        px: '0 !important',
-                      },
-                    }}
-                  />
-                  {driverInput.trim() !== (order.assignedDriver ?? '') && (
-                    <Button
-                      size="small"
-                      variant="contained"
-                      onClick={() =>
-                        onUpdateOrder(order.id, {
-                          assignedDriver: driverInput.trim(),
-                        })
-                      }
-                      sx={{ height: 38, flexShrink: 0 }}
-                    >
-                      Save
-                    </Button>
-                  )}
-                </Stack>
-              </Box>
-            </Stack>
-            {order.assignedDriver && (
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ display: 'none', '@media print': { display: 'block', mt: 0.5 } }}
-              >
-                Driver: {order.assignedDriver}
-              </Typography>
-            )}
-          </Paper>
-
-          <Box>
-            <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 0.75 }}>
-              <CheckroomIcon fontSize="small" color="primary" />
-              <Typography variant="subtitle2" fontWeight={800} color="primary.dark">
-                Items ({order.cart.length})
-              </Typography>
-            </Stack>
-            <Paper
-              variant="outlined"
-              className="orders-new-scroll"
-              sx={{
-                borderRadius: 2,
-                borderColor: '#e2e8f0',
-                maxHeight: 185,
-                overflowY: 'auto',
-                scrollbarWidth: 'thin',
-                scrollbarColor: '#cbd5e1 transparent',
-                '&::-webkit-scrollbar': { width: 6 },
-                '&::-webkit-scrollbar-track': { bgcolor: 'transparent' },
-                '&::-webkit-scrollbar-thumb': {
-                  bgcolor: '#cbd5e1',
-                  borderRadius: 99,
-                  '&:hover': { bgcolor: '#94a3b8' },
-                },
-              }}
-            >
-              <Stack divider={<Divider />}>
-                {order.cart.map((line, idx) => {
-                  const spriteSheet = line.photo?.sheet ?? 'base';
-                  const spriteIndex = line.photo?.index ?? line.i;
-                  return (
-                    <Box
-                      key={idx}
-                      sx={{
-                        px: 2,
-                        py: 1.35,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 2,
-                      }}
-                    >
-                      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0, flex: 1 }}>
-                        <Box
-                          sx={{
-                            width: 44,
-                            height: 44,
-                            borderRadius: 1.5,
-                            overflow: 'hidden',
-                            bgcolor: '#f8fafc',
-                            border: '1px solid #e2e8f0',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {typeof spriteIndex === 'number' ? (
-                            <ItemPhoto itemIndex={spriteIndex} sheet={spriteSheet} height={44} />
-                          ) : (
-                            <CheckroomIcon fontSize="small" color="primary" />
-                          )}
-                        </Box>
-                        <Box sx={{ minWidth: 0 }}>
-                          <Typography variant="body2" fontWeight={700} noWrap>
-                            {line.name} × {line.qty}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mt: 0.25 }}>
-                            {line.detail ?? getServiceTitle(line.s)}
-                            {line.fast ? ' · Express +50%' : ''}
-                          </Typography>
-                        </Box>
-                      </Stack>
-                      <Box
-                        sx={{
-                          px: 1.5,
-                          py: 0.6,
-                          borderRadius: 1.5,
-                          bgcolor: '#eef4ff',
-                          color: '#1e293b',
-                          fontWeight: 700,
-                          fontSize: '0.875rem',
-                          whiteSpace: 'nowrap',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {formatMoney(calculateLineCost(line), currencySymbol)}
-                      </Box>
-                    </Box>
-                  );
-                })}
-              </Stack>
-            </Paper>
-          </Box>
-
-          <Box>
-            <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 0.75 }}>
-              <CalculateOutlinedIcon fontSize="small" color="primary" />
-              <Typography variant="subtitle2" fontWeight={800} color="primary.dark">
-                Summary
-              </Typography>
-            </Stack>
-            <Paper
-              variant="outlined"
-              sx={{ p: 1.25, borderRadius: 2, bgcolor: '#f8fafc', borderColor: '#e2e8f0' }}
-            >
-              <Box
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1.25fr' },
-                  alignItems: 'center',
-                  gap: 1,
-                }}
-              >
-                <Box
-                  sx={{
-                    textAlign: 'center',
-                    py: 0.75,
-                    borderRight: { sm: '1px solid' },
-                    borderColor: { sm: 'divider' },
-                  }}
-                >
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    Subtotal
-                  </Typography>
-                  <Typography variant="subtitle1" fontWeight={700}>
-                    {formatMoney(order.subtotal, currencySymbol)}
-                  </Typography>
-                </Box>
-                <Box sx={{ textAlign: 'center', py: 0.75 }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    Discount
-                  </Typography>
-                  <Typography variant="subtitle1" fontWeight={700}>
-                    {order.off > 0 ? '−' : ''}
-                    {formatMoney(order.off, currencySymbol)}
-                  </Typography>
-                </Box>
-                <Box
-                  sx={{
-                    textAlign: 'center',
-                    bgcolor: '#e0edff',
-                    borderRadius: 1.5,
-                    py: 1,
-                    px: 1.5,
-                  }}
-                >
-                  <Typography
-                    variant="caption"
-                    color="primary.main"
-                    fontWeight={700}
-                    sx={{ display: 'block' }}
-                  >
-                    Total
-                  </Typography>
-                  <Typography variant="h6" fontWeight={800} color="primary.main" sx={{ lineHeight: 1.2 }}>
-                    {formatMoney(order.due, currencySymbol)}
-                  </Typography>
-                </Box>
-              </Box>
-            </Paper>
-          </Box>
-
-          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-            <Chip
-              label={`${order.payment} via ${order.method}`}
-              size="small"
-              color={order.payment === 'Paid' ? 'success' : 'warning'}
-              variant="outlined"
-            />
-            {order.delivery && (
-              <Chip label={`Due ${order.delivery}`} size="small" variant="outlined" />
-            )}
-            {order.customerType === 'On-Call' && order.pickupDate && (
-              <Chip
-                label={`Pickup: ${order.pickupDate}${order.pickupTime ? ` · ${order.pickupTime}` : ''}`}
-                size="small"
-                color="info"
-                variant="outlined"
-              />
-            )}
-            {order.assignedDriver && (
-              <Chip
-                icon={<LocalShippingOutlinedIcon />}
-                label={`Driver: ${order.assignedDriver}`}
-                size="small"
-                variant="outlined"
-              />
-            )}
-          </Stack>
-
-          {order.notes && (
-            <Typography variant="body2" color="text.secondary">
-              Notes: {order.notes}
-            </Typography>
-          )}
-          {order.history.length > 0 && (
-            <Stack spacing={0.25} className="no-print">
-              {order.history.map((entry, idx) => (
-                <Typography key={idx} variant="caption" color="text.secondary">
-                  {entry}
-                </Typography>
-              ))}
-            </Stack>
-          )}
-        </Stack>
+      <DialogContent sx={{ pt: '16px !important', pb: 2, px: 2.5 }}>
+        <OrderLaundryWorkspace
+          order={order}
+          currencySymbol={currencySymbol}
+          onSaveOrder={onUpdateOrder}
+          onCancel={onClose}
+        />
       </DialogContent>
-
-      <DialogActions
-        className="no-print"
-        sx={{
-          px: 2.5,
-          py: 1.5,
-          borderTop: '1px solid',
-          borderColor: 'divider',
-          justifyContent: 'space-between',
-          flexWrap: { xs: 'wrap', sm: 'nowrap' },
-          gap: 1,
-        }}
-      >
-        <Stack
-          direction="row"
-          spacing={1}
-          alignItems="center"
-          sx={{ flexWrap: { xs: 'wrap', sm: 'nowrap' }, flexShrink: 0 }}
-        >
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<PrintIcon fontSize="small" />}
-            onClick={handlePrintReceipt}
-            sx={{ height: 36, px: 1.5, fontSize: '0.78rem', fontWeight: 600, whiteSpace: 'nowrap' }}
-          >
-            Print Receipt
-          </Button>
-          {order.status !== 'Cancelled' && order.payment === 'Unpaid' && (
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<PaymentOutlinedIcon fontSize="small" />}
-              onClick={() => onUpdateOrder(order.id, { payment: 'Paid' })}
-              sx={{ height: 36, px: 1.5, fontSize: '0.78rem', fontWeight: 600, whiteSpace: 'nowrap' }}
-            >
-              Mark Paid
-            </Button>
-          )}
-          {showViewOrdersButton && onViewOrders && (
-            <Button
-              size="small"
-              onClick={() => {
-                onClose();
-                onViewOrders();
-              }}
-              sx={{ height: 36, px: 1.5, fontSize: '0.78rem', fontWeight: 600, whiteSpace: 'nowrap' }}
-            >
-              View Orders
-            </Button>
-          )}
-        </Stack>
-
-        {canAdvance && (
-          <Stack
-            direction="row"
-            spacing={1}
-            alignItems="center"
-            sx={{ flexWrap: { xs: 'wrap', sm: 'nowrap' }, flexShrink: 0 }}
-          >
-            <Button
-              size="small"
-              variant="outlined"
-              color="error"
-              startIcon={<BlockOutlinedIcon fontSize="small" />}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Cancel this order? Any refunds must be handled separately.'
-                  )
-                ) {
-                  onUpdateOrder(order.id, { status: 'Cancelled' });
-                }
-              }}
-              sx={{ height: 36, px: 1.5, fontSize: '0.78rem', fontWeight: 600, whiteSpace: 'nowrap' }}
-            >
-              Cancel Order
-            </Button>
-            {nextStatus && (
-              <Button
-                size="small"
-                variant="contained"
-                endIcon={<ArrowForwardIcon fontSize="small" />}
-                onClick={() => onUpdateOrder(order.id, { status: nextStatus })}
-                sx={{
-                  height: 36,
-                  px: 1.75,
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  bgcolor: '#1565C0',
-                }}
-              >
-                Move to {nextStatus}
-              </Button>
-            )}
-          </Stack>
-        )}
-      </DialogActions>
     </Dialog>
   );
 };
@@ -1682,7 +1280,7 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
   onClose,
   onSave,
 }) => {
-  const [status, setStatus] = useState<OrderStatus>('Order Received');
+  const [status, setStatus] = useState<OrderStatus>('Orders Received');
   const [payment, setPayment] = useState<PaymentStatus>('Unpaid');
   const [method, setMethod] = useState<PaymentMethod>('Cash');
   const [customerType, setCustomerType] = useState<CustomerType>('Walk-in');

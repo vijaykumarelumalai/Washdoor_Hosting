@@ -13,6 +13,12 @@ import type {
   PosOrder,
   WeightRateTuple,
 } from '../features/orders-new/types/orderTypes.ts';
+import {
+  areAllGarmentsComplete,
+  buildInitialGarments,
+  canTransitionToStatus,
+  resolveAutoStatusOnGarmentSave,
+} from '../features/orders-new/utils/laundryWorkflow.ts';
 
 test('FoldPOS weight-based and piece-based pricing calculations', () => {
   const defaults = createDefaultRates();
@@ -72,16 +78,37 @@ test('FoldPOS order status update appends history', () => {
       due: 0,
       payment: 'Unpaid',
       method: 'Cash',
-      status: 'Order Received',
+      status: 'Orders Received',
       time: '24/12/2026',
       day: '2026-12-24',
       history: [],
     },
   ];
 
-  for (const status of ['In Progress', 'Ready', 'Delivered'] as const) {
+  for (const status of ['Orders Processing', 'Ready for Collection', 'Collected / Delivered'] as const) {
     orders = updateOrderInList(orders, 'ORD00001', { status });
     assert.equal(orders[0].status, status);
   }
   assert.equal(orders[0].history.length, 3);
+});
+
+test('Laundry garment auto-generation and status automation rules', () => {
+  const garments = buildInitialGarments('ORD00001', [
+    { s: 0, i: 0, name: 'Shirt', price: 20, qty: 2 },
+  ]);
+  assert.equal(garments.length, 2);
+  assert.equal(garments[0].tagCode, 'ORD00001-G001');
+  assert.equal(garments[1].tagCode, 'ORD00001-G002');
+  assert.equal(areAllGarmentsComplete(garments), false);
+
+  assert.equal(resolveAutoStatusOnGarmentSave('Orders Received', garments, true), 'Yet to Update');
+  assert.equal(canTransitionToStatus('Orders Processing', garments).allowed, false);
+
+  const completed = garments.map((g) => ({ ...g, color: 'White' }));
+  assert.equal(areAllGarmentsComplete(completed), true);
+  assert.equal(canTransitionToStatus('Orders Processing', completed).allowed, true);
+  assert.equal(
+    resolveAutoStatusOnGarmentSave('Yet to Update', completed, true),
+    'Orders Processing'
+  );
 });

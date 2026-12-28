@@ -1,17 +1,79 @@
 export type OrderStatus =
-  | 'Order Received'
-  | 'In Progress'
-  | 'Ready'
-  | 'Delivered'
+  | 'Orders Received'
+  | 'Yet to Update'
+  | 'Orders Processing'
+  | 'Laundry Completed'
+  | 'Ready for Collection'
+  | 'Collected / Delivered'
   | 'Cancelled';
 
+export const WORKFLOW_ORDER_STATUSES: readonly OrderStatus[] = [
+  'Orders Received',
+  'Yet to Update',
+  'Orders Processing',
+  'Laundry Completed',
+  'Ready for Collection',
+  'Collected / Delivered',
+] as const;
+
 export const ORDER_STATUSES: readonly OrderStatus[] = [
-  'Order Received',
-  'In Progress',
-  'Ready',
-  'Delivered',
+  ...WORKFLOW_ORDER_STATUSES,
   'Cancelled',
 ] as const;
+
+export type GarmentProcessingStage =
+  | 'Received'
+  | 'Tagging'
+  | 'Washing'
+  | 'Drying'
+  | 'Pressing'
+  | 'QC'
+  | 'Ready'
+  | 'Delivered';
+
+export interface GarmentItem {
+  id: string;
+  tagCode: string;
+  name: string;
+  serviceIndex: number;
+  serviceName: string;
+  pieceNumber: number;
+  color: string;
+  customColorHex?: string;
+  stains: string[];
+  damages: string[];
+  make?: string;
+  brand?: string;
+  fabricType?: string;
+  condition: string;
+  defectLocation?: string;
+  severity?: 'Low' | 'Medium' | 'High';
+  treatmentAction: string;
+  extraCharge?: number;
+  finishPacking?: string;
+  sizeMeasure?: string;
+  processingStage: GarmentProcessingStage;
+  assignedHandler?: string;
+  customerApproval?: 'Not Required' | 'Pending' | 'Approved';
+  qcPassed?: boolean;
+  customerAcknowledgedRisks?: boolean;
+  notes?: string;
+  updatedAt?: string;
+}
+
+export interface OrderStatusHistoryEntry {
+  status: OrderStatus;
+  at: string;
+  note?: string;
+}
+
+export interface OrderMessageEntry {
+  id: string;
+  channel: 'WhatsApp' | 'SMS';
+  to: string;
+  text: string;
+  at: string;
+}
 
 export type PaymentStatus = 'Unpaid' | 'Paid';
 
@@ -106,6 +168,10 @@ export interface PosOrder {
   time: string;
   day: string;
   history: string[];
+  garments?: GarmentItem[];
+  statusHistory?: OrderStatusHistoryEntry[];
+  messageLog?: OrderMessageEntry[];
+  gstPercent?: number;
 }
 
 export interface WeightBreakdownRow {
