@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  bulkMarkAttendance,
   getAttendanceDashboard,
   updateMonthLock,
   type DashboardSummaryDto,
@@ -80,7 +79,6 @@ export default function StaffDashboard({
   const [apiSummary, setApiSummary] = useState<DashboardSummaryDto | null>(null);
   const [hoveredWeeklyDay, setHoveredWeeklyDay] = useState<string | null>(null);
   const [hoveredLateDay, setHoveredLateDay] = useState<string | null>(null);
-  const [markingAll, setMarkingAll] = useState(false);
 
   // Team directory local filters
   const [dirSearch, setDirSearch] = useState('');
@@ -298,36 +296,6 @@ export default function StaffDashboard({
 
   const monthLocked = isMonthLocked(attDb, today);
 
-  const handleMarkAllPresent = (): void => {
-    if (markingAll || !reload) return;
-    if (monthLocked) {
-      onNotify?.(`Month ${today.slice(0, 7)} is locked.`);
-      return;
-    }
-    const eligibleIds = filteredAttEmps.map(e => e.id).filter(Boolean);
-    if (!eligibleIds.length) {
-      onNotify?.('No employees available to mark present.');
-      return;
-    }
-    setMarkingAll(true);
-    void persistAttendanceAction(
-      () =>
-        bulkMarkAttendance({
-          date: today,
-          employeeIds: eligibleIds,
-          status: 'Present',
-          remarks: 'Marked all present from dashboard',
-        }).then(() => undefined),
-      () => reload([today.slice(0, 7)]),
-      onNotify,
-      `Marked ${eligibleIds.length} employee(s) as Present on ${today}`,
-      'Failed to mark employees as present.',
-      `dash-mark-all:${today}:${branch}:${dept}`,
-    ).finally(() => {
-      setMarkingAll(false);
-    });
-  };
-
   return (
     <>
       {monthLocked && (
@@ -368,17 +336,6 @@ export default function StaffDashboard({
               <span>{t('staff_clear', 'Clear')}</span>
             </button>
           )}
-        </div>
-        <div className="staff-dash-actions">
-          <button
-            type="button"
-            className="primary staff-mark-all-btn"
-            onClick={handleMarkAllPresent}
-            disabled={markingAll || monthLocked || filteredAttEmps.length === 0}
-          >
-            <Icon name="check" size={15} />
-            <span>{markingAll ? 'Marking...' : 'Mark All Present'}</span>
-          </button>
         </div>
       </div>
 

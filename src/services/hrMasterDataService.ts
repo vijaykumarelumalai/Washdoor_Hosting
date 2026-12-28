@@ -129,6 +129,44 @@ async function safeSubResource<T>(loader: () => Promise<T>): Promise<T | null> {
   }
 }
 
+interface RawMasterBundle {
+  stores: StoreOption[];
+  departments: DepartmentDto[];
+  designations: StaffDesignationDto[];
+  bundles: StaffProfileBundle[];
+}
+
+let inFlightMasterBundle: Promise<RawMasterBundle> | null = null;
+
+async function fetchRawMasterBundle(): Promise<RawMasterBundle> {
+  if (!inFlightMasterBundle) {
+    inFlightMasterBundle = (async () => {
+      const [stores, departments, designations, employeeDtos] = await Promise.all([
+        listStores(),
+        listAllDepartments(),
+        listAllStaffDesignations(),
+        listAllEmployees(),
+      ]);
+
+      const bundles: StaffProfileBundle[] = await Promise.all(
+        employeeDtos.map(async employee => {
+          const [compensation, pf, esi] = await Promise.all([
+            safeSubResource(() => getCompensation(employee.id)),
+            safeSubResource(() => getPfProfile(employee.id)),
+            safeSubResource(() => getEsiProfile(employee.id)),
+          ]);
+          return { employee, compensation, pf, esi };
+        }),
+      );
+
+      return { stores, departments, designations, bundles };
+    })().finally(() => {
+      inFlightMasterBundle = null;
+    });
+  }
+  return inFlightMasterBundle;
+}
+
 /**
  * Fetches authoritative Staff Management master data from backend endpoints
  * (`/employees`, `/store-settings`, `/departments`, `/staff-designations`,
@@ -136,27 +174,11 @@ async function safeSubResource<T>(loader: () => Promise<T>): Promise<T | null> {
  * never invoke duplicate master CRUD routes.
  */
 export async function loadAuthoritativeMasterData(fallbackShiftId = ''): Promise<LoadedStaffMasterData> {
-  const [stores, departments, designations, employeeDtos] = await Promise.all([
-    listStores(),
-    listAllDepartments(),
-    listAllStaffDesignations(),
-    listAllEmployees(),
-  ]);
+  const { stores, departments, designations, bundles } = await fetchRawMasterBundle();
 
   const storeById = new Map<string, StoreOption>(stores.map(s => [s.id, s]));
   const deptById = new Map<string, DepartmentDto>(departments.map(d => [d.id, d]));
   const desigById = new Map<string, StaffDesignationDto>(designations.map(d => [d.id, d]));
-
-  const bundles: StaffProfileBundle[] = await Promise.all(
-    employeeDtos.map(async employee => {
-      const [compensation, pf, esi] = await Promise.all([
-        safeSubResource(() => getCompensation(employee.id)),
-        safeSubResource(() => getPfProfile(employee.id)),
-        safeSubResource(() => getEsiProfile(employee.id)),
-      ]);
-      return { employee, compensation, pf, esi };
-    }),
-  );
 
   const attendanceBranches: AttBranch[] = stores.map(store => ({
     id: store.id,

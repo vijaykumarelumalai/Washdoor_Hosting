@@ -1,17 +1,20 @@
 import { useTableColumns } from '../attendance/attendanceColumns';
 import { isValidElement, useCallback, useEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import './payroll.css';
+import { sanitizeNumericAmountInput } from '../staff-management/staffValidation';
 import {
   WORK_FIELDS,
   ZA,
   ZW,
   autoComputeAbsent,
   calcRow,
+  formatBaseCalculationStep,
   r2,
   workKey as k,
 } from './payrollCalc';
 import type {
+  Adj,
   Kind,
   Model,
   PayrollDb as Db,
@@ -44,6 +47,7 @@ import {
   upsertAdjustmentOverrides,
   upsertWorkRecord,
   type ShiftResponse,
+  type WorkRecordResponse,
 } from '../../services/payrollApiService';
 import {
   createEmptyPayrollState,
@@ -225,9 +229,56 @@ const Stat = ({ label, value, tone = '', icon, note, onClick }: { label: string;
   </div>
 );
 const Fld = ({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) => <label className={`pay-fld${wide ? ' wide' : ''}`}><span>{label}</span>{children}</label>;
-const NumIn = ({ value, onChange, disabled }: { value: number; onChange: (n: number) => void; disabled?: boolean }) => (
-  <input type="number" min={0} step="any" inputMode="decimal" disabled={disabled} value={value} onFocus={e => e.target.select()} onChange={e => onChange(Number(e.target.value))} />
-);
+const sanitizePayrollNumericInput = (raw: string): string =>
+  sanitizeNumericAmountInput(raw).replace(/^0{2,}(?=\.)/, '0');
+
+const guardDecimalKeyDown = (
+  e: ReactKeyboardEvent<HTMLInputElement>,
+  currentValue: string,
+): void => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key.length > 1) return;
+  if (/^[0-9]$/.test(e.key)) return;
+  if (e.key === '.') {
+    const selStart = e.currentTarget.selectionStart ?? 0;
+    const selEnd = e.currentTarget.selectionEnd ?? 0;
+    const selectedHasDot = currentValue.slice(selStart, selEnd).includes('.');
+    if (!currentValue.includes('.') || selectedHasDot) return;
+  }
+  e.preventDefault();
+};
+
+const NumIn = ({ value, onChange, disabled }: { value: number; onChange: (n: number) => void; disabled?: boolean }) => {
+  const [txt, setTxt] = useState(() => String(value ?? 0));
+  useEffect(() => {
+    setTxt(prev => {
+      const prevNum = Number(prev);
+      if (prev !== '' && !prev.endsWith('.') && Number.isFinite(prevNum) && prevNum === value) return prev;
+      return String(value ?? 0);
+    });
+  }, [value]);
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      disabled={disabled}
+      value={txt}
+      onFocus={e => e.target.select()}
+      onKeyDown={e => guardDecimalKeyDown(e, txt)}
+      onChange={e => {
+        const cleaned = sanitizePayrollNumericInput(e.target.value);
+        setTxt(cleaned);
+        const parsed = Number(cleaned);
+        onChange(Number.isFinite(parsed) ? Math.max(0, parsed) : 0);
+      }}
+      onBlur={() => {
+        const parsed = Number(txt);
+        const safe = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+        setTxt(String(safe));
+      }}
+    />
+  );
+};
 const TINTS = ['#2563eb', '#7c4dcc', '#1d8a52', '#d0600f', '#0e8aa6', '#b83a6b'];
 const Emp = ({ name, code }: { name: string; code: string }) => {
   const ini = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => (w[0] ?? '').toUpperCase()).join('') || '?';
@@ -585,7 +636,12 @@ function BreakdownCard({
 /* ---------- 1. dashboard ---------- */
 function PDashboard({ state, db, rows, p, all, go }: V) {
   const isUnfiltered = rows.length === all.length;
-  const dash = isUnfiltered ? state.dashboard : null;
+  const rawDash = isUnfiltered ? state.dashboard : null;
+  const dashMatchesRows = rawDash
+    ? Math.abs(r2(rawDash.grossPay) - sumOf(all, r => r.gross)) <= 0.05 &&
+      Math.abs(r2(rawDash.netPayable) - sumOf(all, r => r.net)) <= 0.05
+    : false;
+  const dash = dashMatchesRows ? rawDash : null;
   const empCount = dash ? dash.employeeCount : rows.length;
   const grossPay = dash ? r2(dash.grossPay) : sumOf(rows, r => r.gross);
   const totalDed = dash ? r2(dash.deductions) : sumOf(rows, r => r.deductions);
@@ -860,16 +916,21 @@ function SheetCellInput({ val, disabled, suffix, onSave }: { val: number; disabl
       }}
       onChange={e => {
         skipCommitRef.current = false;
-        setTxt(e.target.value);
+        setTxt(sanitizePayrollNumericInput(e.target.value));
       }}
       onBlur={commit}
       onKeyDown={e => {
-        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+          return;
+        }
         if (e.key === 'Escape') {
           skipCommitRef.current = true;
           setTxt(String(val ?? 0));
           e.currentTarget.blur();
+          return;
         }
+        guardDecimalKeyDown(e, txt);
       }}
     />
   );
@@ -887,16 +948,119 @@ const SALARY_CALC_HEAD = ['Employee', 'Rate', 'Divisor', 'Present', 'Absent', 'P
 
 const autoImportedPeriods = new Set<string>();
 
-function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
+async function clearNonMonthlyPaidWork(
+  periodId: string,
+  records: WorkRecordResponse[],
+  employees: Employee[],
+): Promise<void> {
+  const modelById = new Map(employees.map(e => [e.id, e.model]));
+  const targets = records.filter(w => {
+    const m = modelById.get(w.employeeId);
+    return m && m !== 'monthly' && Number(w.paidDays ?? 0) > 0;
+  });
+  await Promise.all(
+    targets.map(w =>
+      upsertWorkRecord(periodId, w.employeeId, {
+        presentDays: Number(w.presentDays ?? 0),
+        absentDays: Number(w.absentDays ?? 0),
+        paidDays: 0,
+        hours: Number(w.hours ?? 0),
+        units: Number(w.units ?? 0),
+        overrideReason: w.overrideReason ?? undefined,
+      }),
+    ),
+  );
+}
+
+async function clearStaleBaseOverride(
+  periodId: string,
+  empId: string,
+  adj: Adj | undefined,
+): Promise<void> {
+  if (adj?.baseOverride === null || adj?.baseOverride === undefined) return;
+  const hasDistinctNetOverride =
+    adj.netOverride !== null && adj.netOverride !== undefined && adj.netOverride !== adj.baseOverride;
+  const hasOtherOverrides =
+    (adj.statutoryOverride !== null && adj.statutoryOverride !== undefined) ||
+    hasDistinctNetOverride;
+  if (!hasOtherOverrides) {
+    await deleteAdjustmentOverrides(periodId, empId);
+    return;
+  }
+  await upsertAdjustmentOverrides(periodId, empId, {
+    baseOverride: null,
+    statutoryOverride: adj.statutoryOverride ?? null,
+    netOverride: hasDistinctNetOverride ? adj.netOverride : null,
+  });
+}
+
+function PStructure({ db, finance, notify, runApi, reload, p, rows, locked, go }: V) {
+  const employeesRef = useRef(db.employees);
+  employeesRef.current = db.employees;
+  const attemptedPaidClearRef = useRef<Set<string>>(new Set());
+  const attemptedBaseClearRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!p.id || locked || autoImportedPeriods.has(p.id)) return;
     autoImportedPeriods.add(p.id);
     void runApi(
-      () => importAttendanceWorkRecords(p.id).then(() => undefined),
+      async () => {
+        const imported = await importAttendanceWorkRecords(p.id);
+        await clearNonMonthlyPaidWork(p.id, imported, employeesRef.current);
+      },
       'Attendance imported',
       p.id,
     );
-  }, [p.id, locked]);
+  }, [p.id, locked, runApi]);
+
+  useEffect(() => {
+    if (!p.id || locked) return;
+    const targets = db.employees.filter(e => {
+      if (e.model === 'monthly') return false;
+      const key = k(p.id, e.id);
+      if (attemptedPaidClearRef.current.has(key)) return false;
+      return (db.work[key]?.paid ?? 0) > 0;
+    });
+    if (!targets.length) return;
+    targets.forEach(e => attemptedPaidClearRef.current.add(k(p.id, e.id)));
+    void Promise.all(
+      targets.map(e => {
+        const w = db.work[k(p.id, e.id)]!;
+        return upsertWorkRecord(p.id, e.id, {
+          presentDays: w.present,
+          absentDays: w.absent,
+          paidDays: 0,
+          hours: w.hours,
+          units: w.units,
+          overrideReason: w.overrideReason,
+        });
+      }),
+    )
+      .then(() => reload(p.id))
+      .catch(() => {
+        /* fallback hydration already displays paid = 0 for non-monthly open records */
+      });
+  }, [p.id, locked, db.employees, db.work, reload]);
+
+  useEffect(() => {
+    if (!p.id || locked) return;
+    const targets = db.employees.filter(e => {
+      const key = k(p.id, e.id);
+      if (attemptedBaseClearRef.current.has(key)) return false;
+      const baseOv = db.adj[key]?.baseOverride;
+      return baseOv !== null && baseOv !== undefined;
+    });
+    if (!targets.length) return;
+    targets.forEach(e => attemptedBaseClearRef.current.add(k(p.id, e.id)));
+    void Promise.all(
+      targets.map(e => clearStaleBaseOverride(p.id, e.id, db.adj[k(p.id, e.id)])),
+    )
+      .then(() => reload(p.id))
+      .catch(() => {
+        /* user can retry via the Auto button if backend override cleanup fails */
+      });
+  }, [p.id, locked, db.employees, db.adj, reload]);
+
   const [subTab, setSubTab] = useState('sheet');
   const [deptFilter, setDeptFilter] = useState('');
   const calcCols = useTableColumns('pay_salary_calculation_v2', SALARY_CALC_HEAD, {
@@ -907,29 +1071,38 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
     const kk = k(p.id, r.empId);
     const old = db.work[kk];
     const emp = db.employees.find(x => x.id === r.empId);
+    const isMonthly = emp?.model === 'monthly';
+    const isWeekly = emp?.model === 'weekly';
     const weekDiv = Math.max(1, emp?.profile?.weekWorkingDaysDivisor || db.rules.weekDays || 6);
-    const expected = emp?.model === 'weekly' ? weekDiv : Math.max(1, db.rules.monthDays || 26);
+    const expected = isWeekly ? weekDiv : Math.max(1, db.rules.monthDays || 26);
+    const periodDays = dayCount(p.start, p.end);
     const vals: WorkVals = {
       ...(old ? { present: old.present, absent: old.absent, paid: old.paid, hours: old.hours, units: old.units } : ZW),
       [f]: Math.max(0, n),
     };
-    if (emp && (emp.model === 'monthly' || emp.model === 'weekly' || emp.model === 'daily')) {
+    if (!isMonthly) {
+      vals.paid = 0;
+    }
+    if (emp && (isMonthly || (isWeekly && periodDays <= 7))) {
       if (f === 'absent') {
         vals.present = Math.max(0, r2(expected - vals.absent - vals.paid));
       } else if (f === 'present' || f === 'paid') {
         vals.absent = autoComputeAbsent(emp.model, vals.present, vals.paid, db.rules, vals.absent, emp.profile?.weekWorkingDaysDivisor);
       }
     }
+    const curAdj = db.adj[kk];
     void runApi(
-      () =>
-        upsertWorkRecord(p.id, r.empId, {
+      async () => {
+        await upsertWorkRecord(p.id, r.empId, {
           presentDays: vals.present,
           absentDays: vals.absent,
           paidDays: vals.paid,
           hours: vals.hours,
           units: vals.units,
           overrideReason: `Salary sheet: ${f} changed from ${r.work[f]} to ${n}`,
-        }).then(() => undefined),
+        });
+        await clearStaleBaseOverride(p.id, r.empId, curAdj);
+      },
       `Salary sheet: ${r.name} ${f} updated to ${n}`,
       p.id,
     );
@@ -990,8 +1163,7 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
     return empDept(emp).toLowerCase() === deptFilter.toLowerCase();
   });
 
-  const cn = (n: number) => Math.round(n).toLocaleString('en-IN');
-  const ro = (n: number, tip?: string) => <span className="pay-ro" title={tip ?? num(n)}>{cn(n)}</span>;
+  const ro = (n: number, tip?: string) => <span className="pay-ro is-amt" title={tip ?? num(n)}>{num(n)}</span>;
   const ed = (cellKey: string, val: number, save: (n: number) => void, suffix?: string) => (
     <SheetCellInput key={cellKey} val={val} disabled={locked} suffix={suffix} onSave={save} />
   );
@@ -1033,6 +1205,7 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
   };
 
   const tot = (pick: (r: Row) => number) => ro(sumOf(visibleRows, pick), money(sumOf(visibleRows, pick)));
+  const totCount = (pick: (r: Row) => number) => ro(sumOf(visibleRows, pick), num(sumOf(visibleRows, pick)));
   const totDisp = (pick: (d: ReturnType<typeof displayRow>) => number) => {
     const s = r2(visibleRows.reduce((acc, r) => acc + pick(displayRow(r)), 0));
     return ro(s, money(s));
@@ -1066,7 +1239,7 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
             <div>
               <h3>Salary Calculation</h3>
               <p className="pay-calc-sub">
-                Edit work days, overtime, allowances, or overrides and press Enter/Tab to recalculate backend salary, PF/ESI, and net payable automatically. Finalized periods are locked.
+                Edit attendance or adjustments and press Enter/Tab to recalculate salary automatically. Finalized periods are locked.
               </p>
             </div>
           </div>
@@ -1084,20 +1257,6 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
                 ))}
               </select>
             </label>
-            <button
-              type="button"
-              className="pay-calc-pill"
-              style={{ cursor: 'pointer', border: '1px solid #d5e4ff' }}
-              title="Click to edit Month working days divisor in Pay Rules"
-              onClick={() => go('rules')}
-            >
-              <Icon n="calendar" size={14} />
-              <span>Divisor: {Math.max(1, db.rules.monthDays || 26)} days</span>
-            </button>
-            <span className="pay-calc-pill">
-              <Icon n="users" size={14} />
-              <span>{visibleRows.length} Shown &bull; All amounts in {RS}</span>
-            </span>
             {calcCols.control}
           </div>
         </header>
@@ -1115,8 +1274,31 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
             const currentAdj = db.adj[k(p.id, r.empId)] ?? ZA;
             const d = displayRow(r);
             const statTip = `PF ${money(d.pfTipVal)} + ESI ${money(d.esiTipVal)}`;
-            const absentTip = d.absentDed > 0 ? `Absent deduction: ${money(d.absentDed)} (divisor ÷ ${d.divisorVal})` : `Divisor: ÷ ${d.divisorVal}`;
+            const absentTip = r.model === 'monthly' || r.model === 'weekly'
+              ? (d.absentDed > 0 ? `Absent deduction: ${money(d.absentDed)} (divisor ÷ ${d.divisorVal})` : `Divisor: ÷ ${d.divisorVal}`)
+              : r.model === 'daily'
+                ? (d.absentDed > 0 ? `Absent impact: ${money(d.absentDed)} (${money(r.rate)}/day × ${r.work.absent})` : `Daily rate: ${money(r.rate)}/day`)
+                : `Model: ${MODEL_NAME[r.model]}`;
+            const baseStepTip = formatBaseCalculationStep(r, db.rules, e, currentAdj.baseOverride);
+            const grossStepTip = `Gross = Base (${money(r.base)}) + OT (${money(r.ot)}) + Bonus (${money(r.bonus)}) + Allowance (${money(r.allowance)}) = ${money(r.gross)}`;
+            const netStepTip = currentAdj.netOverride !== null && currentAdj.netOverride !== undefined
+              ? `Manual net override: ${money(d.netVal)} (Gross ${money(r.gross)} − PF/ESI ${money(r.statutory)} − Advance ${money(d.advanceVal)} − Deduction ${money(d.otherVal)} = ${money(r2(Math.max(0, r.gross - r.statutory - d.advanceVal - d.otherVal)))})`
+              : `Net = Gross (${money(r.gross)}) − PF/ESI (${money(r.statutory)}) − Advance (${money(d.advanceVal)}) − Deduction (${money(d.otherVal)}) = ${money(d.netVal)}`;
             const otTip = r.ot > 0 ? `OT Amount: ${money(r.ot)}` : 'No OT amount';
+            const hrsPerDay = Math.max(1, db.rules.hoursPerDay || 8);
+            const wkDiv = Math.max(1, e.profile?.weekWorkingDaysDivisor || db.rules.weekDays || 6);
+            const moDiv = Math.max(1, db.rules.monthDays || 26);
+            const autoHourlyBase = r.model === 'hourly'
+              ? r.rate
+              : r.model === 'daily'
+                ? r.rate / hrsPerDay
+                : r.model === 'weekly'
+                  ? r.rate / (wkDiv * hrsPerDay)
+                  : r.rate / (moDiv * hrsPerDay);
+            const otMult = e.profile?.otMultiplier ?? db.rules.otMultiplier ?? 1.5;
+            const otRateTip = e.otRate > 0
+              ? 'Managed in Staff Management'
+              : `Auto OT rate: ${money(r2(autoHourlyBase * otMult))}/hr (${money(r2(autoHourlyBase))}/hr × ${otMult}x)`;
 
             return [[
               <div className="pay-emp2">
@@ -1125,27 +1307,25 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
                 <small>Dept: {deptName}</small>
               </div>,
               <span
-                className="pay-ro"
+                className="pay-ro is-rate"
                 title="Managed in Staff Management"
-                style={{ whiteSpace: 'nowrap', width: 'auto', minWidth: 'max-content', padding: '4px 10px' }}
               >
                 {`${money(r.rate)}${RATE_SUFFIX[r.model]}`}
               </span>,
               <span
-                className="pay-ro"
+                className="pay-ro is-divisor"
                 title={r.model === 'monthly' ? `Monthly divisor (÷ ${d.divisorVal} days)` : r.model === 'weekly' ? `Weekly divisor (÷ ${d.divisorVal} days)` : 'Per unit / fixed'}
-                style={{ whiteSpace: 'nowrap', width: 'auto', minWidth: 'max-content', padding: '4px 10px', display: 'inline-flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.25 }}
               >
                 <span>{r.model === 'monthly' || r.model === 'weekly' ? `÷ ${d.divisorVal}` : r.model === 'daily' ? '1 day' : r.model === 'hourly' ? '1 hr' : r.model === 'contract' ? 'Fixed' : '1 unit'}</span>
                 {(r.model === 'monthly' || r.model === 'weekly') && r.rate > 0 && (
-                  <small style={{ fontSize: 10, color: '#64748b', fontWeight: 600 }}>
-                    {money(r2(r.rate / d.divisorVal))}/d
-                  </small>
+                  <small>{money(r2(r.rate / d.divisorVal))}/d</small>
                 )}
               </span>,
               ed(`${p.id}-${r.empId}-present-${r.work.present}`, r.work.present, n => setWork(r, 'present', n)),
               <span title={absentTip}>{ed(`${p.id}-${r.empId}-absent-${r.work.absent}`, r.work.absent, n => setWork(r, 'absent', n))}</span>,
-              ed(`${p.id}-${r.empId}-paid-${r.work.paid}`, r.work.paid, n => setWork(r, 'paid', n)),
+              r.model === 'monthly'
+                ? ed(`${p.id}-${r.empId}-paid-${r.work.paid}`, r.work.paid, n => setWork(r, 'paid', n))
+                : '-',
               r.model === 'hourly'
                 ? ed(`${p.id}-${r.empId}-hours-${r.work.hours}`, r.work.hours, n => setWork(r, 'hours', n), 'hr')
                 : r.model === 'delivery' || r.model === 'garment'
@@ -1156,15 +1336,43 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
                       r.model === 'delivery' ? 'del' : 'pcs'
                     )
                   : '-',
-              ed(`${p.id}-${r.empId}-base-${r.base}`, r.base, n => setAdj(r, 'baseOverride', n)),
+              <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+                <span
+                  className="pay-ro is-amt"
+                  title={baseStepTip}
+                >
+                  {num(r.base)}
+                </span>
+                {!locked && currentAdj.baseOverride !== null && currentAdj.baseOverride !== undefined && (
+                  <button
+                    type="button"
+                    className="mini"
+                    title="Manual base override is active — click to recalculate from divisor formula"
+                    onClick={() => {
+                      void runApi(
+                        () => clearStaleBaseOverride(p.id, r.empId, currentAdj),
+                        `Reset base override for ${r.name}`,
+                        p.id,
+                      );
+                    }}
+                  >
+                    Auto
+                  </button>
+                )}
+                {locked && currentAdj.baseOverride !== null && currentAdj.baseOverride !== undefined && (
+                  <small style={{ fontSize: 10, color: '#d97706', fontWeight: 700 }}>Override</small>
+                )}
+              </div>,
               <span title={otTip}>{ed(`${p.id}-${r.empId}-otHours-${r.otHours}`, r.otHours, n => setAdj(r, 'otHours', n))}</span>,
-              <span className="pay-ro" title="Managed in Staff Management">{e.otRate > 0 ? `${money(e.otRate)}/hr` : '-'}</span>,
+              <span className="pay-ro is-amt" title={otRateTip}>{e.otRate > 0 ? `${money(e.otRate)}/hr` : '-'}</span>,
               ed(`${p.id}-${r.empId}-bonus-${r.bonus}`, r.bonus, n => setAdj(r, 'bonus', n)),
               ed(`${p.id}-${r.empId}-allowance-${r.allowance}`, r.allowance, n => setAdj(r, 'allowance', n)),
-              ed(`${p.id}-${r.empId}-gross-${r.gross}`, r.gross, n => {
-                const newBase = Math.max(0, r2(n - r.ot - r.bonus - r.allowance));
-                setAdj(r, 'baseOverride', newBase);
-              }),
+              <span
+                className="pay-ro is-amt"
+                title={grossStepTip}
+              >
+                {num(r.gross)}
+              </span>,
               <span title={statTip}>{ed(`${p.id}-${r.empId}-stat-${r.statutory}`, r.statutory, n => setAdj(r, 'statutoryOverride', n))}</span>,
               <span title={d.advTip || undefined}>
                 {ed(`${p.id}-${r.empId}-advance-${d.advanceVal}`, d.advanceVal, n => setAdj(r, 'advance', n))}
@@ -1181,11 +1389,13 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
                 {d.otherAuto && <small style={{ display: 'block', fontSize: 10, color: '#c9434d', fontWeight: 700, textAlign: 'right' }}>Auto</small>}
               </span>,
               <div className="pay-inline">
-                {ed(`${p.id}-${r.empId}-net-${d.netVal}`, d.netVal, n => {
-                  if ((currentAdj.netOverride !== null && currentAdj.netOverride !== undefined) || n !== r2(r.gross - r.statutory - d.advanceVal - d.otherVal)) {
-                    setAdj(r, 'netOverride', n);
-                  }
-                })}
+                <span title={netStepTip}>
+                  {ed(`${p.id}-${r.empId}-net-${d.netVal}`, d.netVal, n => {
+                    if ((currentAdj.netOverride !== null && currentAdj.netOverride !== undefined) || n !== r2(r.gross - r.statutory - d.advanceVal - d.otherVal)) {
+                      setAdj(r, 'netOverride', n);
+                    }
+                  })}
+                </span>
                 {!locked && (currentAdj.baseOverride !== null && currentAdj.baseOverride !== undefined || currentAdj.statutoryOverride !== null && currentAdj.statutoryOverride !== undefined || currentAdj.netOverride !== null && currentAdj.netOverride !== undefined) && (
                   <button
                     type="button"
@@ -1205,7 +1415,7 @@ function PStructure({ db, finance, notify, runApi, p, rows, locked, go }: V) {
               </div>,
             ]];
           })}
-          foot={visibleRows.length ? ['Total', '', '', tot(r => r.work.present), tot(r => r.work.absent), tot(r => r.work.paid), '', tot(r => r.base), tot(r => r.otHours), ro(sumOf(visibleRows, r => r.ot), `Total OT Amount: ${money(sumOf(visibleRows, r => r.ot))}`), tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), totDisp(d => d.advanceVal), totDisp(d => d.otherVal), totDisp(d => d.netVal)] : undefined}
+          foot={visibleRows.length ? ['Total', '', '', totCount(r => r.work.present), totCount(r => r.work.absent), totCount(r => (r.model === 'monthly' ? r.work.paid : 0)), '', tot(r => r.base), totCount(r => r.otHours), ro(sumOf(visibleRows, r => r.ot), `Total OT Amount: ${money(sumOf(visibleRows, r => r.ot))}`), tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), totDisp(d => d.advanceVal), totDisp(d => d.otherVal), totDisp(d => d.netVal)] : undefined}
         />
       </section>
       </>
@@ -1228,7 +1438,9 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
   const stateOf = (empId: string) => {
     const w = db.work[k(p.id, empId)];
     if (!w) return 'No data';
-    return w.overrideReason || WORK_FIELDS.some(([f]) => w[f] !== w.src[f]) ? 'Overridden' : 'Synced';
+    const emp = db.employees.find(x => x.id === empId);
+    const relevantFields = emp?.model === 'monthly' ? WORK_FIELDS : WORK_FIELDS.filter(([f]) => f !== 'paid');
+    return w.overrideReason || relevantFields.some(([f]) => w[f] !== w.src[f]) ? 'Overridden' : 'Synced';
   };
   const doImport = () => {
     ask(
@@ -1239,7 +1451,10 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
       },
       () => {
         void runApi(
-          () => importAttendanceWorkRecords(p.id).then(() => undefined),
+          async () => {
+            const imported = await importAttendanceWorkRecords(p.id);
+            await clearNonMonthlyPaidWork(p.id, imported, db.employees);
+          },
           `Attendance imported for ${plabel(p)}`,
           p.id,
         );
@@ -1272,24 +1487,28 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
     const vals: WorkVals = {
       present: parseCleanNum(draftWork.present ?? '0'),
       absent: parseCleanNum(draftWork.absent ?? '0'),
-      paid: parseCleanNum(draftWork.paid ?? '0'),
+      paid: row.model === 'monthly' ? parseCleanNum(draftWork.paid ?? '0') : 0,
       hours: parseCleanNum(draftWork.hours ?? '0'),
       units: parseCleanNum(draftWork.units ?? '0'),
     };
-    const diffs = WORK_FIELDS.filter(([f]) => (old ? old[f] : 0) !== vals[f]);
+    const relevantFields = row.model === 'monthly' ? WORK_FIELDS : WORK_FIELDS.filter(([f]) => f !== 'paid');
+    const diffs = relevantFields.filter(([f]) => (old ? old[f] : 0) !== vals[f]);
     if (!diffs.length) return setSel('');
     if (old && !reason.trim()) return setErr('Enter a reason for the change.');
     setErr('');
+    const curAdj = db.adj[k(p.id, row.empId)];
     void runApi(
-      () =>
-        upsertWorkRecord(p.id, row.empId, {
+      async () => {
+        await upsertWorkRecord(p.id, row.empId, {
           presentDays: vals.present,
           absentDays: vals.absent,
           paidDays: vals.paid,
           hours: vals.hours,
           units: vals.units,
           overrideReason: reason.trim() || 'Manual entry from Attendance & Work',
-        }).then(() => undefined),
+        });
+        await clearStaleBaseOverride(p.id, row.empId, curAdj);
+      },
       old ? `Work overridden for ${row.name}` : `Work data saved for ${row.name}`,
       p.id,
     ).then(ok => {
@@ -1320,7 +1539,7 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
               <Emp name={r.name} code={r.code} />,
               r.work.present,
               r.work.absent,
-              r.work.paid,
+              r.model === 'monthly' ? r.work.paid : '-',
               num(r.work.hours),
               num(r.work.units),
               <Badge t={st} />,
@@ -1332,7 +1551,11 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
                     title="Reset work values back to imported Attendance source"
                     onClick={() => {
                       void runApi(
-                        () => resetWorkRecord(p.id, r.empId).then(() => undefined),
+                        async () => {
+                          const resetRec = await resetWorkRecord(p.id, r.empId);
+                          await clearNonMonthlyPaidWork(p.id, [resetRec], db.employees);
+                          await clearStaleBaseOverride(p.id, r.empId, db.adj[k(p.id, r.empId)]);
+                        },
                         `Reset work data for ${r.name}`,
                         p.id,
                       );
@@ -1362,8 +1585,9 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
                   inputMode="decimal"
                   style={{ flex: 1 }}
                   value={draftWork.present ?? ''}
+                  onKeyDown={e => guardDecimalKeyDown(e, draftWork.present ?? '')}
                   onChange={e => {
-                    const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/^0+(?=\d)/, '');
+                    const cleaned = sanitizePayrollNumericInput(e.target.value);
                     setDraftWork(prev => ({ ...prev, present: cleaned }));
                   }}
                   placeholder="e.g. 26"
@@ -1382,14 +1606,15 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
                 </select>
               </div>
             </div>
-            {WORK_FIELDS.filter(([f]) => f !== 'present').map(([f, lbl]) => (
+            {WORK_FIELDS.filter(([f]) => f !== 'present' && (f !== 'paid' || row.model === 'monthly')).map(([f, lbl]) => (
               <Fld key={f} label={lbl}>
                 <input
                   type="text"
                   inputMode="decimal"
                   value={draftWork[f] ?? ''}
+                  onKeyDown={e => guardDecimalKeyDown(e, draftWork[f] ?? '')}
                   onChange={e => {
-                    const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/^0+(?=\d)/, '');
+                    const cleaned = sanitizePayrollNumericInput(e.target.value);
                     setDraftWork(prev => ({ ...prev, [f]: cleaned }));
                   }}
                 />
@@ -1596,17 +1821,37 @@ function PReports({ db, notify, p, rows: activeRows, branch, setBranch, q, setQ 
   const regTitle = p && p.start ? `Payroll Register - ${label(p.start)}` : 'Payroll Register';
   const filtered = !!(branch || q.trim() || payModel);
   const s = q.trim().toLowerCase();
+  const singlePeriodInMonth = db.periods.filter(x => x.start.slice(0, 7) === monthKey).length === 1;
   const baseRows = (registerRows ?? activeRows).map(r => {
     const activeMatch = activeRows.find(a => a.empId === r.empId);
     if (!activeMatch) return r;
+    const baseWork = {
+      ...r.work,
+      present: activeMatch.work.present,
+      absent: activeMatch.work.absent,
+      paid: activeMatch.work.paid,
+    };
+    if (singlePeriodInMonth && p.status !== 'Finalized') {
+      return {
+        ...r,
+        work: baseWork,
+        base: activeMatch.base,
+        ot: activeMatch.ot,
+        bonus: activeMatch.bonus,
+        allowance: activeMatch.allowance,
+        gross: activeMatch.gross,
+        statutory: activeMatch.statutory,
+        advance: activeMatch.advance,
+        other: activeMatch.other,
+        deductions: activeMatch.deductions,
+        net: activeMatch.net,
+        paid: activeMatch.paid,
+        outstanding: activeMatch.outstanding,
+      };
+    }
     return {
       ...r,
-      work: {
-        ...r.work,
-        present: activeMatch.work.present,
-        absent: activeMatch.work.absent,
-        paid: activeMatch.work.paid,
-      },
+      work: baseWork,
     };
   });
   const rows = baseRows
@@ -1981,9 +2226,10 @@ function PRules({ db, runApi, p }: V) {
             <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.55 }}>
               <div><strong>Divisor:</strong> Employee <code>weekWorkingDaysDivisor</code> (else {activeWeekDiv})</div>
               <div><strong>Base:</strong> (Weekly Rate ÷ weekDiv) × Present Days</div>
-              <div><strong>Absent:</strong> max(0, weekDiv − Present − Paid)</div>
+              <div><strong>Paid abs.:</strong> Not applicable (Monthly only)</div>
+              <div><strong>Absent (1-week run):</strong> max(0, weekDiv − Present)</div>
               <div style={{ marginTop: 6, padding: '6px 8px', background: '#f1f5fa', borderRadius: 7, color: '#0f172a' }}>
-                Ex: ₹3,000 ÷ {activeWeekDiv} × 5 = <strong>{money(r2((3000 / activeWeekDiv) * 5))}</strong>
+                Ex: ₹15,000 ÷ {activeWeekDiv} × 22.5 = <strong>{money(r2((15000 / activeWeekDiv) * 22.5))}</strong>
               </div>
             </div>
           </div>
@@ -2023,13 +2269,13 @@ function PRules({ db, runApi, p }: V) {
             <tbody style={{ color: '#1e293b' }}>
               <tr>
                 <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Monthly</td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>(Monthly Rate ÷ {activeMonthDiv}) × min({activeMonthDiv}, Present)</td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹60,000 ÷ {activeMonthDiv} = <strong>{money(r2(60000 / activeMonthDiv))}/d</strong></td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>(Monthly Rate ÷ {activeMonthDiv}) × min({activeMonthDiv}, Present + Paid abs.) <em>(Monthly only)</em></td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹70,000 ÷ {activeMonthDiv} = {money(r2(70000 / activeMonthDiv))}/d × (2 + 1) = <strong>{money(r2((70000 / activeMonthDiv) * 3))}</strong></td>
               </tr>
               <tr>
                 <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Daily</td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>Daily Rate × Present Days</td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹600 × 20 = <strong>₹12,000</strong></td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>Daily Rate × Present Days <em>(no Paid abs.)</em></td>
+                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹5,000 × 25 = <strong>₹1,25,000</strong></td>
               </tr>
               <tr>
                 <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Hourly</td>
@@ -2214,7 +2460,9 @@ export default function PayrollPage({ embedded }: { embedded?: string } = {}) {
   const { state, db, runApi, reload, toast, notify, loading, error } = useDb();
   const finance = usePayrollFinanceStore(db.employees);
   const [tab, setTab] = useState(embedded ?? 'dashboard');
-  useState(() => autoImportedPeriods.clear());
+  useEffect(() => {
+    if (embedded) setTab(embedded);
+  }, [embedded]);
   const [isSideCollapsed, setIsSideCollapsed] = useState(false);
   const [structureSideOpen, setStructureSideOpen] = useState(false);
   const [branch, setBranch] = useState('');
@@ -2233,7 +2481,6 @@ export default function PayrollPage({ embedded }: { embedded?: string } = {}) {
     emps: db.employees.filter(e => keep(e.name, e.code, e.branch)),
     branch, setBranch, q, setQ,
   };
-  if (tab !== 'structure') autoImportedPeriods.clear();
   const views: Record<string, ReactNode> = {
     dashboard: <PDashboard {...v} />, periods: <PPeriods {...v} />, employees: <PEmployees {...v} />, structure: <PStructure {...v} />,
     work: <PWork {...v} />, payments: <PPayments {...v} />,
@@ -2300,11 +2547,13 @@ export default function PayrollPage({ embedded }: { embedded?: string } = {}) {
         </nav>
       </aside>
       <main className="pay-main">
-        <header className="pay-head">
-          <i className="tile"><Icon n={cur[2]} size={24} /></i>
-          <div><h2>{cur[1]}</h2><p>{cur[3]}</p></div>
-          {p.id ? <span className="pay-period"><Badge t={p.status} />{plabel(p)}</span> : <span className="pay-period">No Period Selected</span>}
-        </header>
+        {!embedded && (
+          <header className="pay-head">
+            <i className="tile"><Icon n={cur[2]} size={24} /></i>
+            <div><h2>{cur[1]}</h2><p>{cur[3]}</p></div>
+            {p.id ? <span className="pay-period"><Badge t={p.status} />{plabel(p)}</span> : <span className="pay-period">No Period Selected</span>}
+          </header>
+        )}
         {error && (
           <div className="pay-lock" role="alert">
             <Icon n="alert" size={16} />

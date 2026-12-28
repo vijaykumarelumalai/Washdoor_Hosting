@@ -419,8 +419,9 @@ test('StaffDashboard separates today holiday from upcoming holidays, includes Te
   assert.doesNotMatch(dashSrc, /<Stat label="Late Arrivals"/);
   assert.doesNotMatch(dashSrc, /<Stat label="Half-day"/);
   assert.doesNotMatch(dashSrc, /att-today-summary/);
-  assert.match(dashSrc, /bulkMarkAttendance/);
-  assert.match(dashSrc, /Mark All Present/);
+  assert.doesNotMatch(dashSrc, /bulkMarkAttendance/);
+  assert.doesNotMatch(dashSrc, /Mark All Present/);
+  assert.doesNotMatch(dashSrc, /staff-mark-all-btn/);
   assert.match(dashSrc, /staff-chart-yaxis/);
   assert.match(dashSrc, /staff-chart-tip/);
   assert.match(dashSrc, /aria-label="Search team directory"/);
