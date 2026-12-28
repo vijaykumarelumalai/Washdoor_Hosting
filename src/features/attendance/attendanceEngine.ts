@@ -668,6 +668,31 @@ export function resolveRegisterRowStatus(s: DayStatusResult): RegisterRowStatus 
   return 'Present';
 }
 
+const REGISTER_STATUS_SORT_ORDER: Record<RegisterRowStatus, number> = {
+  Unmarked: 0,
+  Present: 1,
+  'Half-day': 2,
+  Late: 3,
+  Absent: 4,
+};
+
+/**
+ * Auto-sorts Daily Attendance Register rows: Attendance Not Marked first,
+ * then Present, Half-day, Late, Absent, sorted alphabetically by name within each status.
+ */
+export function sortRegisterEntries<T extends { e: Employee; s: DayStatusResult }>(
+  entries: readonly T[],
+): T[] {
+  return [...entries].sort((a, b) => {
+    const rankA = REGISTER_STATUS_SORT_ORDER[resolveRegisterRowStatus(a.s)] ?? 99;
+    const rankB = REGISTER_STATUS_SORT_ORDER[resolveRegisterRowStatus(b.s)] ?? 99;
+    if (rankA !== rankB) return rankA - rankB;
+    const byName = a.e.name.localeCompare(b.e.name, undefined, { sensitivity: 'base' });
+    if (byName !== 0) return byName;
+    return (a.e.code || '').localeCompare(b.e.code || '', undefined, { sensitivity: 'base' });
+  });
+}
+
 export type MatrixStatusCode = 'Present' | 'Absent' | 'Half-day' | 'No Entry';
 
 export interface MatrixCellStatus {

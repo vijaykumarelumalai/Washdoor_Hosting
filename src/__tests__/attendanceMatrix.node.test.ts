@@ -20,6 +20,7 @@ const {
   removeOvertimeRequest,
   resolveEmployeeDateOvertime,
   resolveRegisterRowStatus,
+  sortRegisterEntries,
   seed,
   summary,
   upsertOvertimeRequest,
@@ -513,4 +514,65 @@ test('AttendancePage removes Shifts, Holidays, Branches, and Activity History fr
     );
   }
   assert.doesNotMatch(pageSource, /<(?:Shifts|Holidays|Branches|Activity)\s/);
+});
+
+test('Daily Attendance Register uses exact highlight hex colors, auto-sorts Unmarked first, and omits top Mark Attendance button', () => {
+  const db = seed();
+  const date = '2026-12-26';
+  const emps = [
+    { ...db.employees[0], id: 'e-abs', name: 'Vijay', code: 'E01' },
+    { ...db.employees[0], id: 'e-pre-b', name: 'Pavan', code: 'E02' },
+    { ...db.employees[0], id: 'e-half', name: 'Jeeva', code: 'E03' },
+    { ...db.employees[0], id: 'e-unm', name: 'Test Light', code: 'E04' },
+    { ...db.employees[0], id: 'e-pre-a', name: 'Arun', code: 'E05' },
+    { ...db.employees[0], id: 'e-late', name: 'Kumar', code: 'E06' },
+  ];
+  const testDb = {
+    ...db,
+    employees: emps,
+    leaves: [],
+    holidays: [],
+    records: [
+      { id: 'r1', empId: 'e-abs', date, in: '', out: '', breakMin: 0, source: 'Manual' as const, statusOverride: 'Absent' as const },
+      { id: 'r2', empId: 'e-pre-b', date, in: '09:00', out: '18:00', breakMin: 60, source: 'Manual' as const, statusOverride: 'Present' as const },
+      { id: 'r3', empId: 'e-half', date, in: '09:00', out: '13:00', breakMin: 0, source: 'Manual' as const, statusOverride: 'Half-day' as const, halfDayPart: 'First-half' as const },
+      { id: 'r4', empId: 'e-pre-a', date, in: '09:00', out: '18:00', breakMin: 60, source: 'Manual' as const, statusOverride: 'Present' as const },
+      { id: 'r5', empId: 'e-late', date, in: '09:45', out: '18:00', breakMin: 60, source: 'Manual' as const, statusOverride: 'Present' as const },
+    ],
+  };
+
+  const sorted = sortRegisterEntries(
+    testDb.employees.map(e => ({ e, s: dayStatus(testDb, e, date) })),
+  );
+  assert.deepEqual(
+    sorted.map(x => `${resolveRegisterRowStatus(x.s)}:${x.e.name}`),
+    [
+      'Unmarked:Test Light',
+      'Present:Arun',
+      'Present:Pavan',
+      'Half-day:Jeeva',
+      'Late:Kumar',
+      'Absent:Vijay',
+    ],
+  );
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+  const regSrc = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceDailyRegister.tsx'), 'utf8');
+
+  assert.match(css, /--row-present-bg:\s*#cded7a;/i);
+  assert.match(css, /--row-absent-bg:\s*#eccec7;/i);
+  assert.match(css, /--row-halfday-bg:\s*#d3fbca;/i);
+  assert.match(css, /--row-unmarked-bg:\s*#fbf3f0;/i);
+
+  assert.match(regSrc, /sortRegisterEntries\(/);
+  assert.doesNotMatch(regSrc, />\s*(?:<Icon[^>]*\/>\s*)?Mark Attendance\s*<\/button>/);
+  assert.doesNotMatch(regSrc, /att-perf-\$\{perf\.status\}/);
+  assert.match(regSrc, /att-reg-swatch halfday/);
+  assert.match(regSrc, /att-reg-swatch unmarked/);
+
+  const staffCss = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/staff.css'), 'utf8');
+  assert.match(css, /\.att-register-table tbody tr\.att-row-present[\s\S]*?background-color:\s*var\(--row-present-bg\)\s*!important;/);
+  assert.match(staffCss, /\.att-register-table \.att-tbl-wrap tbody tr\.att-row-present[\s\S]*?background-color:\s*var\(--row-present-bg\)\s*!important;/);
+  assert.match(staffCss, /\.att-register-table \.att-tbl-wrap tbody tr\.att-row-absent[\s\S]*?background-color:\s*var\(--row-absent-bg\)\s*!important;/);
 });

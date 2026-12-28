@@ -2222,27 +2222,27 @@
 
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-present > td,
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-present:hover > td {
-  background-color: var(--row-present-bg);
+  background-color: var(--row-present-bg) !important;
 }
 
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-late > td,
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-late:hover > td {
-  background-color: var(--row-late-bg);
+  background-color: var(--row-late-bg) !important;
 }
 
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-absent > td,
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-absent:hover > td {
-  background-color: var(--row-absent-bg);
+  background-color: var(--row-absent-bg) !important;
 }
 
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-halfday > td,
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-halfday:hover > td {
-  background-color: var(--row-halfday-bg);
+  background-color: var(--row-halfday-bg) !important;
 }
 
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-unmarked > td,
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-unmarked:hover > td {
-  background-color: var(--row-unmarked-bg);
+  background-color: var(--row-unmarked-bg) !important;
 }
 
 :is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att.staff-root .staff-rep-count,

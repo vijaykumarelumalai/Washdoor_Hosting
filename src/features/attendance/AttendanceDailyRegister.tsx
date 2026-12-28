@@ -42,6 +42,7 @@ import {
   resolveEmployeeDateOvertime,
   resolveRegisterRowStatus,
   shiftOf,
+  sortRegisterEntries,
   todayStr,
   type EmployeeDateOvertimeInfo,
   type RegisterRowStatus,
@@ -226,17 +227,19 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
   const isRowLocked = (emp: Employee): boolean => monthLocked || isRowClosed(emp);
 
   const needle = search.trim().toLowerCase();
-  const rows = db.employees
-    .filter(e => !applied.branch || e.branchId === applied.branch)
-    .filter(e => !applied.dept || e.dept === applied.dept)
-    .filter(e => !needle || e.name.toLowerCase().includes(needle) || (e.code || '').toLowerCase().includes(needle))
-    .map(e => ({ e, s: dayStatus(db, e, applied.date) }))
-    .filter(({ s }) => {
-      if (!applied.status) return true;
-      if (applied.status === 'Unmarked') return resolveRegisterRowStatus(s) === 'Unmarked';
-      if (applied.status === 'Absent') return resolveRegisterRowStatus(s) === 'Absent';
-      return s.label === applied.status;
-    });
+  const rows = sortRegisterEntries(
+    db.employees
+      .filter(e => !applied.branch || e.branchId === applied.branch)
+      .filter(e => !applied.dept || e.dept === applied.dept)
+      .filter(e => !needle || e.name.toLowerCase().includes(needle) || (e.code || '').toLowerCase().includes(needle))
+      .map(e => ({ e, s: dayStatus(db, e, applied.date) }))
+      .filter(({ s }) => {
+        if (!applied.status) return true;
+        if (applied.status === 'Unmarked') return resolveRegisterRowStatus(s) === 'Unmarked';
+        if (applied.status === 'Absent') return resolveRegisterRowStatus(s) === 'Absent';
+        return s.label === applied.status;
+      }),
+  );
 
   const registerHead = [
     'Employee',
@@ -389,25 +392,6 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
     ).finally(() => {
       setSavingEmpId(cur => (cur === emp.id ? '' : cur));
     });
-  };
-
-  const openMark = (empId?: string): void => {
-    if (!canEditAttendance) {
-      onNotify?.('You are not authorized to mark attendance.');
-      return;
-    }
-    if (!db.employees.length) {
-      onNotify?.('No employees are available to mark.');
-      return;
-    }
-    if (dayClosed) {
-      onNotify?.(`Attendance is closed for ${applied.date}. Reopen to make changes.`);
-      return;
-    }
-    const baseId = empId ?? rows[0]?.e.id ?? db.employees[0]?.id;
-    setMarkMode('create');
-    setMarkForm(blankMark(db, applied.date, baseId));
-    setMarkOpen(true);
   };
 
   const openEdit = (empId: string): void => {
@@ -953,15 +937,6 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
                 <Icon name="unlock" size={13} /> Reopen Attendance
               </button>
             )}
-            <button
-              type="button"
-              className="primary"
-              onClick={() => openMark()}
-              disabled={!canEditAttendance || locked || !db.employees.length}
-              title={canEditAttendance ? 'Mark attendance' : 'Not authorized to mark attendance'}
-            >
-              <Icon name="calendarCheck" size={14} /> Mark Attendance
-            </button>
           </div>
         }
       >
@@ -1032,17 +1007,7 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
           head={registerHead}
           visibleIndices={registerCols.visibleIndices}
           empty="No employees match the selected filters."
-          rowClasses={rows.map(({ e, s }) => {
-            const base = rowClassForStatus(resolveRegisterRowStatus(s));
-            const st = dayStatus(db, e, applied.date);
-            const rec = st.rec;
-            const hasPunch = Boolean(rec?.in && rec?.out);
-            if (!hasPunch) return base;
-            const worked = calc(rec!, shiftOf(db, e), db.settings).worked;
-            const req = requiredShiftMinutes(db, e);
-            const perf = performanceFor(worked, req, true);
-            return `${base} att-perf-${perf.status}`;
-          })}
+          rowClasses={rows.map(({ s }) => rowClassForStatus(resolveRegisterRowStatus(s)))}
           rows={rows.map(({ e, s }) => {
             const sh = shiftOf(db, e);
             const c = s.rec ? calc(s.rec, sh, db.settings) : null;
@@ -1200,7 +1165,8 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
           <span className="att-reg-leg-item"><i className="att-reg-swatch late" aria-hidden="true" /> Late</span>
           <span className="att-reg-leg-item"><i className="att-reg-swatch absent" aria-hidden="true" /> Absent</span>
           <span className="att-reg-leg-item"><i className="att-reg-swatch leave" aria-hidden="true" /> Leave</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch half" aria-hidden="true" /> Half-day</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch halfday" aria-hidden="true" /> Half-day</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch unmarked" aria-hidden="true" /> Not Marked</span>
           <span className="att-reg-legend-lbl" style={{ marginLeft: 8 }}>Performance:</span>
           <span className="att-reg-leg-item"><i className="att-reg-swatch perf-below" aria-hidden="true" /> Below Shift</span>
           <span className="att-reg-leg-item"><i className="att-reg-swatch perf-complete" aria-hidden="true" /> Completed</span>
