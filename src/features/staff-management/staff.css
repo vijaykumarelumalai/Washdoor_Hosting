@@ -2691,25 +2691,6 @@
   justify-content: space-between;
 }
 
-.att.staff-root .staff-dash-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.att.staff-root .staff-mark-all-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .att.staff-root .staff-dash-filters {
   display: flex;
   flex-wrap: wrap;

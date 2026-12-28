@@ -341,12 +341,23 @@ export async function fetchPayrollStateFromApi(preferredPeriodId?: string): Prom
     }
   });
 
+  const normalizedWork: Record<string, Work> = {};
+  Object.entries(work).forEach(([key, w]) => {
+    const empId = key.split(':')[1] ?? '';
+    const emp = empById.get(empId);
+    if (activePeriod.status !== 'Finalized' && emp && emp.model !== 'monthly' && w.paid !== 0) {
+      normalizedWork[key] = { ...w, paid: 0 };
+    } else {
+      normalizedWork[key] = w;
+    }
+  });
+
   const tempDb: PayrollDb = {
     branches: master.payrollBranches,
     employees,
     periods,
     activeId: activePeriod.id,
-    work,
+    work: normalizedWork,
     adj,
     payments,
     rules,
@@ -357,7 +368,7 @@ export async function fetchPayrollStateFromApi(preferredPeriodId?: string): Prom
     const row = mapPayslipToRow(
       ps,
       paymentSummaryByEmpId[ps.employeeId],
-      work[workKey(activePeriod.id, ps.employeeId)],
+      normalizedWork[workKey(activePeriod.id, ps.employeeId)],
     );
     const masterEmp = empById.get(ps.employeeId);
     if (masterEmp) {
@@ -365,20 +376,58 @@ export async function fetchPayrollStateFromApi(preferredPeriodId?: string): Prom
       if (!row.rate) row.rate = masterEmp.rate;
 
       const empAdj = adj[workKey(activePeriod.id, ps.employeeId)];
+      const hasBaseOverride =
+        empAdj?.baseOverride !== null && empAdj?.baseOverride !== undefined;
       const hasZeroOverride =
         (empAdj?.baseOverride !== null && empAdj?.baseOverride !== undefined && empAdj.baseOverride === 0) ||
         (empAdj?.netOverride !== null && empAdj?.netOverride !== undefined && empAdj.netOverride === 0);
       const hasWork =
         row.work.present > 0 || row.work.hours > 0 || row.work.units > 0 || masterEmp.model === 'contract';
+      const hasNonMonthlyPaidDays =
+        masterEmp.model !== 'monthly' && Number(ps.paidDays ?? 0) > 0;
+      const expectedWeeklyBase =
+        masterEmp.model === 'weekly'
+          ? r2((masterEmp.rate / Math.max(1, masterEmp.profile?.weekWorkingDaysDivisor || rules.weekDays)) * Math.max(0, row.work.present))
+          : row.base;
+      const hasWeeklyDivisorMismatch =
+        masterEmp.model === 'weekly' &&
+        !hasBaseOverride &&
+        row.work.present > 0 &&
+        masterEmp.rate > 0 &&
+        Math.abs(row.base - expectedWeeklyBase) > 0.05;
+      const expectedMonthlyBase =
+        masterEmp.model === 'monthly'
+          ? r2((masterEmp.rate / Math.max(1, rules.monthDays)) * Math.min(Math.max(1, rules.monthDays), Math.max(0, row.work.present) + Math.max(0, row.work.paid)))
+          : row.base;
+      const hasMonthlyDivisorMismatch =
+        masterEmp.model === 'monthly' &&
+        !hasBaseOverride &&
+        masterEmp.rate > 0 &&
+        Math.abs(row.base - expectedMonthlyBase) > 0.05;
+      const expectedDailyBase =
+        masterEmp.model === 'daily'
+          ? r2(masterEmp.rate * Math.max(0, row.work.present))
+          : row.base;
+      const hasDailyRateMismatch =
+        masterEmp.model === 'daily' &&
+        !hasBaseOverride &&
+        masterEmp.rate > 0 &&
+        Math.abs(row.base - expectedDailyBase) > 0.05;
+
+      if (activePeriod.status !== 'Finalized' && masterEmp.model !== 'monthly') {
+        row.work.paid = 0;
+      }
 
       if (
         activePeriod.status !== 'Finalized' &&
-        !hasZeroOverride &&
-        masterEmp.rate > 0 &&
-        hasWork &&
-        row.base === 0 &&
-        row.gross === 0 &&
-        row.net === 0
+        (hasNonMonthlyPaidDays || hasWeeklyDivisorMismatch || hasMonthlyDivisorMismatch || hasDailyRateMismatch || (
+          !hasZeroOverride &&
+          masterEmp.rate > 0 &&
+          hasWork &&
+          row.base === 0 &&
+          row.gross === 0 &&
+          row.net === 0
+        ))
       ) {
         const computed = calcRow(tempDb, activePeriod, masterEmp);
         row.base = computed.base;

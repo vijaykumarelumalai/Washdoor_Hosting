@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import type { EProfile, PayrollEmployee } from '../features/payroll/payroll.types.ts';
 
 const {
   autoComputeAbsent,
   calcRow,
+  formatBaseCalculationStep,
   getDivisorMeta,
   getStatutoryPct,
   hasAttendanceForPeriod,
@@ -30,6 +32,15 @@ const baseRules = {
   otMultiplier: 1.5,
   pfPct: 12,
   esiPct: 0.75,
+};
+
+const baseProfile: EProfile = {
+  mobile: '', email: '', dob: '', address: '', refName: '', refContact: '', emergencyName: '', emergencyContact: '',
+  payMode: 'Bank Transfer', divisor: 26, workHistory: '',
+  pfApplicable: 'Yes', pfUan: '', pfMemberId: '',
+  esiApplicable: 'No', esiNumber: '',
+  bankName: '', accountHolder: '', accountNo: '', ifsc: '', bankBranch: '', upiApp: '', upiId: '', upiMobile: '',
+  docs: { idProof: '', addressProof: '', photo: '', resume: '' },
 };
 
 const period = { id: 'p1', start: '2027-01-01', end: '2027-01-31', status: 'Open' as const };
@@ -93,10 +104,10 @@ test('calcRow uses dynamic Pay Rules divisor and employee-specific overrides', (
   assert.equal(getDivisorMeta(monthly, rules).label, '÷ 28');
   assert.equal(autoComputeAbsent('monthly', 23, 0, rules), 5);
 
-  const weekly = {
-    id: 'e1', code: 'E2', name: 'Weekly', branch: 'Main', model: 'weekly' as const,
+  const weekly: PayrollEmployee = {
+    id: 'e1', code: 'E2', name: 'Weekly', branch: 'Main', model: 'weekly',
     rate: 2000, otRate: 0, allowance: 0, statutory: false, notes: '',
-    profile: { weekWorkingDaysDivisor: 6, otMultiplier: 2, pfPercent: 10, esiPercent: 1, pfApplicable: 'Yes' as const, esiApplicable: 'Yes' as const },
+    profile: { ...baseProfile, weekWorkingDaysDivisor: 6, otMultiplier: 2, pfPercent: 10, esiPercent: 1, pfApplicable: 'Yes', esiApplicable: 'Yes' },
   };
   const weeklyWork = { present: 5, absent: 1, paid: 0, hours: 0, units: 0, src: { present: 5, absent: 1, paid: 0, hours: 0, units: 0 } };
   const weeklyDb = {
@@ -139,7 +150,7 @@ test('getStatutoryPct applies PF (12%) and ESI (0.75%) individually when profile
 
 test('calcRow supports weekly, daily, hourly, delivery, garment, and contract models', () => {
   const mkDb = (model: 'weekly' | 'daily' | 'hourly' | 'delivery' | 'garment' | 'contract', rate: number, work: { present: number; absent: number; paid: number; hours: number; units: number }) => {
-    const emp = { id: 'e1', code: 'E1', name: 'Emp', branch: 'Main', model, rate, otRate: 0, allowance: 0, statutory: false, notes: '' };
+    const emp: PayrollEmployee = { id: 'e1', code: 'E1', name: 'Emp', branch: 'Main', model, rate, otRate: 0, allowance: 0, statutory: false, notes: '' };
     const db = {
       branches: ['Main'],
       employees: [emp],
@@ -390,4 +401,214 @@ test('Payroll module source guards prevent Escape blur commit bug, duplicate IDs
   assert.match(payrollCss, /body:has\(\.pay-print\)\s*\*/);
   assert.match(financeCss, /@media screen and \(max-width:\s*1280px\)/);
   assert.match(financeCss, /@media screen and \(max-width:\s*375px\)/);
+
+  // Paid absence UI and hydration restricted to monthly model only, Base & Gross read-only, numeric input guards
+  assert.match(payrollPageSrc, /r\.model === 'monthly'\s*\?\s*ed\(`\$\{p\.id\}-\$\{r\.empId\}-paid-/);
+  assert.match(payrollPageSrc, /clearNonMonthlyPaidWork/);
+  assert.doesNotMatch(payrollPageSrc, /-base-\$\{r\.base\}/);
+  assert.doesNotMatch(payrollPageSrc, /-gross-\$\{r\.gross\}/);
+  assert.match(payrollPageSrc, /title=\{baseStepTip\}[\s\S]*?\{num\(r\.base\)\}/);
+  assert.match(payrollPageSrc, /title=\{grossStepTip\}[\s\S]*?\{num\(r\.gross\)\}/);
+  assert.match(payrollPageSrc, /guardDecimalKeyDown/);
+  assert.match(payrollPageSrc, /sanitizePayrollNumericInput/);
+  assert.match(payrollPageSrc, /clearStaleBaseOverride/);
+  assert.match(payrollPageSrc, /attemptedBaseClearRef/);
+  assert.match(payrollPageSrc, /totCount\(/);
+  assert.doesNotMatch(payrollPageSrc, /Math\.round\(n\)\.toLocaleString\('en-IN'\)/);
+  assert.doesNotMatch(payrollPageSrc, /Calculation steps/);
+  assert.match(payrollPageSrc, /className="pay-ro is-rate"/);
+  assert.match(payrollPageSrc, /className="pay-ro is-divisor"/);
+  assert.match(payrollPageSrc, /className="pay-ro is-amt"/);
+  assert.match(payrollPageSrc, /Manual base override is active/);
+  assert.match(payrollPageSrc, /\{!embedded && \(\s*<header className="pay-head">/);
+  const hydrationSrc = fs.readFileSync(path.join(root, 'src', 'services', 'payrollHydrationService.ts'), 'utf8');
+  assert.match(hydrationSrc, /hasNonMonthlyPaidDays/);
+  assert.match(hydrationSrc, /hasWeeklyDivisorMismatch/);
+  assert.match(hydrationSrc, /hasMonthlyDivisorMismatch/);
+  assert.match(hydrationSrc, /hasDailyRateMismatch/);
+
+  const staffPageSrc = fs.readFileSync(path.join(root, 'src', 'features', 'staff-management', 'StaffManagementPage.tsx'), 'utf8');
+  assert.match(staffPageSrc, /pay_periods:\s*<PayrollPage key="payroll-embedded" embedded="periods" \/>/);
+  assert.match(staffPageSrc, /pay_salary:\s*<PayrollPage key="payroll-embedded" embedded="structure" \/>/);
+});
+
+test('Recalculates Jeeva G, Pavan M, MS Dhoni, and exact Present (55.5) and Paid absence (3.5) sheet totals', () => {
+  const noStat = { ...baseProfile, pfApplicable: 'No' as const, esiApplicable: 'No' as const };
+  const emps: PayrollEmployee[] = [
+    { id: 'e1', code: 'E1', name: 'Jeeva G', branch: 'velachery', model: 'monthly', rate: 100000, otRate: 0, allowance: 0, statutory: false, notes: '', profile: noStat },
+    { id: 'e2', code: 'E2', name: 'Pavan M', branch: 'Ranipet', model: 'weekly', rate: 15000, otRate: 0, allowance: 0, statutory: false, notes: '', profile: { ...noStat, weekWorkingDaysDivisor: 6 } },
+    { id: 'e3', code: 'E3', name: 'MS dhoni', branch: 'Main Branch', model: 'daily', rate: 5000, otRate: 0, allowance: 0, statutory: false, notes: '', profile: noStat },
+    { id: 'e4', code: 'E4', name: 'Vijay', branch: 'Ranipet', model: 'monthly', rate: 70000, otRate: 0, allowance: 0, statutory: false, notes: '', profile: noStat },
+    { id: 'e5', code: 'E5', name: 'Test Light', branch: 'Ranipet', model: 'monthly', rate: 40000, otRate: 0, allowance: 0, statutory: false, notes: '', profile: noStat },
+    { id: 'e6', code: 'E6', name: 'test', branch: 'Ranipet', model: 'monthly', rate: 43252, otRate: 0, allowance: 0, statutory: false, notes: '', profile: noStat },
+  ];
+  const sheetDb = {
+    branches: ['velachery', 'Ranipet', 'Main Branch'],
+    employees: emps,
+    periods: [period],
+    activeId: 'p1',
+    work: {
+      'p1:e1': { present: 20.5, absent: 6.5, paid: 1, hours: 0, units: 0, src: { present: 20.5, absent: 6.5, paid: 1, hours: 0, units: 0 } },
+      'p1:e2': { present: 6, absent: 0, paid: 0, hours: 0, units: 0, src: { present: 6, absent: 0, paid: 0, hours: 0, units: 0 } },
+      'p1:e3': { present: 25, absent: 0, paid: 0, hours: 0, units: 0, src: { present: 25, absent: 0, paid: 0, hours: 0, units: 0 } },
+      'p1:e4': { present: 2, absent: 0, paid: 1, hours: 0, units: 0, src: { present: 2, absent: 0, paid: 1, hours: 0, units: 0 } },
+      'p1:e5': { present: 1.5, absent: 0, paid: 0.5, hours: 0, units: 0, src: { present: 1.5, absent: 0, paid: 0.5, hours: 0, units: 0 } },
+      'p1:e6': { present: 0.5, absent: 1.5, paid: 1, hours: 0, units: 0, src: { present: 0.5, absent: 1.5, paid: 1, hours: 0, units: 0 } },
+    },
+    adj: {},
+    payments: [],
+    rules: baseRules,
+    logs: [],
+  };
+  const rows = emps.map(e => calcRow(sheetDb, period, e));
+  assert.equal(rows[0]?.base, 82692.31);
+  assert.equal(rows[1]?.base, 15000);
+  assert.equal(rows[2]?.base, 125000);
+  assert.equal(rows[3]?.base, 8076.92);
+  assert.equal(rows[4]?.base, 3076.92);
+  assert.equal(rows[5]?.base, 2495.31);
+
+  const presentTotal = Math.round(rows.reduce((s, r) => s + r.work.present, 0) * 100) / 100;
+  const paidTotal = Math.round(rows.reduce((s, r) => s + (r.model === 'monthly' ? r.work.paid : 0), 0) * 100) / 100;
+  const baseTotal = Math.round(rows.reduce((s, r) => s + r.base, 0) * 100) / 100;
+  assert.equal(presentTotal, 55.5);
+  assert.equal(paidTotal, 3.5);
+  assert.equal(baseTotal, 236341.46);
+});
+
+test('Weekly 15000/week with 6 days divisor and 6 present days calculates 15000 (not 90000)', () => {
+  const jeva: PayrollEmployee = {
+    id: 'e-jeva',
+    code: 'EMP-JEVA',
+    name: 'jeva',
+    branch: 'Main',
+    model: 'weekly',
+    rate: 15000,
+    otRate: 0,
+    allowance: 0,
+    statutory: false,
+    notes: '',
+    profile: { ...baseProfile, weekWorkingDaysDivisor: 6, pfApplicable: 'No', esiApplicable: 'No' },
+  };
+  const row = calcRow(
+    {
+      branches: ['Main'],
+      employees: [jeva],
+      periods: [period],
+      activeId: 'p1',
+      work: { 'p1:e-jeva': { present: 6, absent: 0, paid: 0, hours: 0, units: 0, src: { present: 6, absent: 0, paid: 0, hours: 0, units: 0 } } },
+      adj: {},
+      payments: [],
+      rules: baseRules,
+      logs: [],
+    },
+    period,
+    jeva,
+  );
+  assert.equal(row.base, 15000);
+  assert.equal(row.gross, 15000);
+  assert.equal(row.statutory, 0);
+  assert.equal(row.net, 15000);
+});
+
+test('Paid absence applies only to Monthly model; Daily, Weekly, and other models exclude paid absence and show calculation steps', () => {
+  const mkDb = (
+    model: 'monthly' | 'weekly' | 'daily' | 'hourly' | 'delivery' | 'garment' | 'contract',
+    rate: number,
+    work: { present: number; absent: number; paid: number; hours: number; units: number },
+  ) => {
+    const emp: PayrollEmployee = { id: 'e1', code: 'E1', name: 'Emp', branch: 'Main', model, rate, otRate: 0, allowance: 0, statutory: false, notes: '' };
+    const db = {
+      branches: ['Main'],
+      employees: [emp],
+      periods: [period],
+      activeId: 'p1',
+      work: { 'p1:e1': { ...work, src: work } },
+      adj: {},
+      payments: [],
+      rules: baseRules,
+      logs: [],
+    };
+    return { emp, row: calcRow(db, period, emp) };
+  };
+
+  // Monthly uses Present + Paid abs. capped at monthDays (26)
+  const vijay = mkDb('monthly', 70000, { present: 2, absent: 0, paid: 1, hours: 0, units: 0 });
+  assert.equal(vijay.row.work.paid, 1);
+  assert.equal(vijay.row.base, 8076.92);
+
+  const testLight = mkDb('monthly', 40000, { present: 1.5, absent: 0, paid: 0.5, hours: 0, units: 0 });
+  assert.equal(testLight.row.base, 3076.92);
+
+  const cappedMonthly = mkDb('monthly', 26000, { present: 25, absent: 0, paid: 3, hours: 0, units: 0 });
+  assert.equal(cappedMonthly.row.base, 26000);
+
+  // Daily ignores Paid abs. (MS dhoni: 5000 * 25 = 125000, not 130000)
+  const msDhoni = mkDb('daily', 5000, { present: 25, absent: 0, paid: 1, hours: 0, units: 0 });
+  assert.equal(msDhoni.row.work.paid, 0);
+  assert.equal(msDhoni.row.base, 125000);
+
+  // Weekly ignores Paid abs. and supports full-month day counts (> weekDays)
+  const pavan = mkDb('weekly', 15000, { present: 22.5, absent: 3.5, paid: 1, hours: 0, units: 0 });
+  assert.equal(pavan.row.work.paid, 0);
+  assert.equal(pavan.row.base, 56250);
+
+  // Hourly, Garment, Delivery, Contract ignore Paid abs.
+  assert.equal(mkDb('hourly', 100, { present: 2, absent: 0, paid: 1, hours: 0, units: 0 }).row.base, 1600);
+  assert.equal(mkDb('hourly', 100, { present: 2, absent: 0, paid: 1, hours: 10, units: 0 }).row.work.paid, 0);
+  assert.equal(mkDb('garment', 12, { present: 0, absent: 0, paid: 1, hours: 0, units: 100 }).row.base, 1200);
+  assert.equal(mkDb('delivery', 25, { present: 0, absent: 0, paid: 1, hours: 0, units: 40 }).row.base, 1000);
+  assert.equal(mkDb('contract', 14000, { present: 0, absent: 0, paid: 1, hours: 0, units: 0 }).row.base, 14000);
+
+  // autoComputeAbsent uses paid only for monthly, ignores paid for weekly, leaves daily independent
+  assert.equal(autoComputeAbsent('monthly', 23, 1, baseRules, 0), 2);
+  assert.equal(autoComputeAbsent('weekly', 5, 1, baseRules, 0, 6), 1);
+  assert.equal(autoComputeAbsent('daily', 25, 1, baseRules, 0), 0);
+
+  // syncWorkFromAttendance sets paid = 0 for non-monthly employees
+  const att = seedAttendance();
+  att.records = [
+    { id: 'r1', empId: 'e4', date: '2026-12-01', in: '10:00', out: '19:00', breakMin: 60, source: 'Manual' },
+  ];
+  att.leaves = [
+    { id: 'lv1', empId: 'e4', typeId: 'l1', from: '2026-12-02', to: '2026-12-02', reason: 'Leave', status: 'Approved' },
+  ];
+  const dailyEmp = {
+    id: 'p4',
+    code: 'EMP-004',
+    name: 'Meena S',
+    branch: 'City Centre',
+    model: 'daily' as const,
+    rate: 1000,
+    otRate: 0,
+    allowance: 0,
+    statutory: false,
+    notes: '',
+  };
+  const synced = syncWorkFromAttendance(
+    {
+      branches: ['City Centre'],
+      employees: [dailyEmp],
+      periods: [{ id: 'pc', start: '2026-12-01', end: '2026-12-10', status: 'Open' as const }],
+      activeId: 'pc',
+      work: {},
+      adj: {},
+      payments: [],
+      rules: baseRules,
+      logs: [],
+    },
+    { id: 'pc', start: '2026-12-01', end: '2026-12-10', status: 'Open' as const },
+    att,
+  );
+  assert.equal(synced.work['pc:p4']?.present, 1);
+  assert.equal(synced.work['pc:p4']?.paid, 0);
+
+  // Calculation step descriptions cover all 7 models
+  assert.match(formatBaseCalculationStep(vijay.row, baseRules, vijay.emp), /Monthly:.*2 present \+ 1 paid abs.*8,076\.92/);
+  assert.match(formatBaseCalculationStep(msDhoni.row, baseRules, msDhoni.emp), /Daily:.*5,000\/day × 25 present = .*1,25,000/);
+  assert.match(formatBaseCalculationStep(pavan.row, baseRules, pavan.emp), /Weekly:.*15,000 ÷ 6.*22\.5 present = .*56,250/);
+  assert.match(formatBaseCalculationStep(mkDb('hourly', 100, { present: 2, absent: 0, paid: 0, hours: 10, units: 0 }).row, baseRules), /Hourly:.*100\/hr × \(10 hrs\) = .*1,000/);
+  assert.match(formatBaseCalculationStep(mkDb('garment', 12, { present: 0, absent: 0, paid: 0, hours: 0, units: 100 }).row, baseRules), /Garment-based:.*12\/garment × 100 pcs = .*1,200/);
+  assert.match(formatBaseCalculationStep(mkDb('delivery', 25, { present: 0, absent: 0, paid: 0, hours: 0, units: 40 }).row, baseRules), /Delivery-based:.*25\/delivery × 40 del = .*1,000/);
+  assert.match(formatBaseCalculationStep(mkDb('contract', 14000, { present: 0, absent: 0, paid: 0, hours: 0, units: 0 }).row, baseRules), /Contract: Fixed .*14,000/);
 });

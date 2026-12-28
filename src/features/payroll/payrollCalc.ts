@@ -54,7 +54,7 @@ export function getDivisorMeta(e: Employee, R: Rules): DivisorMeta {
   return { divisor: 0, label: 'Fixed', perUnit: r2(e.rate), unitSuffix: '' };
 }
 
-/** Auto-calculates absent days from the configured divisor when day-based attendance is entered. */
+/** Auto-calculates absent days from the configured divisor for monthly and weekly models. Paid absence applies to monthly only. */
 export function autoComputeAbsent(
   model: Model,
   present: number,
@@ -63,16 +63,17 @@ export function autoComputeAbsent(
   fallbackAbsent = 0,
   employeeWeekDivisor?: number
 ): number {
-  if (model !== 'monthly' && model !== 'weekly' && model !== 'daily') {
+  if (model !== 'monthly' && model !== 'weekly') {
     return Math.max(0, r2(fallbackAbsent));
   }
-  if (present <= 0 && paid <= 0) {
+  const effectivePaid = model === 'monthly' ? Math.max(0, paid) : 0;
+  if (present <= 0 && effectivePaid <= 0) {
     return Math.max(0, r2(fallbackAbsent));
   }
   const monthDiv = Math.max(1, R.monthDays);
   const weekDiv = Math.max(1, employeeWeekDivisor || R.weekDays);
   const expected = model === 'weekly' ? weekDiv : monthDiv;
-  return Math.max(0, r2(expected - present - paid));
+  return Math.max(0, r2(expected - present - effectivePaid));
 }
 
 /** Statutory %: employee-specific PF/ESI % override > Pay Rules default. */
@@ -85,7 +86,7 @@ export function getStatutoryPct(e: Employee, R: Rules): number {
   return r2(pfPct + esiPct);
 }
 
-/** Calculates a single employee's payroll row. Base uses PRESENT days (not paid absence). */
+/** Calculates a single employee's payroll row. Paid absence applies only to monthly salary. */
 export function calcRow(db: Db, p: Period, e: Employee): Row {
   const w = db.work[workKey(p.id, e.id)];
   const a = db.adj[workKey(p.id, e.id)] ?? ZA;
@@ -98,15 +99,15 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
     ? {
       present: Math.max(0, w.present),
       absent: Math.max(0, w.absent),
-      paid: Math.max(0, w.paid),
+      paid: e.model === 'monthly' ? Math.max(0, w.paid) : 0,
       hours: Math.max(0, w.hours),
       units: Math.max(0, w.units),
     }
     : ZW;
 
-  // Base salary uses PRESENT days only. Paid absence is handled separately by policy and must not be double-counted.
-  const effectiveMonthlyDays = Math.max(0, Math.min(monthDiv, v.present));
-  const effectiveWeeklyDays = Math.max(0, Math.min(weekDiv, v.present));
+  // Only monthly employees use Paid absence; all other models pay strictly by worked days/hours/units or fixed rate.
+  const effectiveMonthlyDays = Math.max(0, Math.min(monthDiv, v.present + v.paid));
+  const effectiveWeeklyDays = Math.max(0, v.present);
   const effectiveDailyDays = Math.max(0, v.present);
   const effectiveHours = v.hours > 0 ? v.hours : Math.max(0, v.present) * hoursPerDay;
 
@@ -189,6 +190,54 @@ export function calcRow(db: Db, p: Period, e: Employee): Row {
   };
 }
 
+/** Formats the step-by-step Base salary calculation formula for any pay model. */
+export function formatBaseCalculationStep(
+  row: Pick<Row, 'model' | 'rate' | 'work' | 'base'>,
+  rules: Rules,
+  employee?: Employee | { profile: Employee['profile'] },
+  baseOverride?: number | null
+): string {
+  const fmtMoney = (n: number): string => `\u20B9${r2(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const monthDiv = Math.max(1, rules.monthDays || 26);
+  const weekDiv = Math.max(1, employee?.profile?.weekWorkingDaysDivisor || rules.weekDays || 6);
+  const hoursPerDay = Math.max(1, rules.hoursPerDay || 8);
+  const present = Math.max(0, row.work.present);
+  const paid = row.model === 'monthly' ? Math.max(0, row.work.paid) : 0;
+  const hours = Math.max(0, row.work.hours);
+  const units = Math.max(0, row.work.units);
+
+  let formulaText: string;
+  if (row.model === 'monthly') {
+    const paidDays = r2(Math.min(monthDiv, present + paid));
+    const perDay = r2(row.rate / monthDiv);
+    const calc = r2((row.rate / monthDiv) * paidDays);
+    formulaText = `Monthly: (${fmtMoney(row.rate)} ÷ ${monthDiv} = ${fmtMoney(perDay)}/d) × min(${monthDiv}, ${present} present + ${paid} paid abs. = ${paidDays}) = ${fmtMoney(calc)}`;
+  } else if (row.model === 'weekly') {
+    const perDay = r2(row.rate / weekDiv);
+    const calc = r2((row.rate / weekDiv) * present);
+    formulaText = `Weekly: (${fmtMoney(row.rate)} ÷ ${weekDiv} = ${fmtMoney(perDay)}/d) × ${present} present = ${fmtMoney(calc)}`;
+  } else if (row.model === 'daily') {
+    const calc = r2(row.rate * present);
+    formulaText = `Daily: ${fmtMoney(row.rate)}/day × ${present} present = ${fmtMoney(calc)}`;
+  } else if (row.model === 'hourly') {
+    const effHrs = hours > 0 ? hours : r2(present * hoursPerDay);
+    const calc = r2(row.rate * effHrs);
+    const hrsNote = hours > 0 ? `${effHrs} hrs` : `${present} present × ${hoursPerDay}h = ${effHrs} hrs`;
+    formulaText = `Hourly: ${fmtMoney(row.rate)}/hr × (${hrsNote}) = ${fmtMoney(calc)}`;
+  } else if (row.model === 'garment') {
+    formulaText = `Garment-based: ${fmtMoney(row.rate)}/garment × ${units} pcs = ${fmtMoney(r2(row.rate * units))}`;
+  } else if (row.model === 'delivery') {
+    formulaText = `Delivery-based: ${fmtMoney(row.rate)}/delivery × ${units} del = ${fmtMoney(r2(row.rate * units))}`;
+  } else {
+    formulaText = `Contract: Fixed ${fmtMoney(row.rate)}`;
+  }
+
+  if (baseOverride !== null && baseOverride !== undefined) {
+    return `Manual base override: ${fmtMoney(baseOverride)} (${formulaText})`;
+  }
+  return formulaText;
+}
+
 /** Returns true when the Attendance dataset contains records or leaves overlapping the payroll period. */
 export function hasAttendanceForPeriod(att: AttendanceDb, p: Period): boolean {
   return (
@@ -222,7 +271,7 @@ export function syncWorkFromAttendance(
 
     const s = attendanceSummary(att, ae, p.start, p.end);
     const present = r2(s.present + s.halfDays * 0.5);
-    const paid = r2(s.paidLeave);
+    const paid = e.model === 'monthly' ? r2(s.paidLeave) : 0;
     const absent = r2(s.absent + s.unpaidLeave);
     const hours = s.worked > 0 ? r2(s.worked / 60) : r2((present + paid) * hoursPerDay);
     const crmUnits = options.crmUnitsByEmpId?.[e.id];

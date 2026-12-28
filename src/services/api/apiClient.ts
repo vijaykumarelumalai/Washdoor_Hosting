@@ -128,8 +128,10 @@ function createApiError(message: string, status: number, data: unknown): ApiErro
   return error;
 }
 
+const DEFAULT_TIMEOUT_MS = 30000;
+
 async function doFetch(path: string, options: ApiRequestOptions = {}): Promise<unknown> {
-  const { auth = true, timeoutMs, headers = {}, body, signal, ...rest } = options;
+  const { auth = true, timeoutMs = DEFAULT_TIMEOUT_MS, headers = {}, body, signal, ...rest } = options;
   const finalHeaders: Record<string, string> = { ...headers };
   const csrfProtectedPaths = [
   '/auth/register',
