@@ -1,8 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
   Alert,
   Box,
   Button,
@@ -16,19 +13,17 @@ import {
   MenuItem,
   Paper,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
-import BusinessIcon from '@mui/icons-material/Business';
 import CardMembershipIcon from '@mui/icons-material/CardMembership';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ForumIcon from '@mui/icons-material/Forum';
 import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
-import SettingsSuggestIcon from '@mui/icons-material/SettingsSuggest';
 import type { CustomerAddress, CustomerType, PosCustomer } from '../types/orderTypes';
 
 export interface CustomerFormDialogProps {
@@ -80,6 +75,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
   const [creditLimit, setCreditLimit] = useState('0.00');
 
   const [error, setError] = useState('');
+  const [tab, setTab] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -118,6 +114,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
         : '0.00'
     );
     setError('');
+    setTab(0);
   }, [initialCustomer, open]);
 
   const handleAddExtraAddress = (): void => {
@@ -168,6 +165,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
     }
     if (pincode.trim() && !/^[0-9]{6}$/.test(pincode.trim())) {
       setError('Primary pincode must be 6 digits.');
+      setTab(0);
       return;
     }
 
@@ -213,7 +211,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" sx={{ '& .MuiInputLabel-root': { position: 'static', transform: 'none', fontSize: '13px', fontWeight: 600, mb: 0.5 }, '& .MuiOutlinedInput-notchedOutline': { top: 0 }, '& .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline': { border: '1px solid #c4c4c4' }, '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { border: '2px solid #1976D2' }, '& .MuiOutlinedInput-notchedOutline legend': { display: 'none' } }}>
       <DialogTitle
         sx={{
           display: 'flex',
@@ -253,31 +251,32 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
         </IconButton>
       </DialogTitle>
 
-      <Box component="form" onSubmit={handleSubmit}>
+      <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
         <DialogContent
           className="orders-new-scroll"
-          sx={{ maxHeight: '72vh', overflowY: 'auto', p: 2.5 }}
+          sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 1.5 }}
         >
-          <Stack spacing={2}>
+          <Stack spacing={1.25}>
             {error && <Alert severity="error">{error}</Alert>}
 
             <Paper
               elevation={0}
               sx={{
-                p: 2.25,
+                p: 1.5,
                 borderRadius: 2.5,
                 bgcolor: '#f5f9ff',
               }}
             >
-              <Typography variant="subtitle2" fontWeight={700} color="#1976D2" sx={{ mb: 1.75 }}>
+              <Typography variant="subtitle2" fontWeight={700} color="#1976D2" sx={{ mb: 1 }}>
                 Basic Information
               </Typography>
-              <Grid container spacing={2}>
-                <Grid size={{ xs: 12, sm: 6 }}>
+              <Grid container spacing={1.5}>
+                <Grid size={{ xs: 12, sm: 4 }}>
                   <TextField
                     label="Customer Name"
                     required
                     fullWidth
+                    size="small"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     slotProps={{
@@ -287,11 +286,12 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                     sx={{ bgcolor: '#ffffff', borderRadius: 2 }}
                   />
                 </Grid>
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid size={{ xs: 12, sm: 4 }}>
                   <TextField
                     label="Mobile Number"
                     required
                     fullWidth
+                    size="small"
                     placeholder="10-digit mobile"
                     value={phone}
                     onChange={(e) =>
@@ -304,11 +304,12 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                     sx={{ bgcolor: '#ffffff', borderRadius: 2 }}
                   />
                 </Grid>
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid size={{ xs: 12, sm: 4 }}>
                   <TextField
                     select
                     label="Customer Type"
                     fullWidth
+                    size="small"
                     value={customerType}
                     onChange={(e) => setCustomerType(e.target.value as CustomerType)}
                     slotProps={{ inputLabel: { shrink: true } }}
@@ -319,11 +320,12 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                     <MenuItem value="On-Call">On-Call</MenuItem>
                   </TextField>
                 </Grid>
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid size={{ xs: 12, sm: 4 }}>
                   <TextField
                     label="Alternative Phone No."
                     placeholder="Enter 10-digit number"
                     fullWidth
+                    size="small"
                     value={altPhone}
                     onChange={(e) =>
                       setAltPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
@@ -332,23 +334,25 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                     sx={{ bgcolor: '#ffffff', borderRadius: 2 }}
                   />
                 </Grid>
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid size={{ xs: 12, sm: 4 }}>
                   <TextField
                     label="Email"
                     type="email"
                     placeholder="name@example.com"
                     fullWidth
+                    size="small"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     slotProps={{ inputLabel: { shrink: true } }}
                     sx={{ bgcolor: '#ffffff', borderRadius: 2 }}
                   />
                 </Grid>
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid size={{ xs: 12, sm: 4 }}>
                   <TextField
                     label="Date of Birth"
                     type="date"
                     fullWidth
+                    size="small"
                     value={dob}
                     onChange={(e) => setDob(e.target.value)}
                     slotProps={{ inputLabel: { shrink: true } }}
@@ -358,39 +362,21 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
               </Grid>
             </Paper>
 
-            <Accordion
-              defaultExpanded
-              elevation={0}
-              sx={{
-                borderRadius: '10px !important',
-                bgcolor: '#ffffff',
-                boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
-                '&:before': { display: 'none' },
-              }}
-            >
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <LocationOnOutlinedIcon sx={{ color: '#1976D2' }} fontSize="small" />
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    Address Details
-                  </Typography>
-                  {additionalAddresses.length > 0 && (
-                    <Chip
-                      label={`+${additionalAddresses.length} extra`}
-                      size="small"
-                      color="primary"
-                      variant="outlined"
-                    />
-                  )}
-                </Stack>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Grid container spacing={2}>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+            <Box>
+              <Tabs value={tab} onChange={(_, v: number) => setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ borderBottom: 1, borderColor: 'divider', minHeight: 40 }}>
+                <Tab icon={<LocationOnOutlinedIcon fontSize="small" />} iconPosition="start" label="Address & Business" sx={{ minHeight: 40, textTransform: 'none', fontWeight: 700 }} />
+                <Tab icon={<CardMembershipIcon fontSize="small" />} iconPosition="start" label="Preferences & Membership" sx={{ minHeight: 40, textTransform: 'none', fontWeight: 700 }} />
+              </Tabs>
+              <Box sx={{ pt: 1.5 }}>
+                {tab === 0 && (
+                  <>
+                <Grid container spacing={1.5}>
+                  <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                     <TextField
                       label="Address Line"
                       placeholder="Enter address line"
                       fullWidth
+                      size="small"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       slotProps={{
@@ -399,21 +385,23 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       }}
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+                  <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                     <TextField
                       label="City"
                       placeholder="Enter city"
                       fullWidth
+                      size="small"
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                       slotProps={{ inputLabel: { shrink: true } }}
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+                  <Grid size={{ xs: 12, sm: 6, md: 2 }}>
                     <TextField
                       label="Pincode"
                       placeholder="Enter 6-digit pincode"
                       fullWidth
+                      size="small"
                       value={pincode}
                       onChange={(e) =>
                         setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))
@@ -421,11 +409,12 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       slotProps={{ inputLabel: { shrink: true } }}
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+                  <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                     <TextField
                       label="Map Link"
                       placeholder="https://maps.google.com/..."
                       fullWidth
+                      size="small"
                       value={mapLink}
                       onChange={(e) => setMapLink(e.target.value)}
                       slotProps={{ inputLabel: { shrink: true } }}
@@ -538,21 +527,9 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                     Add Additional Address ({additionalAddresses.length}/{MAX_EXTRA_ADDRESSES})
                   </Button>
                 </Box>
-              </AccordionDetails>
-            </Accordion>
-
-            <Accordion variant="outlined" sx={{ borderRadius: '8px !important' }}>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <BusinessIcon color="primary" fontSize="small" />
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    Business Details
-                  </Typography>
-                </Stack>
-              </AccordionSummary>
-              <AccordionDetails>
+<Box sx={{ mt: 1.5 }}>
                 <Grid container spacing={1.5}>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       label="Company Name"
                       fullWidth
@@ -561,7 +538,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       onChange={(e) => setCompanyName(e.target.value)}
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       label="GST Number"
                       fullWidth
@@ -571,21 +548,13 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                     />
                   </Grid>
                 </Grid>
-              </AccordionDetails>
-            </Accordion>
-
-            <Accordion variant="outlined" sx={{ borderRadius: '8px !important' }}>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <ForumIcon color="primary" fontSize="small" />
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    Communication Preferences
-                  </Typography>
-                </Stack>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Grid container spacing={1.5}>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+</Box>
+                  </>
+                )}
+                {tab === 1 && (
+                  <>
+<Grid container spacing={1.5}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
                       label="Communication Preference"
@@ -600,7 +569,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Email">Email</MenuItem>
                     </TextField>
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
                       label="Preferred Communication Language"
@@ -617,34 +586,19 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Malayalam">Malayalam</MenuItem>
                     </TextField>
                   </Grid>
-                  <Grid size={{ xs: 12 }}>
+                  <Grid size={{ xs: 12, md: 6 }}>
                     <TextField
                       label="Internal Comments (staff only)"
                       placeholder="VIP customer, fraud alert, handling notes…"
                       fullWidth
                       multiline
-                      minRows={2}
+                      minRows={1}
                       size="small"
                       value={internalComments}
                       onChange={(e) => setInternalComments(e.target.value)}
                     />
                   </Grid>
-                </Grid>
-              </AccordionDetails>
-            </Accordion>
-
-            <Accordion variant="outlined" sx={{ borderRadius: '8px !important' }}>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <SettingsSuggestIcon color="primary" fontSize="small" />
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    Profile & Services Setting
-                  </Typography>
-                </Stack>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Grid container spacing={1.5}>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
                       label="Customer Classification"
@@ -659,7 +613,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Wholesale">Wholesale</MenuItem>
                     </TextField>
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
                       label="Customer Status"
@@ -673,7 +627,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Blocked">Blocked</MenuItem>
                     </TextField>
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
                       label="Area Service Zone"
@@ -689,22 +643,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Zone D · Outskirts">Zone D · Outskirts</MenuItem>
                     </TextField>
                   </Grid>
-                </Grid>
-              </AccordionDetails>
-            </Accordion>
-
-            <Accordion variant="outlined" sx={{ borderRadius: '8px !important' }}>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <CardMembershipIcon color="primary" fontSize="small" />
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    Customer & Membership
-                  </Typography>
-                </Stack>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Grid container spacing={1.5}>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       label="Membership ID (optional)"
                       placeholder="e.g. MEM-00001"
@@ -714,7 +653,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       onChange={(e) => setMembershipId(e.target.value)}
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
                       label="Specific Price List"
@@ -729,7 +668,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Corporate">Corporate</MenuItem>
                     </TextField>
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
                       label="Order Preference"
@@ -744,7 +683,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Mixed">Mixed</MenuItem>
                     </TextField>
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
                       label="Marketing Source"
@@ -760,7 +699,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Google">Google</MenuItem>
                     </TextField>
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       label="Default Discount (%)"
                       type="number"
@@ -771,7 +710,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       slotProps={{ htmlInput: { min: 0, max: 100, step: 0.5 } }}
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       label="Referral Code (optional)"
                       placeholder="Enter referral code"
@@ -781,7 +720,7 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       onChange={(e) => setReferralCode(e.target.value)}
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+                  <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       label="Credit Limit (₹)"
                       type="number"
@@ -793,15 +732,17 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
                     />
                   </Grid>
-                </Grid>
-              </AccordionDetails>
-            </Accordion>
+</Grid>
+                  </>
+                )}
+              </Box>
+            </Box>
           </Stack>
         </DialogContent>
 
-        <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+        <DialogActions sx={{ px: 3, py: 1.25, borderTop: '1px solid', borderColor: 'divider' }}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained" size="large">
+          <Button type="submit" variant="contained">
             {initialCustomer ? 'Update Customer' : 'Save Customer'}
           </Button>
         </DialogActions>

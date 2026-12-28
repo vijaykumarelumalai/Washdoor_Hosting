@@ -1,16 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
-  Box,
-  Button,
-  Grid,
-  InputAdornment,
-  MenuItem,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
+  Alert, Box, Button, Chip, InputBase, Paper, Stack, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import RemoveIcon from '@mui/icons-material/Remove';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SaveIcon from '@mui/icons-material/Save';
 import ScaleIcon from '@mui/icons-material/Scale';
@@ -18,265 +11,295 @@ import { ItemPhoto } from './ItemPhoto';
 import type { OrdersNewStore } from '../hooks/useOrdersNewStore';
 import type { PieceRateMap, ServiceRateEntry, WeightRateTuple } from '../types/orderTypes';
 import {
-  FOLDPOS_ITEMS,
-  FOLDPOS_SERVICES,
-  getServiceTitle,
-  isWeightBasedService,
-  roundAmount,
+  FOLDPOS_ITEMS, FOLDPOS_SERVICES, getServiceTitle, isWeightBasedService, roundAmount,
 } from '../utils/pricingCalculator';
-
-const WEIGHT_RATE_LABELS = [
-  'Flat ₹ per kg',
-  'Mixed threshold (kg)',
-  'Additional ₹ per kg',
-  'First slab ₹ per kg',
-] as const;
 
 export interface ServiceRatesScreenProps {
   store: OrdersNewStore;
   currencySymbol: string;
 }
 
-export const ServiceRatesScreen: React.FC<ServiceRatesScreenProps> = ({
-  store,
-  currencySymbol,
-}) => {
+const toDraft = (entry: ServiceRateEntry | undefined): Record<string, string> =>
+  Object.fromEntries(Object.entries(entry ?? {}).map(([k, v]) => [k, String(v)]));
+
+export const ServiceRatesScreen: React.FC<ServiceRatesScreenProps> = ({ store, currencySymbol }) => {
   const [serviceIndex, setServiceIndex] = useState<number>(store.selectedService);
-  const [draftValues, setDraftValues] = useState<Record<string, string>>({});
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState('');
   const [error, setError] = useState('');
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    const entry = store.rateBook[serviceIndex];
-    const nextDraft: Record<string, string> = {};
-    if (Array.isArray(entry)) {
-      entry.forEach((val, idx) => {
-        nextDraft[String(idx)] = String(val);
-      });
-    } else if (entry) {
-      Object.entries(entry).forEach(([k, val]) => {
-        nextDraft[k] = String(val);
-      });
-    }
-    setDraftValues(nextDraft);
+    setDraft(toDraft(store.rateBook[serviceIndex]));
     setError('');
-    setSavedNotice(false);
   }, [serviceIndex, store.rateBook]);
+
+  const original = toDraft(store.rateBook[serviceIndex]);
+  const changed = Object.keys(draft).filter((k) => Number(draft[k]) !== Number(original[k]));
+  const isWeight = isWeightBasedService(serviceIndex);
+  const services = FOLDPOS_SERVICES.map((_, i) => i);
+  const pieceServices = services.filter((i) => !isWeightBasedService(i));
+  const weightServices = services.filter((i) => isWeightBasedService(i));
+
+  const weightLabels = [
+    `Flat ${currencySymbol} per kg`,
+    'Mixed threshold (kg)',
+    `Additional ${currencySymbol} per kg`,
+    `First slab ${currencySymbol} per kg`,
+  ];
+  const nameOf = (key: string): string =>
+    isWeight ? weightLabels[Number(key)] ?? `Rate ${key}` : FOLDPOS_ITEMS[Number(key)] ?? `Item ${key}`;
+
+  const pick = (index: number | undefined): void => {
+    if (index === undefined || index === serviceIndex) return;
+    if (changed.length > 0 && !window.confirm('Unsaved changes will be lost. Continue?')) return;
+    setSearch('');
+    setSaved(false);
+    setDraft(toDraft(store.rateBook[index])); setServiceIndex(index);
+  };
+
+  const setRate = (key: string, value: string): void => {
+    setSaved(false);
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const step = (key: string, by: number): void =>
+    setRate(key, String(roundAmount(Math.max(0.01, Math.min(99999, (Number(draft[key]) || 0) + by)))));
+
+  const scaleAll = (factor: number): void => {
+    setSaved(false);
+    setDraft((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([k, v]) => [
+          k,
+          isWeight && k === '1' ? v : String(roundAmount(Math.min(99999, Number(v) * factor))),
+        ])
+      )
+    );
+  };
 
   const handleSave = (e: React.FormEvent): void => {
     e.preventDefault();
-    const keys = Object.keys(draftValues);
-    for (const key of keys) {
-      const parsed = Number(draftValues[key]);
-      if (!Number.isFinite(parsed) || parsed < 0.01 || parsed > 99999) {
-        setError('All rates must be between 0.01 and 99,999.');
-        return;
-      }
+    const bad = Object.keys(draft).find((k) => {
+      const n = Number(draft[k]);
+      return !Number.isFinite(n) || n < 0.01 || n > 99999;
+    });
+    if (bad !== undefined) {
+      setError(`${nameOf(bad)}: enter a rate between 0.01 and 99,999.`);
+      return;
     }
-
     const nextRates: ServiceRateEntry[] = store.rateBook.map((entry, idx) => {
       if (idx !== serviceIndex) return entry;
-      if (isWeightBasedService(idx) && Array.isArray(entry)) {
-        const tuple: WeightRateTuple = [
-          roundAmount(Number(draftValues['0'])),
-          roundAmount(Number(draftValues['1'])),
-          roundAmount(Number(draftValues['2'])),
-          roundAmount(Number(draftValues['3'])),
-        ];
-        return tuple;
+      if (isWeight && Array.isArray(entry)) {
+        return [0, 1, 2, 3].map((i) => roundAmount(Number(draft[String(i)]))) as WeightRateTuple;
       }
       const map: PieceRateMap = {};
-      Object.keys(draftValues).forEach((k) => {
-        map[Number(k)] = roundAmount(Number(draftValues[k]));
+      Object.keys(draft).forEach((k) => {
+        map[Number(k)] = roundAmount(Number(draft[k]));
       });
       return map;
     });
-
     store.saveRates(nextRates);
-    setError('');
-    setSavedNotice(true);
+    setSaved(true);
   };
 
+  const keys = Object.keys(draft).filter((k) => nameOf(k).toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => (isWeight ? [0, 1, 3, 2].indexOf(Number(a)) - [0, 1, 3, 2].indexOf(Number(b)) : 0));
+
   return (
-    <Box sx={{ width: '100%' }}>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={1.5}
-        sx={{
-          mb: 2.5,
-          width: '100%',
-          justifyContent: 'space-between',
-          alignItems: { xs: 'flex-start', sm: 'center' },
-        }}
-      >
-        <Box>
-          <Typography variant="h5" fontWeight={700} color="text.primary">
-            Service Rates
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Configure per-piece, per-pair, and slab-based kg rates for each service
-          </Typography>
-        </Box>
+    <Box component="form" onSubmit={handleSave} noValidate sx={{ '& *:focus-visible': { outline: '2px solid #1976D2' } }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+        <Stack direction="row" flexWrap="wrap" useFlexGap spacing={3} sx={{ alignItems: 'center' }}>
+          <Typography variant="h5" fontWeight={700}>Service Rates</Typography>
+        <Tabs
+          value={isWeight ? 1 : 0}
+          onChange={(_, v: number) => pick(v === 1 ? weightServices[0] : pieceServices[0])}
+          sx={{ minHeight: 40 }}
+        >
+          <Tab label="Per piece" disabled={pieceServices.length === 0} />
+          <Tab label="Per kg" disabled={weightServices.length === 0} />
+        </Tabs>
+        </Stack>
         <Button
-          variant="outlined"
           startIcon={<RestartAltIcon />}
           onClick={() => {
-            store.resetRates();
-            setSavedNotice(false);
+            if (window.confirm('Reset all rates to default?')) {
+              store.resetRates();
+              setSaved(false);
+            }
           }}
-          sx={{ borderRadius: 2, fontWeight: 600, flexShrink: 0 }}
         >
           Reset Defaults
         </Button>
       </Stack>
 
-      <Paper
-        elevation={0}
-        sx={{
-          width: '100%',
-          p: { xs: 2, sm: 3 },
-          borderRadius: 3,
-          bgcolor: '#ffffff',
-          boxShadow: '0 4px 20px rgba(25, 118, 210, 0.06)',
-        }}
-      >
-        <Box component="form" onSubmit={handleSave}>
-          <Stack spacing={3}>
-            <Box
-              sx={{
-                p: 2,
-                borderRadius: 2,
-                bgcolor: '#f5f9ff',
-              }}
-            >
-              <Grid container spacing={2} alignItems="center">
-                <Grid size={{ xs: 12, sm: 6 }}>
-                  <TextField
-                    select
-                    label="Select Service"
-                    fullWidth
-                    value={serviceIndex}
-                    onChange={(e) => setServiceIndex(Number(e.target.value))}
-                    slotProps={{
-                      inputLabel: { shrink: true },
-                    }}
-                    sx={{
-                      bgcolor: '#ffffff',
-                      borderRadius: 1.5,
-                    }}
-                  >
-                    {FOLDPOS_SERVICES.map((_, idx) => (
-                      <MenuItem key={idx} value={idx}>
-                        {getServiceTitle(idx)}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </Grid>
-                <Grid size={{ xs: 12, sm: 6 }}>
-                  <Typography variant="body2" color="text.secondary" fontWeight={500}>
-                    Changes apply to new items added to orders. Combined ironing automatically
-                    uses Steam Iron per-piece rates.
+      <Paper variant="outlined" sx={{ borderRadius: 3, p: 2 }}>
+        
+
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
+        <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
+          {(isWeight ? weightServices : pieceServices).map((i) => (
+            <Chip
+              key={i}
+              label={getServiceTitle(i)}
+              color="primary"
+              variant={i === serviceIndex ? 'filled' : 'outlined'}
+              onClick={() => pick(i)}
+              sx={{ fontWeight: 700 }}
+            />
+          ))}
+        </Stack>
+
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          {!isWeight && (
+            <TextField size="small" placeholder="Search item" value={search} onChange={(e) => setSearch(e.target.value)} />
+          )}
+          <Stack direction="row" spacing={1}>
+            <Button size="small" variant="outlined" onClick={() => scaleAll(0.95)}>All -5%</Button>
+            <Button size="small" variant="outlined" onClick={() => scaleAll(1.05)}>All +5%</Button>
+          </Stack>
+        </Stack>
+
+        </Box>
+
+        {error && <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert>}
+        {saved && <Alert severity="success" sx={{ mb: 1.5 }}>Rates saved for {getServiceTitle(serviceIndex)}.</Alert>}
+
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: isWeight
+              ? { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(4, 1fr)' }
+              : 'repeat(auto-fill, minmax(220px, 1fr))',
+            gap: 1.5,
+            p: 1,
+            maxHeight: isWeight ? 'none' : 'calc(100vh - 330px)',
+            minHeight: isWeight ? 0 : 280,
+            overflowY: isWeight ? 'visible' : 'auto',
+            alignContent: 'start',
+            scrollbarWidth: 'thin',
+            scrollbarColor: '#90a4c0 #eef2f7',
+          }}
+        >
+          {keys.map((key) => {
+            const isChanged = changed.includes(key);
+            return (
+              <Paper
+                key={`${serviceIndex}-${key}`}
+                variant="outlined"
+                sx={{
+                  overflow: 'hidden',
+                  position: 'relative',
+                  borderRadius: 2.5,
+                  borderColor: isChanged ? 'primary.main' : 'divider',
+                  borderWidth: isChanged ? 2 : 1,
+                  bgcolor: isChanged ? '#eef4ff' : 'background.paper',
+                  transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+                  '&:hover': {
+                    borderColor: 'primary.main',
+                    boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
+                  },
+                }}
+              >
+                {isChanged && (
+                  <Chip label="Edited" size="small" color="primary" sx={{ position: 'absolute', top: 8, right: 8, zIndex: 1, fontWeight: 700 }} />
+                )}
+                {isWeight ? (
+                  <Stack direction="row" spacing={1.25} sx={{ p: 1.5, pb: 0.5, minHeight: 68, alignItems: 'center' }}>
+                    <Box sx={{ width: 40, height: 40, flexShrink: 0, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: Number(key) === 0 ? '#dcfce7' : '#e0ecff', color: Number(key) === 0 ? '#15803d' : '#1d4ed8' }}>
+                      <ScaleIcon fontSize="small" />
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="caption" sx={{ display: 'block', lineHeight: 1.3, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.4, color: Number(key) === 0 ? '#15803d' : '#1d4ed8' }}>
+                        {Number(key) === 0 ? 'Flat rate' : 'Mixed rate'}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.35 }}>
+                        {['Same price for every kg', 'First slab ends at this kg', 'Price per kg after first slab', 'Price per kg inside first slab'][Number(key)]}
+                      </Typography>
+                    </Box>
+                  </Stack>
+                ) : (
+                  <ItemPhoto itemIndex={Number(key)} height={132} />
+                )}
+                <Box sx={{ p: 1.5 }}>
+                  <Typography variant="subtitle2" noWrap title={nameOf(key)} sx={{ fontWeight: 700, mb: 0.75 }}>
+                    {nameOf(key)}
                   </Typography>
-                </Grid>
-              </Grid>
-            </Box>
-
-            {error && <Alert severity="error">{error}</Alert>}
-            {savedNotice && (
-              <Alert severity="success">
-                Rates updated for {getServiceTitle(serviceIndex)}.
-              </Alert>
-            )}
-
-            <Grid container spacing={2.25}>
-              {Object.keys(draftValues).map((key) => {
-                const idx = Number(key);
-                const isWeight = isWeightBasedService(serviceIndex);
-                const label = isWeight
-                  ? WEIGHT_RATE_LABELS[idx] ?? `Rate ${idx}`
-                  : `${FOLDPOS_ITEMS[idx] ?? `Item ${idx}`} (${currencySymbol})`;
-
-                return (
-                  <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={key}>
-                    <Stack direction="row" spacing={1.5} alignItems="center">
-                      <Box
+                  <Box sx={{ display: 'flex', alignItems: 'stretch', height: 40, border: '1px solid #bfd3f2', borderRadius: '999px', overflow: 'hidden', bgcolor: '#fff' }}>
+                    <Box component="button" type="button" aria-label="Decrease" onClick={() => step(key, -1)}
+                      sx={{ width: 44, flexShrink: 0, border: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#eef4ff', color: '#1976D2', '&:hover': { bgcolor: '#1976D2', color: '#fff' } }}>
+                      <RemoveIcon fontSize="small" />
+                    </Box>
+                    <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      {!(isWeight && key === '1') && (
+                        <Typography component="span" color="primary.main" sx={{ fontWeight: 800, lineHeight: 1, mr: 0.5 }}>{currencySymbol}</Typography>
+                      )}
+                      <InputBase inputRef={(el: HTMLInputElement | null) => { if (el) el.style.cssText = 'border:0!important;outline:none!important;box-shadow:none!important;background:transparent!important;min-height:0!important;padding:0!important;margin:0!important;text-align:center;width:70px!important;height:28px!important;color:#1976D2;font-size:16px;font-weight:800'; }}
+                        type="text"
+                        value={draft[key] ?? ''}
+                        onChange={(e) => setRate(key, e.target.value.replace(/[^0-9.]/g, ''))}
+                        inputProps={{ 'aria-label': nameOf(key), inputMode: 'decimal' }}
                         sx={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 2,
-                          overflow: 'hidden',
-                          bgcolor: '#f0f7ff',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {isWeight ? (
-                          <ScaleIcon sx={{ color: '#1976D2' }} />
-                        ) : (
-                          <ItemPhoto sheet="base" itemIndex={idx} height={44} />
-                        )}
-                      </Box>
-                      <TextField
-                        label={label}
-                        type="number"
-                        required
-                        fullWidth
-                        value={draftValues[key] ?? ''}
-                        onChange={(e) =>
-                          setDraftValues((prev) => ({
-                            ...prev,
-                            [key]: e.target.value,
-                          }))
-                        }
-                        slotProps={{
-                          inputLabel: { shrink: true },
-                          input: {
-                            startAdornment:
-                              isWeight && idx === 1 ? undefined : (
-                                <InputAdornment position="start">
-                                  <Typography variant="body2" fontWeight={700} color="text.secondary">
-                                    {currencySymbol}
-                                  </Typography>
-                                </InputAdornment>
-                              ),
-                          },
-                          htmlInput: { min: 0.01, max: 99999, step: 0.01 },
-                        }}
-                        sx={{
-                          '& .MuiOutlinedInput-root': {
-                            borderRadius: 2,
-                          },
-                          '& .MuiInputBase-input': {
-                            fontWeight: 600,
+                          '&&&&& input.MuiInputBase-input': {
+                            width: '70px !important', minWidth: '0 !important', height: '28px !important', minHeight: '0 !important',
+                            padding: '0 !important', margin: '0 !important', border: '0 !important', borderRadius: '0 !important',
+                            outline: 'none !important', boxShadow: 'none !important', background: 'transparent !important',
+                            color: '#1976D2 !important', WebkitTextFillColor: '#1976D2', textAlign: 'center',
+                            fontSize: '16px !important', fontWeight: 800, lineHeight: '28px !important',
                           },
                         }}
                       />
-                    </Stack>
-                  </Grid>
-                );
-              })}
-            </Grid>
-
-            <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'flex-end' }}>
-              <Button
-                type="submit"
-                variant="contained"
-                size="large"
-                startIcon={<SaveIcon />}
-                sx={{
-                  bgcolor: '#1976D2',
-                  borderRadius: 2,
-                  px: 3,
-                  fontWeight: 700,
-                }}
-              >
-                Save Rates
-              </Button>
-            </Stack>
-          </Stack>
+                    </Box>
+                    <Box component="button" type="button" aria-label="Increase" onClick={() => step(key, 1)}
+                      sx={{ width: 44, flexShrink: 0, border: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#1976D2', color: '#fff', '&:hover': { bgcolor: '#1565C0' } }}>
+                      <AddIcon fontSize="small" />
+                    </Box>
+                  </Box>
+                </Box>
+              </Paper>
+            );
+          })}
         </Box>
+
+        {isWeight && (
+          <Box sx={{ mx: 1, mt: 1.5, p: 2, borderRadius: 2.5, bgcolor: '#f8fafc', border: '1px solid #e2e8f0', overflowX: 'auto' }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25, color: '#1e293b' }}>What the customer pays (Preview)</Typography>
+            <Box sx={{ display: 'grid', gridTemplateColumns: '110px repeat(6, minmax(70px, 1fr))', rowGap: 1, alignItems: 'center', textAlign: 'center' }}>
+              {['Weight', 'Flat rate', 'Mixed rate'].map((label, row) => (
+                <React.Fragment key={label}>
+                  <Typography variant="body2" sx={{ fontWeight: 700, textAlign: 'left', color: row === 0 ? 'text.secondary' : '#1e293b' }}>{label}</Typography>
+                  {[1, 2, 3, 5, 8, 10].map((kg) => {
+                    const limit = Number(draft['1']) || 0;
+                    const mixedTotal = Math.min(kg, limit) * (Number(draft['3']) || 0) + Math.max(0, kg - limit) * (Number(draft['2']) || 0);
+                    return (
+                      <Typography key={kg} variant={row === 0 ? 'body2' : 'body1'} sx={{ fontWeight: 700, color: row === 0 ? 'text.secondary' : row === 1 ? '#15803d' : '#1d4ed8' }}>
+                        {row === 0 ? `${kg} kg` : `${currencySymbol}${roundAmount(row === 1 ? kg * (Number(draft['0']) || 0) : mixedTotal)}`}
+                      </Typography>
+                    );
+                  })}
+                </React.Fragment>
+              ))}
+            </Box>
+          </Box>
+        )}
+
+        <Stack
+          direction="row"
+          justifyContent="flex-end"
+          alignItems="center"
+          spacing={1.5}
+          sx={{ position: 'sticky', bottom: 0, bgcolor: '#fff', pt: 1.5, mt: 1.5, borderTop: '1px solid #e3e8ef' }}
+        >
+          {changed.length > 0 && (
+            <>
+              <Typography variant="body2" color="primary" fontWeight={700}>{changed.length} unsaved</Typography>
+              <Button onClick={() => setDraft(original)}>Discard</Button>
+            </>
+          )}
+          <Button type="submit" variant="contained" startIcon={<SaveIcon />} disabled={changed.length === 0}>
+            Save Rates
+          </Button>
+        </Stack>
       </Paper>
     </Box>
   );

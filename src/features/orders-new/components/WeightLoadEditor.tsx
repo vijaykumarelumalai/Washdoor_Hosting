@@ -6,13 +6,16 @@ import {
   Chip,
   Collapse,
   Divider,
-  Grid,
+  IconButton,
+  InputBase,
   Paper,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import RemoveIcon from '@mui/icons-material/Remove';
+import { ItemPhoto } from './ItemPhoto';
 import { QuantityStepper } from './QuantityStepper';
 import type {
   PieceRateMap,
@@ -37,6 +40,7 @@ export interface WeightLoadEditorProps {
   currencySymbol: string;
   onAddLoad: (line: PosCartLine) => void;
   onCancelEdit: () => void;
+  onAddCustomItem?: () => void;
 }
 
 export const WeightLoadEditor: React.FC<WeightLoadEditorProps> = ({
@@ -46,6 +50,7 @@ export const WeightLoadEditor: React.FC<WeightLoadEditorProps> = ({
   currencySymbol,
   onAddLoad,
   onCancelEdit,
+  onAddCustomItem,
 }) => {
   const [weightInput, setWeightInput] = useState<string>(editingLine?.w ?? '');
   const [mixed, setMixed] = useState<boolean>(editingLine?.mix ?? true);
@@ -124,6 +129,11 @@ export const WeightLoadEditor: React.FC<WeightLoadEditorProps> = ({
     return parts.join(' · ');
   }, [currencySymbol, mixed, quote, serviceIndex]);
 
+  const stepWeight = (by: number): void => {
+    const next = Math.min(10000, Math.max(0, (Number(weightInput) || 0) + by));
+    setWeightInput(next > 0 ? String(roundAmount(next)) : '');
+  };
+
   const handleSubmit = (): void => {
     if (!isWeightValid || (serviceIndex === 3 && quote.count === 0)) return;
     onAddLoad({
@@ -139,131 +149,73 @@ export const WeightLoadEditor: React.FC<WeightLoadEditorProps> = ({
   };
 
   return (
-    <Paper
-      variant="outlined"
-      sx={{
-        p: 2,
-        borderRadius: 2,
-        height: { xs: 'auto', lg: 'calc(100vh - 235px)' },
-        minHeight: { lg: 400 },
-        maxHeight: { xs: 'none', lg: 680 },
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: { xs: 'visible', lg: 'hidden' },
-      }}
-    >
+    <Paper variant="outlined" sx={{ p: 2.5, pb: 0, borderRadius: 2, height: { lg: 'calc(100vh - 155px)' }, minHeight: { lg: 505 }, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
       <Stack
         direction="row"
         justifyContent="space-between"
         alignItems="center"
-        sx={{ mb: 1.5, flexShrink: 0 }}
+        sx={{ mb: 2, flexWrap: 'wrap', gap: 1 }}
       >
-        <Typography variant="h6" fontWeight={700}>
-          {FOLDPOS_SERVICES[serviceIndex]}
-        </Typography>
-        {editingLine ? (
-          <Button size="small" onClick={onCancelEdit}>
-            Cancel edit
-          </Button>
-        ) : (
-          <Chip label="New load" size="small" color="primary" variant="outlined" />
-        )}
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Typography variant="h6" fontWeight={700}>
+            {FOLDPOS_SERVICES[serviceIndex]}
+          </Typography>
+          {editingLine ? (
+            <Button size="small" onClick={onCancelEdit}>
+              Cancel edit
+            </Button>
+          ) : (
+            <Chip label="New load" size="small" color="primary" variant="outlined" />
+          )}
+          {onAddCustomItem && (
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<AddIcon />}
+              onClick={onAddCustomItem}
+              sx={{ px: 1.75, py: 0.45, borderRadius: '999px', fontSize: '0.8rem', fontWeight: 700, textTransform: 'none', flexShrink: 0 }}
+            >
+              Custom item
+            </Button>
+          )}
+        </Stack>
       </Stack>
 
-      <Box
-        sx={{
-          flex: { xs: 'none', lg: 1 },
-          minHeight: 0,
-          overflowY: { xs: 'visible', lg: 'auto' },
-          pr: { xs: 0, lg: 0.75 },
-          mb: 1.5,
-          scrollbarWidth: 'thin',
-          '&::-webkit-scrollbar': { width: 6 },
-          '&::-webkit-scrollbar-thumb': {
-            bgcolor: 'divider',
-            borderRadius: 3,
-          },
-        }}
-      >
-
-      <Grid container spacing={1.5} sx={{ mb: 2.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, mb: 2 }}>
         {[
-          {
-            isMixed: false,
-            title: 'Flat rate',
-            desc: `${formatMoney(flatRate, currencySymbol)} per kg`,
-          },
-          {
-            isMixed: true,
-            title: 'Mixed rate',
-            desc: `${formatMoney(firstSlabRate, currencySymbol)}/kg up to ${thresholdKg} kg, then ${formatMoney(additionalRate, currencySymbol)}/kg`,
-          },
+          { isMixed: false, title: 'Flat rate', price: flatRate, desc: 'Same price for every kg' },
+          { isMixed: true, title: 'Mixed rate', price: firstSlabRate, desc: `Up to ${thresholdKg} kg, then ${formatMoney(additionalRate, currencySymbol)}/kg` },
         ].map((option) => {
           const isSelected = mixed === option.isMixed;
           return (
-            <Grid size={{ xs: 12, sm: 6 }} key={option.title}>
-              <Paper
-                variant="outlined"
-                onClick={() => setMixed(option.isMixed)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setMixed(option.isMixed);
-                  }
-                }}
-                sx={{
-                  p: 1.5,
-                  cursor: 'pointer',
-                  borderColor: isSelected ? 'primary.main' : 'divider',
-                  borderWidth: isSelected ? 2 : 1,
-                  bgcolor: isSelected ? 'action.selected' : 'background.paper',
-                }}
-              >
-                <Stack direction="row" alignItems="center" spacing={1}>
-                  {isSelected && <CheckCircleIcon color="primary" fontSize="small" />}
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    {option.title}
-                  </Typography>
-                </Stack>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                  {option.desc}
-                </Typography>
-              </Paper>
-            </Grid>
+            <Box component="button" type="button" key={option.title} aria-pressed={isSelected} onClick={() => setMixed(option.isMixed)}
+              sx={{ px: 1.5, py: 0.75, textAlign: 'left', font: 'inherit', cursor: 'pointer', borderRadius: 3, border: '2px solid', borderColor: isSelected ? '#1d4ed8' : 'divider', bgcolor: isSelected ? 'action.selected' : 'background.paper', color: 'text.primary', transition: 'transform 0.15s ease', '&:hover': { transform: 'translateY(-2px)' } }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Typography variant="subtitle2" fontWeight={800}>{option.title}</Typography>
+                {isSelected && <CheckCircleIcon fontSize="small" />}
+              </Stack>
+              <Typography variant="body2" component="span" sx={{ fontWeight: 800 }}>{formatMoney(option.price, currencySymbol)}/kg</Typography>
+              <Typography variant="caption" sx={{ display: 'block', opacity: 0.85 }}>{option.desc}</Typography>
+            </Box>
           );
         })}
-      </Grid>
+      </Box>
 
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={1.5}
-        alignItems={{ sm: 'center' }}
-        sx={{ mb: 1.5 }}
-      >
-        <TextField
-          label="Weight (kg)"
-          type="number"
-          size="small"
-          placeholder="0.00"
-          value={weightInput}
-          onChange={(e) => setWeightInput(e.target.value)}
-          slotProps={{
-            htmlInput: { min: 0.01, max: 10000, step: 0.01 },
-          }}
-          sx={{ width: { xs: '100%', sm: 180 } }}
-        />
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems="center" sx={{ mb: 1.5 }}>
+        <Stack direction="row" alignItems="center" sx={{ p: '1px', border: '1px solid #94a3b8', borderRadius: '999px', flexShrink: 0, alignItems: 'center', gap: 0.5 }}>
+          <IconButton size="small" aria-label="Less weight" onClick={() => stepWeight(-0.5)} disabled={!weightInput} sx={{ width: 26, height: 26 }}>
+            <RemoveIcon sx={{ fontSize: 16 }} />
+          </IconButton>
+          <InputBase inputRef={(el: HTMLInputElement | null) => { if (el) el.style.cssText = 'border:0!important;outline:none!important;box-shadow:none!important;background:transparent!important;min-height:0!important;padding:0!important;margin:0!important;text-align:center;width:100%;height:32px!important;font-size:15px;font-weight:700'; }} type="number" placeholder="0.00" value={weightInput} onChange={(e) => setWeightInput(e.target.value)}
+            inputProps={{ 'aria-label': 'Weight (kg)', min: 0.01, max: 10000, step: 0.01, style: { textAlign: 'center', fontSize: 15, fontWeight: 700 } }} sx={{ width: 56 }} />
+          <Typography variant="body2" color="text.secondary" fontWeight={700}>kg</Typography>
+          <IconButton size="small" aria-label="More weight" onClick={() => stepWeight(0.5)} sx={{ ml: 0.5, width: 26, height: 26, bgcolor: '#1d4ed8', color: '#ffffff', '&:hover': { bgcolor: '#1e40af' } }}>
+            <AddIcon sx={{ fontSize: 16 }} />
+          </IconButton>
+        </Stack>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <Chip
-              key={n}
-              label={`${n} kg`}
-              clickable
-              color={weightInput === String(n) ? 'primary' : 'default'}
-              variant={weightInput === String(n) ? 'filled' : 'outlined'}
-              onClick={() => setWeightInput(String(n))}
-            />
+          {[1, 2, 3, 4, 5, 8, 10].map((n) => (
+            <Chip key={n} label={`${n} kg`} clickable color={weightInput === String(n) ? 'primary' : 'default'} variant={weightInput === String(n) ? 'filled' : 'outlined'} onClick={() => setWeightInput(String(n))} sx={{ fontWeight: 700 }} />
           ))}
         </Stack>
       </Stack>
@@ -336,56 +288,39 @@ export const WeightLoadEditor: React.FC<WeightLoadEditorProps> = ({
             ? 'Choose the pieces to iron. Each piece adds its Steam Iron rate.'
             : 'Optional piece count for tracking. Only the weight is billed.'}
         </Typography>
-        <Grid container spacing={1} sx={{ mb: 2 }}>
-          {FOLDPOS_ITEMS.slice(0, 9).map((itemName, idx) => (
-            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={itemName}>
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: 1,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <Box>
-                  <Typography variant="body2" fontWeight={500}>
-                    {itemName}
-                  </Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 1, mb: 2 }}>
+          {FOLDPOS_ITEMS.slice(0, 9).map((itemName, idx) => {
+            const isPicked = (extraPieces[idx] ?? 0) > 0;
+            return (
+              <Paper key={itemName} variant="outlined" sx={{ p: 1, display: 'flex', alignItems: 'center', gap: 1, borderRadius: 3, borderColor: isPicked ? 'primary.main' : 'divider', bgcolor: isPicked ? 'action.selected' : 'background.paper' }}>
+                <Box sx={{ width: 40, height: 40, borderRadius: 2, overflow: 'hidden', flexShrink: 0 }}>
+                  <ItemPhoto itemIndex={idx} height={40} />
+                </Box>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="body2" noWrap title={itemName} fontWeight={700}>{itemName}</Typography>
                   {serviceIndex === 3 && (
-                    <Typography variant="caption" color="text.secondary">
-                      {formatMoney(steamIronRates[idx] ?? 0, currencySymbol)}
-                    </Typography>
+                    <Typography variant="caption" color="text.secondary">{formatMoney(steamIronRates[idx] ?? 0, currencySymbol)}</Typography>
                   )}
                 </Box>
-                <QuantityStepper
-                  value={extraPieces[idx] ?? 0}
-                  onChange={(nextQty) =>
-                    setExtraPieces((prev) => ({
-                      ...prev,
-                      [idx]: Math.max(0, nextQty),
-                    }))
-                  }
-                />
+                <QuantityStepper value={extraPieces[idx] ?? 0} onChange={(nextQty) => setExtraPieces((prev) => ({ ...prev, [idx]: Math.max(0, nextQty) }))} />
               </Paper>
-            </Grid>
-          ))}
-        </Grid>
+            );
+          })}
+        </Box>
       </Collapse>
 
-      </Box>
-
-      <Box sx={{ flexShrink: 0 }}>
-        <Button
-          variant="contained"
-          fullWidth
-          size="large"
-          disabled={!isWeightValid || (serviceIndex === 3 && quote.count === 0)}
-          onClick={handleSubmit}
-        >
-          {editingLine ? 'Update load' : 'Add to order'} ·{' '}
-          {formatMoney(quote.price, currencySymbol)}
-        </Button>
+      <Box sx={{ position: 'sticky', bottom: 0, zIndex: 3, bgcolor: 'background.paper', py: 1.5, mt: 'auto' }}>
+      <Button
+        variant="contained"
+        fullWidth
+        size="large"
+        sx={{ py: 1.5, borderRadius: '999px', fontWeight: 800, textTransform: 'none' }}
+        disabled={!isWeightValid || (serviceIndex === 3 && quote.count === 0)}
+        onClick={handleSubmit}
+      >
+        {editingLine ? 'Update load' : 'Add to order'} ·{' '}
+        {formatMoney(quote.price, currencySymbol)}
+      </Button>
       </Box>
     </Paper>
   );

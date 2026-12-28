@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Badge,
   Box,
@@ -7,6 +7,7 @@ import {
   Chip,
   IconButton,
   InputAdornment,
+  MenuItem,
   Paper,
   Popover,
   Stack,
@@ -17,6 +18,8 @@ import {
   TableHead,
   TableRow,
   TextField,
+  TablePagination,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
@@ -30,10 +33,11 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SearchIcon from '@mui/icons-material/Search';
 import ViewColumnIcon from '@mui/icons-material/ViewColumn';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { EditOrderDialog, OrderDetailsDialog } from './OrdersNewDialogs';
 import type { OrdersNewStore } from '../hooks/useOrdersNewStore';
 import { ORDER_STATUSES, type OrderStatus, type PosOrder } from '../types/orderTypes';
-import { countPendingGarments, getOrderGarments } from '../utils/laundryWorkflow';
+import { canTransitionToStatus, countPendingGarments, getOrderGarments } from '../utils/laundryWorkflow';
 import { formatMoney, getServiceTitle } from '../utils/pricingCalculator';
 
 type ColumnId =
@@ -64,12 +68,12 @@ const ALL_COLUMNS: readonly ColumnConfig[] = [
   { id: 'customerType', label: 'Type', defaultVisible: true, defaultWidth: 92, filterable: true },
   { id: 'address', label: 'Address', defaultVisible: true, defaultWidth: 130, filterable: true },
   { id: 'services', label: 'Services', defaultVisible: true, defaultWidth: 145, filterable: true },
-  { id: 'status', label: 'Status', defaultVisible: true, defaultWidth: 125, filterable: true },
+  { id: 'status', label: 'Status', defaultVisible: true, defaultWidth: 190, filterable: true },
   { id: 'payment', label: 'Payment', defaultVisible: true, defaultWidth: 120, filterable: true },
-  { id: 'driver', label: 'Driver', defaultVisible: true, defaultWidth: 100, filterable: true },
+  { id: 'driver', label: 'Driver', defaultVisible: true, defaultWidth: 120, filterable: true },
   { id: 'dueDate', label: 'Due Date', defaultVisible: false, defaultWidth: 110, filterable: true },
-  { id: 'notes', label: 'Notes', defaultVisible: false, defaultWidth: 150, filterable: true },
-  { id: 'actions', label: 'Actions', required: true, defaultVisible: true, defaultWidth: 158, filterable: false },
+  { id: 'notes', label: 'Comments', defaultVisible: true, defaultWidth: 150, filterable: true },
+  { id: 'actions', label: 'Actions', required: true, defaultVisible: true, defaultWidth: 130, filterable: false },
 ];
 
 const DEFAULT_VISIBLE: ColumnId[] = ALL_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.id);
@@ -86,6 +90,7 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');
   const [dateFilter, setDateFilter] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState<'All' | 'Paid' | 'Unpaid'>('All');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [editingOrder, setEditingOrder] = useState<PosOrder | null>(null);
 
@@ -140,6 +145,7 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
           .includes(q);
       const matchesDate = !dateFilter || order.day === dateFilter;
       if (!matchesQuery || !matchesDate) return false;
+      if (paymentFilter !== 'All' && order.payment !== paymentFilter) return false;
 
       for (const [colKey, filterVal] of Object.entries(columnFilters)) {
         const needle = (filterVal ?? '').trim().toLowerCase();
@@ -149,7 +155,7 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
       }
       return true;
     });
-  }, [columnFilters, dateFilter, searchQuery, store.orders]);
+  }, [columnFilters, dateFilter, paymentFilter, searchQuery, store.orders]);
 
   const visibleOrders = useMemo(
     () =>
@@ -158,6 +164,29 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
       ),
     [matchingOrders, statusFilter]
   );
+
+  const now = new Date();
+  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const isOpen = (o: PosOrder): boolean => o.status !== 'Cancelled' && o.status !== 'Collected / Delivered';
+  const isOverdue = (o: PosOrder): boolean =>
+    isOpen(o) && /^\d{4}-\d{2}-\d{2}/.test(o.delivery ?? '') && (o.delivery ?? '').slice(0, 10) < today;
+  const unpaidTotal = store.orders
+    .filter((o) => o.status !== 'Cancelled' && o.payment !== 'Paid')
+    .reduce((sum, o) => sum + Number(o.due || 0), 0);
+  const summaryCards = [
+    { label: 'Today orders', value: String(store.orders.filter((o) => o.day === today).length), color: 'primary.main' },
+    { label: 'Pending orders', value: String(store.orders.filter(isOpen).length), color: 'warning.main' },
+    { label: 'Overdue', value: String(store.orders.filter(isOverdue).length), color: 'error.main' },
+    { label: 'Unpaid amount', value: formatMoney(unpaidTotal, currencySymbol), color: 'error.main' },
+  ];
+
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  useEffect(() => {
+    setPage(0);
+  }, [searchQuery, statusFilter, dateFilter, paymentFilter, columnFilters]);
+  const safePage = Math.min(page, Math.max(0, Math.ceil(visibleOrders.length / rowsPerPage) - 1));
+  const pagedOrders = visibleOrders.slice(safePage * rowsPerPage, (safePage + 1) * rowsPerPage);
 
   const selectedOrder = useMemo(
     () => store.orders.find((o) => o.id === selectedOrderId) ?? null,
@@ -246,168 +275,93 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
 
   return (
     <Box>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        justifyContent="space-between"
-        alignItems={{ sm: 'center' }}
-        spacing={1.5}
-        sx={{ mb: 2 }}
-      >
-        <Typography variant="h5" fontWeight={700}>
-          Orders & POS
-        </Typography>
-        <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap" useFlexGap>
-          <TextField
-            size="small"
-            placeholder="Search order ID, name, mobile, driver"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            slotProps={{
-              input: {
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon fontSize="small" />
-                  </InputAdornment>
-                ),
-                endAdornment: searchQuery ? (
-                  <InputAdornment position="end">
-                    <IconButton
-                      size="small"
-                      aria-label="Clear search"
-                      onClick={() => setSearchQuery('')}
-                    >
-                      <CloseIcon fontSize="small" />
-                    </IconButton>
-                  </InputAdornment>
-                ) : null,
-              },
-            }}
-          />
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => store.setActiveScreen('new-order')}
-          >
-            Create order
-          </Button>
-        </Stack>
-      </Stack>
+      <Box sx={{ display: 'flex', flexWrap: { xs: 'wrap', lg: 'nowrap' }, alignItems: 'center', gap: 1.5, mb: 2 }}>
+        {summaryCards.map((card) => (
+          <Paper key={card.label} variant="outlined" sx={{ px: 1.5, py: 0.75, borderRadius: 2, flex: '1 1 110px', minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', fontWeight: 700 }}>{card.label}</Typography>
+            <Typography variant="h6" noWrap sx={{ fontWeight: 800, color: card.color, lineHeight: 1.2 }}>{card.value}</Typography>
+          </Paper>
+        ))}
+        <TextField
+          size="small"
+          placeholder="Search order ID, name, mobile, driver"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          sx={{ flex: '2 1 240px' }}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+              endAdornment: searchQuery ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" aria-label="Clear search" onClick={() => setSearchQuery('')}>
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : null,
+            },
+          }}
+        />
+        <Button variant="contained" startIcon={<AddIcon />} onClick={() => store.setActiveScreen('new-order')} sx={{ height: 40, flexShrink: 0, whiteSpace: 'nowrap' }}>
+          Create order
+        </Button>
+      </Box>
 
       <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-        <Box
-          sx={{
-            mb: 2,
-            width: '100%',
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 1.5,
-          }}
-        >
-          <Box
-            sx={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 0.75,
-              flex: '1 1 420px',
-              minWidth: 0,
-            }}
-          >
-            {(['All', ...ORDER_STATUSES] as const).map((status) => {
-              const count = matchingOrders.filter(
-                (o) => status === 'All' || o.status === status
-              ).length;
-              return (
-                <Chip
-                  key={status}
-                  label={`${status} ${count}`}
-                  size="small"
-                  clickable
-                  color={statusFilter === status ? 'primary' : 'default'}
-                  variant={statusFilter === status ? 'filled' : 'outlined'}
-                  onClick={() => setStatusFilter(status)}
-                  sx={{ height: 32, px: 0.5, fontWeight: 600 }}
-                />
-              );
-            })}
-          </Box>
-
-          <Box
-            sx={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              gap: 1,
-              ml: 'auto',
-            }}
-          >
-            <TextField
-              type="date"
+        <Box sx={{ mb: 2, display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, alignItems: 'center', gap: 1 }}>
+          <TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'All' | OrderStatus)} sx={{ width: 220 }}>
+            {(['All', ...ORDER_STATUSES] as const).map((status) => (
+              <MenuItem key={status} value={status}>
+                {status} ({matchingOrders.filter((o) => status === 'All' || o.status === status).length})
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField select size="small" label="Payment" value={paymentFilter} onChange={(e) => setPaymentFilter(e.target.value as 'All' | 'Paid' | 'Unpaid')} sx={{ width: 150 }}>
+            <MenuItem value="All">All</MenuItem>
+            <MenuItem value="Unpaid">Unpaid</MenuItem>
+            <MenuItem value="Paid">Paid</MenuItem>
+          </TextField>
+          <TextField type="date" size="small" aria-label="Order date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} sx={{ width: 170 }} />
+          {(statusFilter !== 'All' ||
+            paymentFilter !== 'All' ||
+            dateFilter !== '' ||
+            searchQuery.trim() !== '' ||
+            activeFilterCount > 0) && (
+            <Button
               size="small"
-              aria-label="Order date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              sx={{
-                minWidth: 155,
-                '& .MuiInputBase-root': { height: 40, fontSize: '0.82rem' },
+              variant="outlined"
+              color="error"
+              startIcon={<CloseIcon fontSize="small" />}
+              onClick={() => {
+                setStatusFilter('All');
+                setPaymentFilter('All');
+                setDateFilter('');
+                setSearchQuery('');
+                setColumnFilters({});
+                setPage(0);
               }}
-            />
-            {activeFilterCount > 0 && (
-              <Button
-                size="small"
-                color="warning"
-                onClick={() => setColumnFilters({})}
-                sx={{ height: 40, px: 1.5, whiteSpace: 'nowrap' }}
-              >
-                Clear filters ({activeFilterCount})
-              </Button>
-            )}
+              sx={{ height: 40, px: 1.5, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
+              Clear
+            </Button>
+          )}
+          <Box sx={{ ml: 'auto', display: 'flex', gap: 1, flexShrink: 0 }}>
             <Button
               size="small"
               variant="outlined"
               startIcon={<ViewColumnIcon fontSize="small" />}
-              endIcon={
-                <Chip
-                  label={visibleColumns.length}
-                  size="small"
-                  color="primary"
-                  sx={{
-                    height: 20,
-                    minWidth: 20,
-                    '& .MuiChip-label': {
-                      px: 0.75,
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      lineHeight: 1,
-                    },
-                  }}
-                />
-              }
               onClick={(e) => {
                 setDraftColumns(visibleColumns);
                 setColumnsAnchorEl(e.currentTarget);
               }}
-              sx={{
-                height: 40,
-                px: 1.75,
-                fontSize: '0.8125rem',
-                fontWeight: 600,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              Columns
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<DownloadIcon fontSize="small" />}
-              onClick={handleExportCsv}
-              disabled={visibleOrders.length === 0}
               sx={{ height: 40, px: 1.75, fontWeight: 600, whiteSpace: 'nowrap' }}
             >
+              Columns ({visibleColumns.length})
+            </Button>
+            <Button size="small" variant="outlined" startIcon={<DownloadIcon fontSize="small" />} onClick={handleExportCsv} disabled={visibleOrders.length === 0} sx={{ height: 40, px: 1.75, fontWeight: 600 }}>
               Export
             </Button>
           </Box>
@@ -429,7 +383,7 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
               sx={{ tableLayout: 'fixed', width: '100%' }}
             >
               <TableHead>
-                <TableRow sx={{ bgcolor: '#f5f9ff', height: 42 }}>
+                <TableRow sx={{ bgcolor: '#f5f9ff', height: 46 }}>
                   {activeColumns.map((col, colIdx) => {
                     const hasFilter = Boolean(columnFilters[col.id]?.trim());
                     const isLast = colIdx === activeColumns.length - 1;
@@ -449,11 +403,10 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                       >
                         <Stack direction="row" alignItems="center" spacing={0.5} sx={{ pr: 1 }}>
                           <Typography
-                            variant="caption"
+                            variant="body2"
                             fontWeight={700}
-                            color="text.secondary"
                             noWrap
-                            sx={{ fontSize: '0.73rem', letterSpacing: 0.3 }}
+                            sx={{ fontSize: '0.84rem', color: '#1e293b', letterSpacing: 0.1 }}
                           >
                             {col.label}
                           </Typography>
@@ -518,11 +471,11 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                 </TableRow>
               </TableHead>
               <TableBody>
-                {visibleOrders.map((order) => (
+                {pagedOrders.map((order) => (
                   <TableRow
                     key={order.id}
                     hover
-                    sx={{ cursor: 'pointer' }}
+                    sx={{ cursor: 'pointer', bgcolor: isOverdue(order) ? '#fef2f2' : undefined }}
                     onClick={() => setSelectedOrderId(order.id)}
                   >
                     {activeColumns.map((col) => {
@@ -534,7 +487,8 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                                 {order.id}
                               </Typography>
                               <Typography variant="caption" color="text.secondary" noWrap display="block">
-                                {order.time}
+                                <Box component="span" sx={{ display: 'block' }}>{order.time.replace(/[,\s]*\d{1,2}:\d{2}.*$/, '')}</Box>
+                                <Box component="span" sx={{ display: 'block' }}>{order.time.match(/\d{1,2}:\d{2}.*$/)?.[0]}</Box>
                               </Typography>
                             </TableCell>
                           );
@@ -578,46 +532,57 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                         case 'status': {
                           const pending = countPendingGarments(getOrderGarments(order));
                           return (
-                            <TableCell key={col.id}>
-                              <Stack spacing={0.5} alignItems="flex-start">
-                                <Chip
-                                  label={order.status}
-                                  size="small"
-                                  color={
-                                    order.status === 'Cancelled'
-                                      ? 'error'
-                                      : order.status === 'Collected / Delivered'
-                                        ? 'success'
-                                        : order.status === 'Yet to Update'
-                                          ? 'warning'
-                                          : 'primary'
-                                  }
-                                  variant="outlined"
-                                />
-                                {pending > 0 && order.status !== 'Cancelled' && (
-                                  <Typography variant="caption" color="warning.main" sx={{ fontSize: '0.68rem' }}>
-                                    {pending} garment(s) pending
-                                  </Typography>
-                                )}
-                              </Stack>
+                            <TableCell key={col.id} onClick={(e) => e.stopPropagation()}>
+                              <TextField
+                                select
+                                size="small"
+                                fullWidth
+                                aria-label={`Status of ${order.id}`}
+                                value={order.status}
+                                onChange={(e) => {
+                                  const next = e.target.value as OrderStatus;
+                                  const history = order.statusHistory?.length
+                                    ? order.statusHistory
+                                    : [{ status: order.status, at: order.time, note: 'Order created' }];
+                                  store.updateOrder(order.id, {
+                                    status: next,
+                                    statusHistory: [...history, { status: next, at: new Date().toLocaleString('en-IN'), note: `Moved to ${next}` }],
+                                  });
+                                }}
+                                sx={{ '& .MuiInputBase-root': { fontSize: '0.78rem', fontWeight: 600 } }}
+                              >
+                                {ORDER_STATUSES.map((s) => (
+                                  <MenuItem key={s} value={s} disabled={s !== order.status && !canTransitionToStatus(s, getOrderGarments(order)).allowed}>
+                                    {s}
+                                  </MenuItem>
+                                ))}
+                              </TextField>
+                              {pending > 0 && order.status !== 'Cancelled' && (
+                                <Typography variant="caption" color="warning.main" sx={{ fontSize: '0.68rem' }}>
+                                  {pending} garment(s) pending
+                                </Typography>
+                              )}
                             </TableCell>
                           );
                         }
                         case 'payment':
                           return (
                             <TableCell key={col.id}>
-                              <Typography variant="body2" fontWeight={700} noWrap>
+                              <Typography variant="body2" noWrap sx={{ fontWeight: 700 }}>
                                 {formatMoney(order.due, currencySymbol)}
                               </Typography>
-                              <Typography variant="caption" color="text.secondary" noWrap display="block">
-                                {order.payment} · {order.method}
-                              </Typography>
+                              <Chip
+                                size="small"
+                                color={order.payment === 'Paid' ? 'success' : 'error'}
+                                label={`${order.payment} ${'\u00B7'} ${order.method}`}
+                                sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700 }}
+                              />
                             </TableCell>
                           );
                         case 'driver':
                           return (
                             <TableCell key={col.id}>
-                              <Typography variant="body2" color="text.secondary" noWrap>
+                              <Typography variant="body2" color="text.secondary" >
                                 {order.assignedDriver || 'Unassigned'}
                               </Typography>
                             </TableCell>
@@ -627,15 +592,18 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                             <TableCell key={col.id}>
                               <Typography variant="body2" color="text.secondary" noWrap>
                                 {order.delivery || '—'}
+                                {isOverdue(order) && <Box component="span" sx={{ color: 'error.main', fontWeight: 700 }}> (Overdue)</Box>}
                               </Typography>
                             </TableCell>
                           );
                         case 'notes':
                           return (
                             <TableCell key={col.id}>
-                              <Typography variant="body2" color="text.secondary" noWrap>
-                                {order.notes || '—'}
-                              </Typography>
+                              <Tooltip title={order.notes || ''} disableHoverListener={!order.notes}>
+                                <Typography variant="body2" color="text.secondary" noWrap>
+                                  {order.notes || '—'}
+                                </Typography>
+                              </Tooltip>
                             </TableCell>
                           );
                         case 'actions':
@@ -645,46 +613,31 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                               onClick={(e) => e.stopPropagation()}
                               sx={{ whiteSpace: 'nowrap', px: 1.25 }}
                             >
-                              <Stack direction="row" spacing={0.75} alignItems="center">
-                                <Button
-                                  size="small"
-                                  variant="outlined"
-                                  startIcon={<EditOutlinedIcon sx={{ fontSize: 14 }} />}
-                                  onClick={() => setEditingOrder(order)}
-                                  sx={{
-                                    minWidth: 'auto',
-                                    px: 1,
-                                    py: 0.35,
-                                    fontSize: '0.75rem',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  Edit
-                                </Button>
-                                <Button
-                                  size="small"
-                                  variant="outlined"
-                                  color="error"
-                                  startIcon={<DeleteOutlinedIcon sx={{ fontSize: 14 }} />}
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        `Delete order ${order.id} from local counter list?`
-                                      )
-                                    ) {
-                                      store.deleteOrder(order.id);
-                                    }
-                                  }}
-                                  sx={{
-                                    minWidth: 'auto',
-                                    px: 1,
-                                    py: 0.35,
-                                    fontSize: '0.75rem',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  Delete
-                                </Button>
+                              <Stack direction="row" spacing={0.5}>
+                                <Tooltip title="View">
+                                  <IconButton size="small" aria-label={`View ${order.id}`} onClick={() => setSelectedOrderId(order.id)}>
+                                    <VisibilityOutlinedIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip title="Edit">
+                                  <IconButton size="small" color="primary" aria-label={`Edit ${order.id}`} onClick={() => setEditingOrder(order)}>
+                                    <EditOutlinedIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip title="Delete">
+                                  <IconButton
+                                    size="small"
+                                    color="error"
+                                    aria-label={`Delete ${order.id}`}
+                                    onClick={() => {
+                                      if (window.confirm(`Delete order ${order.id} from local counter list?`)) {
+                                        store.deleteOrder(order.id);
+                                      }
+                                    }}
+                                  >
+                                    <DeleteOutlinedIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
                               </Stack>
                             </TableCell>
                           );
@@ -696,6 +649,18 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
             </Table>
           </TableContainer>
         )}
+        <TablePagination
+          component="div"
+          count={visibleOrders.length}
+          page={safePage}
+          rowsPerPage={rowsPerPage}
+          rowsPerPageOptions={[10, 25, 50]}
+          onPageChange={(_, next) => setPage(next)}
+          onRowsPerPageChange={(e) => {
+            setRowsPerPage(Number(e.target.value));
+            setPage(0);
+          }}
+        />
       </Paper>
 
       <Popover
@@ -952,11 +917,16 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
         currencySymbol={currencySymbol}
         onClose={() => setSelectedOrderId(null)}
         onUpdateOrder={store.updateOrder}
+        onEdit={() => {
+          setEditingOrder(selectedOrder);
+          setSelectedOrderId(null);
+        }}
       />
 
       <EditOrderDialog
         open={Boolean(editingOrder)}
         order={editingOrder}
+        rateBook={store.rateBook}
         onClose={() => setEditingOrder(null)}
         onSave={store.updateOrder}
       />

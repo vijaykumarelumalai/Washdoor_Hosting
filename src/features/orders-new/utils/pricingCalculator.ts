@@ -176,6 +176,9 @@ export function updateOrderInList(
   id: string,
   data: Partial<{ status: OrderStatus; payment: PaymentStatus; method: PaymentMethod }>
 ): PosOrder[] {
+  const summary = Object.values(data)
+    .filter((v) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+    .join(' ');
   return orders.map((order) =>
     order.id === id
       ? {
@@ -183,7 +186,7 @@ export function updateOrderInList(
           ...data,
           history: [
             ...order.history,
-            `${Object.values(data).join(' ')} · ${new Date().toLocaleString('en-IN')}`,
+            `${summary || 'Updated'} · ${new Date().toLocaleString('en-IN')}`,
           ],
         }
       : order

@@ -119,6 +119,7 @@ export interface OrdersNewStore {
   ) => void;
   addCustomer: (customer: PosCustomer) => { ok: boolean; error?: string };
   updateCustomer: (originalPhone: string, customer: PosCustomer) => { ok: boolean; error?: string };
+  deleteCustomer: (phone: string) => void;
   applyDiscount: (amount: number) => void;
   placeOrder: (payload: CheckoutPayload) => PosOrder;
   updateOrder: (
@@ -364,6 +365,22 @@ export function useOrdersNewStore(): OrdersNewStore {
     [customers, selectedCustomerPhone, setCustomers, setSelectedCustomerPhone]
   );
 
+  const deleteCustomer = useCallback(
+    (phone: string) => {
+      setCustomers((prev) => prev.filter((c) => c.phone !== phone));
+      if (selectedCustomerPhone === phone) {
+        setSelectedCustomerPhone('');
+        setOrderCustomerType('Walk-in');
+        setSelectedAddressLabel('');
+        setSelectedAddressText('');
+        setPickupDate('');
+        setPickupTime('');
+      }
+    },
+    [selectedCustomerPhone, setCustomers, setSelectedCustomerPhone, setOrderCustomerType,
+      setSelectedAddressLabel, setSelectedAddressText, setPickupDate, setPickupTime]
+  );
+
   const applyDiscount = useCallback(
     (amount: number) => {
       setDiscount(roundAmount(Math.max(0, Math.min(amount, subtotal))));
@@ -504,6 +521,7 @@ export function useOrdersNewStore(): OrdersNewStore {
     selectCustomerForOrder,
     addCustomer,
     updateCustomer,
+    deleteCustomer,
     applyDiscount,
     placeOrder,
     updateOrder,

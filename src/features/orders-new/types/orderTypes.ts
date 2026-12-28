@@ -156,6 +156,8 @@ export interface PosOrder {
   pickupDate?: string;
   pickupTime?: string;
   assignedDriver?: string;
+  serviceZone?: string;
+  weightKg?: number;
   cart: PosCartLine[];
   subtotal: number;
   off: number;

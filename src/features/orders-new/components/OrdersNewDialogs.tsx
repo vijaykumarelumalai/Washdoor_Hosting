@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -36,6 +36,7 @@ import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import PhoneInTalkOutlinedIcon from '@mui/icons-material/PhoneInTalkOutlined';
 import PrintIcon from '@mui/icons-material/Print';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import ScaleIcon from '@mui/icons-material/Scale';
 import SearchIcon from '@mui/icons-material/Search';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import { CustomerFormDialog } from './CustomerFormDialog';
@@ -47,15 +48,22 @@ import type {
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
+  PieceRateMap,
   PosCustomer,
   PosOrder,
+  ServiceRateEntry,
+  WeightRateTuple,
 } from '../types/orderTypes';
 import { ORDER_STATUSES } from '../types/orderTypes';
 import type { CheckoutPayload } from '../hooks/useOrdersNewStore';
 import {
   calculateLineCost,
+  calculateLinesTotal,
+  createDefaultRates,
   formatMoney,
   getServiceTitle,
+  isWeightBasedService,
+  quoteLoad,
   roundAmount,
 } from '../utils/pricingCalculator';
 
@@ -881,178 +889,112 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
   };
 
   return (
-    <DialogFrame open={open} title="Checkout" onClose={onClose} maxWidth="sm">
+    <DialogFrame open={open} title="Checkout" onClose={onClose} maxWidth="md">
       <Box component="form" onSubmit={handleSubmit}>
         <DialogContent>
           <Stack spacing={2}>
             {error && <Alert severity="error">{error}</Alert>}
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Box>
-                <Typography variant="subtitle1" fontWeight={700}>
-                  {customer.name} {customer.phone}
-                </Typography>
-                {selectedAddressText && (
-                  <Typography variant="caption" color="text.secondary">
-                    {selectedAddressLabel ? `${selectedAddressLabel}: ` : ''}
-                    {selectedAddressText}
-                  </Typography>
-                )}
-              </Box>
-              <Chip label={customerType} size="small" color="primary" variant="outlined" />
-            </Stack>
+            <Grid container spacing={2.5}>
+              <Grid size={{ xs: 12, md: 7 }}>
+                <Stack spacing={2}>
+                  <Box sx={{ p: 1.5, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
+                    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+                      <Box>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{customer.name}</Typography>
+                        <Typography variant="body2" color="text.secondary">{customer.phone}</Typography>
+                      </Box>
+                      <Chip label={customerType} size="small" color="primary" variant="outlined" />
+                    </Stack>
+                    {selectedAddressText && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                        {selectedAddressLabel ? `${selectedAddressLabel}: ` : ''}
+                        {selectedAddressText}
+                      </Typography>
+                    )}
+                  </Box>
 
-            <Box
-              sx={{
-                p: 1.5,
-                borderRadius: 1.5,
-                bgcolor: 'background.default',
-                border: '1px solid',
-                borderColor: 'divider',
-              }}
-            >
-              <Stack spacing={0.75}>
-                <Stack direction="row" justifyContent="space-between" gap={2}>
-                  <Typography variant="body2" color="text.secondary">
-                    Subtotal
-                  </Typography>
-                  <Typography variant="body2" fontWeight={600}>
-                    {formatMoney(subtotal, currencySymbol)}
-                  </Typography>
-                </Stack>
-                <Stack direction="row" justifyContent="space-between" gap={2}>
-                  <Typography variant="body2" color="text.secondary">
-                    Discount
-                  </Typography>
-                  <Typography variant="body2" fontWeight={600}>
-                    {discount > 0 ? '−' : ''}
-                    {formatMoney(discount, currencySymbol)}
-                  </Typography>
-                </Stack>
-                <Divider sx={{ my: 0.5 }} />
-                <Stack direction="row" justifyContent="space-between" gap={2}>
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    Total
-                  </Typography>
-                  <Typography variant="subtitle1" fontWeight={700} color="primary.main">
-                    {formatMoney(totalDue, currencySymbol)}
-                  </Typography>
-                </Stack>
-              </Stack>
-            </Box>
+                  <Box>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 700 }}>Customer Type</Typography>
+                    <Stack direction="row" spacing={1}>
+                      {(['Walk-in', 'On-Call', 'Regular'] as CustomerType[]).map((option) => (
+                        <Button key={option} fullWidth aria-pressed={customerType === option} variant={customerType === option ? 'contained' : 'outlined'} onClick={() => setCustomerType(option)} sx={{ borderRadius: '999px', fontWeight: 700, textTransform: 'none' }}>
+                          {option}
+                        </Button>
+                      ))}
+                    </Stack>
+                  </Box>
 
-            <Grid container spacing={1.5}>
-              <Grid size={{ xs: 12, sm: 4 }}>
-                <TextField
-                  select
-                  label="Customer Type"
-                  fullWidth
-                  size="small"
-                  value={customerType}
-                  onChange={(e) => setCustomerType(e.target.value as CustomerType)}
-                >
-                  <MenuItem value="Walk-in">Walk-in</MenuItem>
-                  <MenuItem value="On-Call">On-Call</MenuItem>
-                  <MenuItem value="Regular">Regular</MenuItem>
-                </TextField>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 4 }}>
-                <TextField
-                  select
-                  label="Payment"
-                  fullWidth
-                  size="small"
-                  value={payment}
-                  onChange={(e) => setPayment(e.target.value as PaymentStatus)}
-                >
-                  <MenuItem value="Unpaid">Unpaid</MenuItem>
-                  <MenuItem value="Paid">Paid</MenuItem>
-                </TextField>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 4 }}>
-                <TextField
-                  select
-                  label="Method"
-                  fullWidth
-                  size="small"
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-                >
-                  <MenuItem value="Cash">Cash</MenuItem>
-                  <MenuItem value="UPI">UPI</MenuItem>
-                  <MenuItem value="Card">Card</MenuItem>
-                </TextField>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <TextField
-                  label="Assigned Driver (optional)"
-                  placeholder="e.g. Ramesh"
-                  fullWidth
-                  size="small"
-                  value={assignedDriver}
-                  onChange={(e) => setAssignedDriver(e.target.value)}
-                />
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <TextField
-                  label="Due date (optional)"
-                  type="date"
-                  fullWidth
-                  size="small"
-                  value={delivery}
-                  onChange={(e) => setDelivery(e.target.value)}
-                  slotProps={{
-                    inputLabel: { shrink: true },
-                    htmlInput: { min: today },
-                  }}
-                />
-              </Grid>
-              {customerType === 'On-Call' && (
-                <>
-                  <Grid size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      label="Pickup Date"
-                      type="date"
-                      required
-                      fullWidth
-                      size="small"
-                      value={pickupDate}
-                      onChange={(e) => setPickupDate(e.target.value)}
-                      slotProps={{
-                        inputLabel: { shrink: true },
-                        htmlInput: { min: today },
-                      }}
-                    />
+                  {customerType === 'On-Call' && (
+                    <Grid container spacing={1.5}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
+                        <TextField label="Pickup Date" type="date" required fullWidth size="small" value={pickupDate} onChange={(e) => setPickupDate(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: today } }} />
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 6 }}>
+                        <TextField label="Pickup Time" type="time" required fullWidth size="small" value={pickupTime} onChange={(e) => setPickupTime(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                      </Grid>
+                    </Grid>
+                  )}
+
+                  <Grid container spacing={1.5}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
+                      <TextField label="Assigned Driver (optional)" placeholder="e.g. Ramesh" fullWidth size="small" value={assignedDriver} onChange={(e) => setAssignedDriver(e.target.value)} />
+                    </Grid>
+                    <Grid size={{ xs: 12, sm: 6 }}>
+                      <TextField label="Due date (optional)" type="date" fullWidth size="small" value={delivery} onChange={(e) => setDelivery(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: today } }} />
+                    </Grid>
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      label="Pickup Time"
-                      type="time"
-                      required
-                      fullWidth
-                      size="small"
-                      value={pickupTime}
-                      onChange={(e) => setPickupTime(e.target.value)}
-                      slotProps={{ inputLabel: { shrink: true } }}
-                    />
-                  </Grid>
-                </>
-              )}
+
+                  <TextField label="Order notes" fullWidth size="small" multiline minRows={2} value={notes} onChange={(e) => setNotes(e.target.value)} helperText={`${notes.length}/200`} slotProps={{ htmlInput: { maxLength: 200 } }} />
+                </Stack>
+              </Grid>
+
+              <Grid size={{ xs: 12, md: 5 }}>
+                <Box sx={{ p: 2, borderRadius: 3, bgcolor: 'action.hover', border: '1px solid', borderColor: 'divider' }}>
+                  <Stack spacing={2}>
+                    <Box sx={{ textAlign: 'center' }}>
+                      <Typography variant="caption" color="text.secondary">Total to pay</Typography>
+                      <Typography variant="h4" color="primary.main" sx={{ fontWeight: 800 }}>{formatMoney(totalDue, currencySymbol)}</Typography>
+                    </Box>
+                    <Divider />
+                    <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 2 }}>
+                      <Typography variant="body2" color="text.secondary">Subtotal</Typography>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{formatMoney(subtotal, currencySymbol)}</Typography>
+                    </Stack>
+                    <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 2 }}>
+                      <Typography variant="body2" color="text.secondary">Discount</Typography>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{discount > 0 ? '\u2212' : ''}{formatMoney(discount, currencySymbol)}</Typography>
+                    </Stack>
+                    <Divider />
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 700 }}>Payment</Typography>
+                      <Stack direction="row" spacing={1}>
+                        {(['Unpaid', 'Paid'] as PaymentStatus[]).map((option) => (
+                          <Button key={option} fullWidth aria-pressed={payment === option} variant={payment === option ? 'contained' : 'outlined'} onClick={() => setPayment(option)} sx={{ borderRadius: '999px', fontWeight: 700, textTransform: 'none' }}>
+                            {option}
+                          </Button>
+                        ))}
+                      </Stack>
+                    </Box>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 700 }}>Method</Typography>
+                      <Stack direction="row" spacing={1}>
+                        {(['Cash', 'UPI', 'Card'] as PaymentMethod[]).map((option) => (
+                          <Button key={option} fullWidth aria-pressed={method === option} variant={method === option ? 'contained' : 'outlined'} onClick={() => setMethod(option)} sx={{ borderRadius: '999px', fontWeight: 700, textTransform: 'none' }}>
+                            {option}
+                          </Button>
+                        ))}
+                      </Stack>
+                    </Box>
+                  </Stack>
+                </Box>
+              </Grid>
             </Grid>
-
-            <TextField
-              label="Order notes"
-              fullWidth
-              size="small"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              slotProps={{ htmlInput: { maxLength: 200 } }}
-            />
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained">
-            Place order · {formatMoney(totalDue, currencySymbol)}
+          <Button type="submit" variant="contained" size="large" sx={{ flex: 1, py: 1.5, borderRadius: '999px', fontSize: '1rem', fontWeight: 800, textTransform: 'none' }}>
+            Place order {'\u00B7'} {formatMoney(totalDue, currencySymbol)}
           </Button>
         </DialogActions>
       </Box>
@@ -1072,6 +1014,7 @@ export interface OrderDetailsDialogProps {
     data: Partial<PosOrder>
   ) => void;
   onViewOrders?: () => void;
+  onEdit?: () => void;
 }
 
 export const OrderDetailsDialog: React.FC<OrderDetailsDialogProps> = ({
@@ -1083,8 +1026,13 @@ export const OrderDetailsDialog: React.FC<OrderDetailsDialogProps> = ({
   onClose,
   onUpdateOrder,
   onViewOrders,
+  onEdit,
 }) => {
   const [driverInput, setDriverInput] = useState('');
+  const [showMore, setShowMore] = useState(false);
+  useEffect(() => {
+    setShowMore(false);
+  }, [order?.id, open]);
 
   useEffect(() => {
     setDriverInput(order?.assignedDriver ?? '');
@@ -1114,13 +1062,16 @@ export const OrderDetailsDialog: React.FC<OrderDetailsDialogProps> = ({
       open={open}
       onClose={onClose}
       fullWidth
-      maxWidth="lg"
+      maxWidth="xl"
       slotProps={{
         paper: {
           sx: {
-            maxWidth: 1120,
+            maxWidth: showMore ? 1120 : 600,
             borderRadius: 2.5,
             overflow: 'hidden',
+            maxHeight: '94vh',
+            display: 'flex',
+            flexDirection: 'column',
           },
         },
       }}
@@ -1242,41 +1193,79 @@ export const OrderDetailsDialog: React.FC<OrderDetailsDialogProps> = ({
         </Stack>
       </DialogTitle>
 
-      <DialogContent sx={{ pt: '16px !important', pb: 2, px: 2.5 }}>
-        <OrderLaundryWorkspace
+      <DialogContent
+        sx={{
+          pt: '16px !important',
+          pb: 2,
+          px: 2.5,
+          display: 'flex',
+          flexDirection: 'column',
+          flex: 1,
+          minHeight: 0,
+          overflowY: showMore ? 'hidden' : 'auto',
+        }}
+      >
+        {showMore ? (
+          <OrderLaundryWorkspace
           order={order}
           currencySymbol={currencySymbol}
           onSaveOrder={onUpdateOrder}
           onCancel={onClose}
         />
+        ) : (
+          <Stack spacing={1.5}>
+            <Box>
+              <Typography variant="h6" sx={{ fontWeight: 800 }}>{order.id}</Typography>
+              <Typography variant="body2" color="text.secondary">{order.time}</Typography>
+            </Box>
+            <Box>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{order.person.name} {order.person.phone}</Typography>
+              {addressText && <Typography variant="body2" color="text.secondary">{addressText}</Typography>}
+            </Box>
+            <Divider />
+            {order.cart.map((line, i) => (
+              <Stack key={i} direction="row" sx={{ justifyContent: 'space-between', gap: 2 }}>
+                <Typography variant="body2">{line.name} ({line.detail ?? getServiceTitle(line.s)})</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>x {line.qty}</Typography>
+              </Stack>
+            ))}
+            <Divider />
+            <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+              <Typography variant="h6" color="primary.main" sx={{ fontWeight: 800 }}>Total {formatMoney(order.due, currencySymbol)}</Typography>
+              <Chip size="small" color={order.payment === 'Paid' ? 'success' : 'error'} label={`${order.payment} - ${order.method}`} sx={{ fontWeight: 700 }} />
+            </Stack>
+            <Typography variant="body2">Driver: {order.assignedDriver || 'Unassigned'}</Typography>
+            {order.notes && <Typography variant="body2" color="text.secondary">Notes: {order.notes}</Typography>}
+            <Stack direction="row" className="no-print" sx={{ justifyContent: 'flex-end', gap: 1 }}>
+              {onEdit && <Button variant="contained" onClick={onEdit}>Edit</Button>}
+              <Button variant="outlined" onClick={() => setShowMore(true)}>More details</Button>
+            </Stack>
+          </Stack>
+        )}
       </DialogContent>
     </Dialog>
   );
 };
 
+const SERVICE_ZONE_OPTIONS = [
+  'Zone A · Central',
+  'Zone B · North',
+  'Zone C · South',
+  'Zone D · Outskirts',
+] as const;
+
 export interface EditOrderDialogProps {
   open: boolean;
   order: PosOrder | null;
+  rateBook?: ServiceRateEntry[];
   onClose: () => void;
-  onSave: (
-    id: string,
-    data: Partial<{
-      status: OrderStatus;
-      payment: PaymentStatus;
-      method: PaymentMethod;
-      assignedDriver: string;
-      customerType: CustomerType;
-      pickupDate: string;
-      pickupTime: string;
-      delivery: string;
-      notes: string;
-    }>
-  ) => void;
+  onSave: (id: string, data: Partial<PosOrder>) => void;
 }
 
 export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
   open,
   order,
+  rateBook,
   onClose,
   onSave,
 }) => {
@@ -1288,6 +1277,8 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
   const [pickupTime, setPickupTime] = useState('');
   const [assignedDriver, setAssignedDriver] = useState('');
   const [delivery, setDelivery] = useState('');
+  const [weightKgInput, setWeightKgInput] = useState('');
+  const [serviceZone, setServiceZone] = useState('');
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
@@ -1300,6 +1291,18 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
     setPickupTime(order.pickupTime ?? '');
     setAssignedDriver(order.assignedDriver ?? '');
     setDelivery(order.delivery ?? '');
+    const cartWeightSum = order.cart.reduce((sum, line) => {
+      const w = Number(line.w);
+      return Number.isFinite(w) && w > 0 ? sum + w : sum;
+    }, 0);
+    const initialWeight =
+      order.weightKg !== undefined && order.weightKg > 0
+        ? order.weightKg
+        : cartWeightSum > 0
+          ? roundAmount(cartWeightSum)
+          : undefined;
+    setWeightKgInput(initialWeight !== undefined ? String(initialWeight) : '');
+    setServiceZone(order.serviceZone ?? order.person.serviceZone ?? '');
     setNotes(order.notes ?? '');
   }, [open, order]);
 
@@ -1307,7 +1310,15 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
-    onSave(order.id, {
+    const parsedWeight = Number(weightKgInput);
+    const hasValidWeight =
+      weightKgInput.trim() !== '' &&
+      Number.isFinite(parsedWeight) &&
+      parsedWeight > 0;
+    const nextWeightKg = hasValidWeight ? roundAmount(parsedWeight) : undefined;
+    const nextZone = serviceZone.trim() || undefined;
+
+    const payload: Partial<PosOrder> = {
       status,
       payment,
       method,
@@ -1316,8 +1327,69 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
       pickupTime: customerType === 'On-Call' ? pickupTime : undefined,
       assignedDriver: assignedDriver.trim(),
       delivery,
+      serviceZone: nextZone,
+      person: {
+        ...order.person,
+        serviceZone: nextZone,
+      },
+      weightKg: nextWeightKg,
       notes: notes.trim(),
-    });
+    };
+
+    if (nextWeightKg !== undefined) {
+      const weightLineIndices = order.cart
+        .map((line, idx) => (Boolean(line.w) || isWeightBasedService(line.s) ? idx : -1))
+        .filter((idx) => idx >= 0);
+
+      if (weightLineIndices.length > 0) {
+        const rates = rateBook ?? createDefaultRates();
+        const steamEntry = rates[0];
+        const steamIronRates: PieceRateMap =
+          steamEntry && !Array.isArray(steamEntry) ? steamEntry : {};
+        const currentTotalWeight = weightLineIndices.reduce((sum, idx) => {
+          const w = Number(order.cart[idx]?.w);
+          return Number.isFinite(w) && w > 0 ? sum + w : sum;
+        }, 0);
+
+        const nextCart = order.cart.map((line, idx) => {
+          if (!weightLineIndices.includes(idx)) return line;
+          const lineWeight =
+            weightLineIndices.length === 1 || currentTotalWeight <= 0
+              ? idx === weightLineIndices[0]
+                ? nextWeightKg
+                : Number(line.w) || 0
+              : roundAmount(((Number(line.w) || 0) / currentTotalWeight) * nextWeightKg);
+
+          if (lineWeight <= 0) return line;
+          const entry = rates[line.s];
+          const weightRates: WeightRateTuple = Array.isArray(entry)
+            ? [entry[0], entry[1], entry[2], entry[3] ?? entry[0]]
+            : [120, 3, 80, 120];
+          const quote = quoteLoad(
+            lineWeight,
+            weightRates,
+            line.mix ?? true,
+            line.extra ?? {},
+            line.s === 3,
+            steamIronRates
+          );
+          return {
+            ...line,
+            w: String(lineWeight),
+            price: quote.price,
+          };
+        });
+
+        const nextSubtotal = calculateLinesTotal(nextCart);
+        const appliedOff = Math.min(order.off, nextSubtotal);
+        payload.cart = nextCart;
+        payload.subtotal = nextSubtotal;
+        payload.off = appliedOff;
+        payload.due = roundAmount(Math.max(0, nextSubtotal - appliedOff));
+      }
+    }
+
+    onSave(order.id, payload);
     onClose();
   };
 
@@ -1349,6 +1421,9 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
             maxWidth: 620,
             borderRadius: 2.5,
             overflow: 'hidden',
+            maxHeight: '94vh',
+            display: 'flex',
+            flexDirection: 'column',
           },
         },
       }}
@@ -1586,6 +1661,63 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
                     slotProps={{ inputLabel: { shrink: true } }}
                     sx={editFieldSx}
                   />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    label="Weight (kg)"
+                    type="number"
+                    placeholder="e.g. 5.5"
+                    fullWidth
+                    size="small"
+                    value={weightKgInput}
+                    onChange={(e) => setWeightKgInput(e.target.value)}
+                    slotProps={{
+                      htmlInput: { min: 0, step: 0.1 },
+                      input: {
+                        startAdornment: (
+                          <ScaleIcon
+                            fontSize="small"
+                            color="action"
+                            sx={{ mr: 0.75, flexShrink: 0 }}
+                          />
+                        ),
+                      },
+                    }}
+                    sx={editFieldSx}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    select
+                    label="Service Zone"
+                    fullWidth
+                    size="small"
+                    value={serviceZone}
+                    onChange={(e) => setServiceZone(e.target.value)}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <LocationOnOutlinedIcon
+                            fontSize="small"
+                            color="action"
+                            sx={{ mr: 0.75, flexShrink: 0 }}
+                          />
+                        ),
+                      },
+                    }}
+                    sx={editFieldSx}
+                  >
+                    <MenuItem value="">Select service zone</MenuItem>
+                    {SERVICE_ZONE_OPTIONS.map((zone) => (
+                      <MenuItem key={zone} value={zone}>
+                        {zone}
+                      </MenuItem>
+                    ))}
+                    {serviceZone &&
+                      !SERVICE_ZONE_OPTIONS.includes(
+                        serviceZone as (typeof SERVICE_ZONE_OPTIONS)[number]
+                      ) && <MenuItem value={serviceZone}>{serviceZone}</MenuItem>}
+                  </TextField>
                 </Grid>
               </Grid>
             </Box>
