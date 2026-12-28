@@ -23,11 +23,11 @@
   --head-grad: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
   --scroll-thumb: rgba(100, 116, 139, 0.35);
   --scroll-thumb-hover: rgba(100, 116, 139, 0.58);
-  --row-present-bg: #e8f5e9;
+  --row-present-bg: #cded7a;
   --row-late-bg: #fff8e1;
-  --row-absent-bg: #ff9999;
-  --row-halfday-bg: #e3f2fd;
-  --row-unmarked-bg: #f5f6f8;
+  --row-absent-bg: #eccec7;
+  --row-halfday-bg: #d3fbca;
+  --row-unmarked-bg: #fbf3f0;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
   gap: 20px;
@@ -2597,35 +2597,35 @@
 .att-register-table tbody tr.att-row-present > td,
 .att-register-table tbody tr.att-row-present:hover,
 .att-register-table tbody tr.att-row-present:hover > td {
-  background-color: var(--row-present-bg);
+  background-color: var(--row-present-bg) !important;
 }
 
 .att-register-table tbody tr.att-row-late,
 .att-register-table tbody tr.att-row-late > td,
 .att-register-table tbody tr.att-row-late:hover,
 .att-register-table tbody tr.att-row-late:hover > td {
-  background-color: var(--row-late-bg);
+  background-color: var(--row-late-bg) !important;
 }
 
 .att-register-table tbody tr.att-row-absent,
 .att-register-table tbody tr.att-row-absent > td,
 .att-register-table tbody tr.att-row-absent:hover,
 .att-register-table tbody tr.att-row-absent:hover > td {
-  background-color: var(--row-absent-bg);
+  background-color: var(--row-absent-bg) !important;
 }
 
 .att-register-table tbody tr.att-row-halfday,
 .att-register-table tbody tr.att-row-halfday > td,
 .att-register-table tbody tr.att-row-halfday:hover,
 .att-register-table tbody tr.att-row-halfday:hover > td {
-  background-color: var(--row-halfday-bg);
+  background-color: var(--row-halfday-bg) !important;
 }
 
 .att-register-table tbody tr.att-row-unmarked,
 .att-register-table tbody tr.att-row-unmarked > td,
 .att-register-table tbody tr.att-row-unmarked:hover,
 .att-register-table tbody tr.att-row-unmarked:hover > td {
-  background-color: var(--row-unmarked-bg);
+  background-color: var(--row-unmarked-bg) !important;
 }
 
 .att-reg-legend {
@@ -2664,7 +2664,7 @@
 
 .att-reg-swatch.present {
   background: var(--row-present-bg);
-  border-color: rgba(22, 163, 74, 0.35);
+  border-color: rgba(22, 163, 74, 0.45);
 }
 .att-reg-swatch.late {
   background: var(--row-late-bg);
@@ -2672,15 +2672,19 @@
 }
 .att-reg-swatch.absent {
   background: var(--row-absent-bg);
-  border-color: rgba(220, 38, 38, 0.35);
+  border-color: rgba(220, 38, 38, 0.45);
+}
+.att-reg-swatch.leave {
+  background: var(--info-bg);
+  border-color: rgba(37, 99, 235, 0.35);
 }
 .att-reg-swatch.halfday {
   background: var(--row-halfday-bg);
-  border-color: rgba(30, 136, 229, 0.35);
+  border-color: rgba(22, 163, 74, 0.35);
 }
 .att-reg-swatch.unmarked {
   background: var(--row-unmarked-bg);
-  border-color: rgba(100, 116, 139, 0.35);
+  border-color: rgba(148, 163, 184, 0.45);
 }
 
 /* Attendance modal */
