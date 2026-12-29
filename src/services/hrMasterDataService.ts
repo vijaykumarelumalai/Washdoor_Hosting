@@ -197,6 +197,10 @@ export async function loadAuthoritativeMasterData(fallbackShiftId = ''): Promise
     const roleName = (employee.designationId ? desigById.get(employee.designationId)?.name : undefined)
       ?? employee.staffCategory
       ?? 'Staff';
+    const rawJoin = employee.joinDate;
+    const joinDate = typeof rawJoin === 'string' && rawJoin.trim().length >= 10
+      ? rawJoin.trim().slice(0, 10)
+      : undefined;
     return {
       id: employee.id,
       code: employee.employeeCode,
@@ -205,6 +209,7 @@ export async function loadAuthoritativeMasterData(fallbackShiftId = ''): Promise
       dept: deptName,
       role: roleName,
       shiftId: employee.defaultShiftId || fallbackShiftId,
+      joinDate,
       weeklyOff: parseWeeklyOffDays(employee.weeklyOffDays),
       rate: Number(compensation?.baseSalary ?? 0),
     };

@@ -751,6 +751,29 @@ export function formatDateDDMMYYYY(isoDate: string): string {
   return `${d}-${m}-${y}`;
 }
 
+/**
+ * Validates that an attendance mark date is neither an advance/future date (after `today`)
+ * nor before the employee's `joinDate`. Returns a validation error message or `null`.
+ */
+export function validateAttendanceMarkDate(
+  emp: Pick<Employee, 'name' | 'joinDate'> | undefined,
+  date: string,
+  today: string = todayStr()
+): string | null {
+  const cleanDate = date.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return 'Select a valid attendance date.';
+  }
+  if (cleanDate > today) {
+    return `Cannot mark attendance for advance/future date (${formatDateDDMMYYYY(cleanDate)}). Allowed only on or before ${formatDateDDMMYYYY(today)}.`;
+  }
+  const rawJoin = emp?.joinDate?.trim().slice(0, 10) ?? '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawJoin) && cleanDate < rawJoin) {
+    return `Cannot mark attendance before joining date (${formatDateDDMMYYYY(rawJoin)}).`;
+  }
+  return null;
+}
+
 /** Splits an ISO YYYY-MM-DD date into compact two-line matrix header parts (DD and short weekday). */
 export function formatMatrixDateHeader(isoDate: string): MatrixDateHeaderParts {
   const [, , dayPart] = isoDate.split('-');

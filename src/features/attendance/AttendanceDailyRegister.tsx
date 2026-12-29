@@ -43,6 +43,7 @@ import {
   shiftOf,
   sortRegisterEntries,
   todayStr,
+  validateAttendanceMarkDate,
   type EmployeeDateOvertimeInfo,
   type RegisterRowStatus,
 } from './attendanceEngine';
@@ -309,6 +310,11 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
   };
 
   const applyLeave = (emp: Employee, date: string, remarks: string): void => {
+    const dateErr = validateAttendanceMarkDate(emp, date);
+    if (dateErr) {
+      onNotify?.(dateErr);
+      return;
+    }
     const already = db.leaves.some(l => l.empId === emp.id && l.status === 'Approved' && date >= l.from && date <= l.to);
     if (already) {
       onNotify?.(`${emp.name} already has an approved leave on ${date}.`);
@@ -340,6 +346,11 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
     if (savingEmpId === emp.id) return;
     if (!canEditAttendance) {
       onNotify?.('You are not authorized to mark attendance.');
+      return;
+    }
+    const dateErr = validateAttendanceMarkDate(emp, date);
+    if (dateErr) {
+      onNotify?.(dateErr);
       return;
     }
     if (isMonthLocked(db, date)) {
@@ -482,6 +493,11 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
     }
     if (!markForm.date) {
       onNotify?.('Select an attendance date.');
+      return;
+    }
+    const dateErr = validateAttendanceMarkDate(emp, markForm.date);
+    if (dateErr) {
+      onNotify?.(dateErr);
       return;
     }
     if (isMonthLocked(db, markForm.date)) {
@@ -677,6 +693,8 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
   const saveInlineTimeEdit = (emp: Employee): void => {
     if (savingInline || !inlineEdit || inlineEdit.empId !== emp.id) return;
     if (!canEditAttendance) { onNotify?.('You are not authorized to edit attendance.'); return; }
+    const dateErr = validateAttendanceMarkDate(emp, applied.date);
+    if (dateErr) { onNotify?.(dateErr); return; }
     if (isRowLocked(emp)) { onNotify?.(dayClosed ? `Attendance is closed for ${applied.date}. Reopen to make changes.` : `Month ${monthKey} is locked.`); return; }
 
     const prev = dayStatus(db, emp, applied.date);

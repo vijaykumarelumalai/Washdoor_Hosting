@@ -367,7 +367,13 @@
 }
 
 .att .staff-err {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
   margin-top: 10px;
+  margin-bottom: 12px;
   padding: 9px 12px;
   border-radius: 9px;
   background: var(--bad-bg);
@@ -1014,11 +1020,50 @@
   color: var(--bad);
 }
 
-.att.staff-root.staff-root.staff-root button.mini:hover:not(:disabled):not(.on):not(.no):not(.cancel),
+.att.staff-root.staff-root.staff-root button.mini:hover:not(:disabled):not(.on):not(.no):not(.cancel):not(.att-bulk-btn),
 .att.staff-root.staff-root.staff-root a.mini:hover {
   background: var(--soft);
   border-color: color-mix(in srgb, var(--brand) 42%, var(--line));
   color: var(--brand);
+}
+
+.att.staff-root.staff-root.staff-root button.mini.att-bulk-btn.is-present:not(:disabled) {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 30%, var(--line));
+  font-weight: 600;
+}
+
+.att.staff-root.staff-root.staff-root button.mini.att-bulk-btn.is-present:not(:disabled):hover {
+  background: var(--ok);
+  color: #ffffff;
+  border-color: var(--ok);
+}
+
+.att.staff-root.staff-root.staff-root button.mini.att-bulk-btn.is-absent:not(:disabled) {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 30%, var(--line));
+  font-weight: 600;
+}
+
+.att.staff-root.staff-root.staff-root button.mini.att-bulk-btn.is-absent:not(:disabled):hover {
+  background: var(--bad);
+  color: #ffffff;
+  border-color: var(--bad);
+}
+
+.att.staff-root.staff-root.staff-root button.mini.att-bulk-btn.is-half:not(:disabled) {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--line));
+  font-weight: 600;
+}
+
+.att.staff-root.staff-root.staff-root button.mini.att-bulk-btn.is-half:not(:disabled):hover {
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-color: var(--brand);
 }
 
 .att.staff-root.staff-root.staff-root button.mini.on {
@@ -1358,6 +1403,10 @@
   min-width: 148px;
 }
 
+.att.staff-root .staff-date-btn.is-sm {
+  min-width: 132px;
+}
+
 .att.staff-root .staff-date-trigger-main {
   display: inline-flex;
   align-items: center;
@@ -1477,8 +1526,15 @@
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-.att.staff-root.staff-select-portal .staff-date-day:hover {
+.att.staff-root.staff-select-portal .staff-date-day:hover:not(:disabled) {
   background: var(--soft);
+}
+
+.att.staff-root.staff-select-portal .staff-date-day:disabled,
+.att.staff-root.staff-select-portal .staff-date-subopt:disabled,
+.att.staff-root.staff-select-portal .staff-date-preset:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .att.staff-root.staff-select-portal .staff-date-day.is-outside {
@@ -1519,10 +1575,16 @@
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-.att.staff-root.staff-select-portal .staff-date-subopt:hover {
+.att.staff-root.staff-select-portal .staff-date-subopt:hover:not(:disabled) {
   background: var(--brand-soft);
   border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
   color: var(--brand);
+}
+
+.att.staff-root.staff-select-portal .staff-date-subopt.is-today:not(.is-selected) {
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 700;
 }
 
 .att.staff-root.staff-select-portal .staff-date-subopt.is-selected {
@@ -2431,6 +2493,18 @@
   background: var(--att-matrix-date-head-bg);
 }
 
+:is(html, body) .att.staff-root .att-matrix-sheet .att-tbl-wrap.att-matrix .att-scroll {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:is(html, body) .att.staff-root .att-matrix-sheet .att-tbl-wrap.att-matrix .att-pag {
+  margin-top: 0;
+  padding: 10px 14px;
+  border-top-color: var(--att-grid-border);
+}
+
 :is(html, body) .att.staff-root .att-tbl-wrap.att-matrix tbody td,
 :is(html, body) .att.staff-root .att-tbl-wrap.att-matrix tbody tr:nth-child(even) td,
 :is(html, body) .att.staff-root .att-tbl-wrap.att-matrix tbody tr:hover td {
@@ -2823,6 +2897,94 @@
 }
 
 /* Organization inline member details expansion */
+.att.staff-root .staff-org-bar {
+  align-items: center;
+}
+
+.att.staff-root .staff-org-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+
+.att.staff-root .staff-org-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mut);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.att.staff-root .staff-org-tab:hover:not(.on) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--card) 65%, transparent);
+}
+
+.att.staff-root .staff-org-tab.on {
+  background: var(--card);
+  color: var(--brand);
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--line));
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.att.staff-root .staff-org-tab-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.att.staff-root .staff-org-tab.on .staff-org-tab-cnt {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.att.staff-root .staff-branch-toolbar {
+  align-items: center;
+}
+
+.att.staff-root .staff-branch-toolbar-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--brand);
+}
+
+.att.staff-root .staff-branch-toolbar-info strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.att.staff-root .staff-split > .att-card > .staff-split-body .att-tbl-wrap .att-scroll {
+  max-height: none;
+  overflow-y: visible;
+}
+
 .att.staff-root tr.staff-org-row-open > td {
   background: color-mix(in srgb, var(--brand) 6%, var(--card));
   border-bottom-color: transparent;
@@ -2884,14 +3046,18 @@
 .att.staff-root .staff-org-detail-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px 14px;
+  gap: 8px 10px;
 }
 
 .att.staff-root .staff-org-detail-item {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--soft);
+  border: 1px solid var(--line);
 }
 
 .att.staff-root .staff-org-detail-item span {

@@ -3,14 +3,6 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useStaffPrefs } from './staffPrefs';
 
-interface StaffDatePickerProps {
-  value: string;
-  onChange: (isoDate: string) => void;
-  className?: string;
-  disabled?: boolean;
-  'aria-label'?: string;
-}
-
 interface PopPos {
   top: number;
   left: number;
@@ -48,19 +40,56 @@ const shiftDaysIso = (base: Date, delta: number): string => {
   return toIsoDate(dt);
 };
 
+const parseMonthKey = (monthStr: string): Date | null => {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthStr.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  if (mo < 0 || mo > 11) return null;
+  return new Date(y, mo, 1);
+};
+
+const toMonthKey = (dt: Date): string =>
+  `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}`;
+
+const shiftMonthsKey = (base: Date, delta: number): string =>
+  toMonthKey(new Date(base.getFullYear(), base.getMonth() + delta, 1));
+
+interface StaffDatePickerProps {
+  mode?: 'date' | 'month';
+  value: string;
+  onChange: (value: string) => void;
+  size?: 'default' | 'sm';
+  minDate?: string;
+  maxDate?: string;
+  className?: string;
+  disabled?: boolean;
+  'aria-label'?: string;
+}
+
 export default function StaffDatePicker({
+  mode = 'date',
   value,
   onChange,
+  size = 'default',
+  minDate,
+  maxDate,
   className = '',
   disabled = false,
-  'aria-label': ariaLabel = 'Select date',
+  'aria-label': ariaLabel,
 }: StaffDatePickerProps): ReactNode {
+  const isMonthMode = mode === 'month';
+  const resolvedAriaLabel = ariaLabel ?? (isMonthMode ? 'Select month' : 'Select date');
   const { dateLocale } = useStaffPrefs();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<PopPos | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>('days');
-  const [viewYear, setViewYear] = useState<number>(() => (parseIsoDate(value) ?? new Date()).getFullYear());
-  const [viewMonth, setViewMonth] = useState<number>(() => (parseIsoDate(value) ?? new Date()).getMonth());
+  const [viewMode, setViewMode] = useState<ViewMode>(isMonthMode ? 'months' : 'days');
+  const [viewYear, setViewYear] = useState<number>(() =>
+    ((isMonthMode ? parseMonthKey(value) : parseIsoDate(value)) ?? new Date()).getFullYear()
+  );
+  const [viewMonth, setViewMonth] = useState<number>(() =>
+    ((isMonthMode ? parseMonthKey(value) : parseIsoDate(value)) ?? new Date()).getMonth()
+  );
 
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
@@ -68,16 +97,21 @@ export default function StaffDatePicker({
 
   const today = new Date();
   const todayIso = toIsoDate(today);
-  const selectedDate = parseIsoDate(value);
   const yesterdayIso = shiftDaysIso(today, -1);
+  const thisMonthKey = toMonthKey(today);
+  const lastMonthKey = shiftMonthsKey(today, -1);
+  const selectedDate = isMonthMode ? parseMonthKey(value) : parseIsoDate(value);
 
   const displayLabel = selectedDate
-    ? selectedDate.toLocaleDateString(dateLocale || 'en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })
-    : 'Select date';
+    ? selectedDate.toLocaleDateString(
+        dateLocale || 'en-GB',
+        isMonthMode
+          ? { month: 'short', year: 'numeric' }
+          : { day: '2-digit', month: 'short', year: 'numeric' }
+      )
+    : isMonthMode
+      ? 'Select month'
+      : 'Select date';
 
   const computePos = (): PopPos | null => {
     const el = btnRef.current;
@@ -87,7 +121,7 @@ export default function StaffDatePicker({
     const vh = window.innerHeight;
     const pad = 8;
     const width = Math.min(286, vw - pad * 2);
-    const estHeight = 326;
+    const estHeight = isMonthMode ? 276 : 326;
     const isRtl = typeof document !== 'undefined' &&
       (document.dir === 'rtl' || document.body?.classList?.contains('rtl-layout'));
     const preferredLeft = isRtl ? rect.right - width : rect.left;
@@ -103,10 +137,10 @@ export default function StaffDatePicker({
 
   const openPicker = (): void => {
     if (disabled) return;
-    const anchor = parseIsoDate(value) ?? new Date();
+    const anchor = (isMonthMode ? parseMonthKey(value) : parseIsoDate(value)) ?? new Date();
     setViewYear(anchor.getFullYear());
     setViewMonth(anchor.getMonth());
-    setViewMode('days');
+    setViewMode(isMonthMode ? 'months' : 'days');
     setPos(computePos());
     setOpen(true);
   };
@@ -157,7 +191,15 @@ export default function StaffDatePicker({
     }
   };
 
+  const minBound = isMonthMode && minDate ? minDate.slice(0, 7) : minDate;
+  const maxBound = isMonthMode && maxDate ? maxDate.slice(0, 7) : maxDate;
+  const isOutOfRange = (val: string): boolean => {
+    const cmp = isMonthMode ? val.slice(0, 7) : val;
+    return Boolean((minBound && cmp < minBound) || (maxBound && cmp > maxBound));
+  };
+
   const commitDate = (iso: string): void => {
+    if (isOutOfRange(iso)) return;
     onChange(iso);
     setOpen(false);
     btnRef.current?.focus();
@@ -227,12 +269,12 @@ export default function StaffDatePicker({
       <button
         ref={btnRef}
         type="button"
-        className={`staff-select-btn staff-date-btn${open ? ' is-open' : ''}${className ? ` ${className}` : ''}`}
+        className={`staff-select-btn staff-date-btn${size === 'sm' ? ' is-sm' : ''}${open ? ' is-open' : ''}${className ? ` ${className}` : ''}`}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? dialogId : undefined}
-        aria-label={`${ariaLabel}: ${displayLabel}`}
+        aria-label={`${resolvedAriaLabel}: ${displayLabel}`}
         onClick={() => (open ? setOpen(false) : openPicker())}
         onKeyDown={handleTriggerKeyDown}
       >
@@ -277,7 +319,7 @@ export default function StaffDatePicker({
             id={dialogId}
             role="dialog"
             aria-modal="false"
-            aria-label={ariaLabel}
+            aria-label={resolvedAriaLabel}
             className={`staff-date-popover${pos.openUp ? ' is-up' : ''}`}
             style={{ top: pos.top, left: pos.left, width: pos.width }}
           >
@@ -295,8 +337,14 @@ export default function StaffDatePicker({
               <button
                 type="button"
                 className="staff-date-mode-btn"
-                onClick={() => setViewMode(m => (m === 'days' ? 'months' : m === 'months' ? 'years' : 'days'))}
-                title="Switch month/year view"
+                onClick={() =>
+                  setViewMode(m =>
+                    isMonthMode
+                      ? m === 'months' ? 'years' : 'months'
+                      : m === 'days' ? 'months' : m === 'months' ? 'years' : 'days'
+                  )
+                }
+                title={isMonthMode ? 'Switch year view' : 'Switch month/year view'}
               >
                 <span>{headerTitle}</span>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -326,6 +374,7 @@ export default function StaffDatePicker({
                   {dayCells.map(cell => {
                     const isSelected = cell.iso === value;
                     const isToday = cell.iso === todayIso;
+                    const isDisabled = isOutOfRange(cell.iso);
                     const cls = [
                       'staff-date-day',
                       cell.outside ? 'is-outside' : '',
@@ -339,6 +388,7 @@ export default function StaffDatePicker({
                         key={cell.iso}
                         type="button"
                         className={cls}
+                        disabled={isDisabled}
                         onClick={() => commitDate(cell.iso)}
                         aria-label={cell.iso}
                         aria-pressed={isSelected}
@@ -354,15 +404,31 @@ export default function StaffDatePicker({
             {viewMode === 'months' && (
               <div className="staff-date-subgrid">
                 {MONTHS_SHORT.map((lbl, idx) => {
+                  const monthIso = `${viewYear}-${pad2(idx + 1)}`;
                   const isCurrent = selectedDate?.getFullYear() === viewYear && selectedDate?.getMonth() === idx;
+                  const isThisMonth = today.getFullYear() === viewYear && today.getMonth() === idx;
+                  const isDisabled = isMonthMode ? isOutOfRange(monthIso) : false;
+                  const cls = [
+                    'staff-date-subopt',
+                    isThisMonth ? 'is-today' : '',
+                    isCurrent ? 'is-selected' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
                   return (
                     <button
                       key={lbl}
                       type="button"
-                      className={`staff-date-subopt${isCurrent ? ' is-selected' : ''}`}
+                      className={cls}
+                      disabled={isDisabled}
+                      aria-pressed={isMonthMode ? isCurrent : undefined}
                       onClick={() => {
-                        setViewMonth(idx);
-                        setViewMode('days');
+                        if (isMonthMode) {
+                          commitDate(monthIso);
+                        } else {
+                          setViewMonth(idx);
+                          setViewMode('days');
+                        }
                       }}
                     >
                       {lbl}
@@ -394,20 +460,45 @@ export default function StaffDatePicker({
             )}
 
             <div className="staff-date-foot">
-              <button
-                type="button"
-                className={`staff-date-preset${value === yesterdayIso ? ' is-active' : ''}`}
-                onClick={() => commitDate(yesterdayIso)}
-              >
-                Yesterday
-              </button>
-              <button
-                type="button"
-                className={`staff-date-preset is-primary${value === todayIso ? ' is-active' : ''}`}
-                onClick={() => commitDate(todayIso)}
-              >
-                Today
-              </button>
+              {isMonthMode ? (
+                <>
+                  <button
+                    type="button"
+                    className={`staff-date-preset${value === lastMonthKey ? ' is-active' : ''}`}
+                    disabled={isOutOfRange(lastMonthKey)}
+                    onClick={() => commitDate(lastMonthKey)}
+                  >
+                    Last month
+                  </button>
+                  <button
+                    type="button"
+                    className={`staff-date-preset is-primary${value === thisMonthKey ? ' is-active' : ''}`}
+                    disabled={isOutOfRange(thisMonthKey)}
+                    onClick={() => commitDate(thisMonthKey)}
+                  >
+                    This month
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className={`staff-date-preset${value === yesterdayIso ? ' is-active' : ''}`}
+                    disabled={isOutOfRange(yesterdayIso)}
+                    onClick={() => commitDate(yesterdayIso)}
+                  >
+                    Yesterday
+                  </button>
+                  <button
+                    type="button"
+                    className={`staff-date-preset is-primary${value === todayIso ? ' is-active' : ''}`}
+                    disabled={isOutOfRange(todayIso)}
+                    onClick={() => commitDate(todayIso)}
+                  >
+                    Today
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>,

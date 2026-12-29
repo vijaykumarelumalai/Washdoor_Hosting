@@ -35,6 +35,7 @@ export interface Employee {
   branchId: Id;
   shiftId: Id;
   rate: number;
+  joinDate?: string;
   weeklyOff?: number[];
 }
 

@@ -42,6 +42,7 @@ import {
   shiftOf,
   summary,
   todayStr,
+  validateAttendanceMarkDate,
   type HoverCardRect,
 } from './attendanceEngine';
 import {
@@ -58,6 +59,7 @@ import {
 } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
 import StaffSelect from '../staff-management/StaffSelect';
+import StaffDatePicker from '../staff-management/StaffDatePicker';
 
 /* ---------- 1. dashboard ---------- */
 export function Dashboard({ db, onNotify, reload }: ViewProps): ReactNode {
@@ -699,6 +701,27 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  const updateMatrixFilter = (next: MatrixFilters): void => {
+    const safeTo = next.to < next.from ? next.from : next.to;
+    const resolved: MatrixFilters = { ...next, to: safeTo };
+    setDraft(resolved);
+    setApplied(resolved);
+    if (
+      resolved.month !== applied.month ||
+      resolved.from.slice(0, 7) !== applied.from.slice(0, 7) ||
+      safeTo.slice(0, 7) !== applied.to.slice(0, 7)
+    ) {
+      const months = Array.from(
+        new Set(
+          [resolved.month, resolved.from.slice(0, 7), safeTo.slice(0, 7)].filter((m) =>
+            /^\d{4}-\d{2}$/.test(m)
+          )
+        )
+      );
+      if (months.length) void reload?.(months);
+    }
+  };
+
   const handleApplyFilters = (ev: React.FormEvent<HTMLFormElement>): void => {
     ev.preventDefault();
     const safeTo = draft.to < draft.from ? draft.from : draft.to;
@@ -723,6 +746,11 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
       onNotify?.('You are not authorized for bulk attendance marking.');
       return;
     }
+    const bulkDateErr = validateAttendanceMarkDate(undefined, bulkDate, today);
+    if (bulkDateErr) {
+      onNotify?.(bulkDateErr);
+      return;
+    }
     if (isBulkLocked) {
       onNotify?.(`Month ${bulkDate.slice(0, 7)} is locked.`);
       return;
@@ -732,6 +760,18 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
       return Boolean(emp && canMarkEmp(emp));
     });
     if (!eligibleIds.length) return;
+    const preJoinEmps = eligibleIds
+      .map((id) => empOf(db, id))
+      .filter((emp): emp is Employee => Boolean(emp && validateAttendanceMarkDate(emp, bulkDate, today)));
+    if (preJoinEmps.length > 0) {
+      const first = preJoinEmps[0];
+      const msg =
+        preJoinEmps.length === 1
+          ? (validateAttendanceMarkDate(first, bulkDate, today) ?? 'Cannot mark attendance before joining date.')
+          : `Cannot mark attendance before joining date for ${preJoinEmps.length} selected employee(s) (e.g. ${first.name}: ${formatDateDDMMYYYY(first.joinDate ?? '')}).`;
+      onNotify?.(msg);
+      return;
+    }
     const resolvedPart = targetStatus === 'Half-day' ? (part ?? 'First-half') : undefined;
     const labelSuffix = resolvedPart ? ` (${resolvedPart})` : '';
     setBulkSaving(true);
@@ -805,6 +845,11 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
     if (!activeCell || !canEditAttendance || savingCell) return;
     const emp = empOf(db, activeCell.empId);
     if (!emp || !canMarkEmp(emp)) return;
+    const dateErr = validateAttendanceMarkDate(emp, activeCell.date, today);
+    if (dateErr) {
+      onNotify?.(dateErr);
+      return;
+    }
     if (isMonthLocked(db, activeCell.date)) {
       onNotify?.(`Month ${activeCell.date.slice(0, 7)} is locked.`);
       return;
@@ -913,45 +958,43 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
       <Card>
         <form className="att-matrix-toolbar" onSubmit={handleApplyFilters}>
           <Fld label="Month">
-            <input
-              type="month"
+            <StaffDatePicker
+              mode="month"
+              size="sm"
               value={draft.month}
               aria-label="Filter by month"
-              onChange={(e) => {
-                const mVal = e.target.value;
+              onChange={(mVal) => {
                 if (!mVal) return;
                 const [fDate, tDate] = monthRange(`${mVal}-01`);
-                setDraft((prev) => ({ ...prev, month: mVal, from: fDate, to: tDate }));
+                updateMatrixFilter({ ...draft, month: mVal, from: fDate, to: tDate });
               }}
             />
           </Fld>
           <Fld label="From Date">
-            <input
-              type="date"
+            <StaffDatePicker
               value={draft.from}
               aria-label="From date"
-              onChange={(e) => {
-                const v = e.target.value;
-                if (!v) return;
-                setDraft((prev) => ({
-                  ...prev,
+              onChange={(v) => {
+                updateMatrixFilter({
+                  ...draft,
                   from: v,
                   month: v.slice(0, 7),
-                  to: prev.to < v ? v : prev.to,
-                }));
+                  to: draft.to < v ? v : draft.to,
+                });
               }}
             />
           </Fld>
           <Fld label="To Date">
-            <input
-              type="date"
+            <StaffDatePicker
               value={draft.to}
-              min={draft.from}
+              minDate={draft.from}
               aria-label="To date"
-              onChange={(e) => {
-                const v = e.target.value;
-                if (!v) return;
-                setDraft((prev) => ({ ...prev, to: v, from: prev.from > v ? v : prev.from }));
+              onChange={(v) => {
+                updateMatrixFilter({
+                  ...draft,
+                  to: v,
+                  from: draft.from > v ? v : draft.from,
+                });
               }}
             />
           </Fld>
@@ -959,10 +1002,7 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
             <StaffSelect
               value={draft.branch}
               aria-label="Filter by branch"
-              onChange={(v) => {
-                setDraft((prev) => ({ ...prev, branch: v }));
-                setApplied((prev) => ({ ...prev, branch: v }));
-              }}
+              onChange={(v) => updateMatrixFilter({ ...draft, branch: v })}
               options={[
                 { value: '', label: 'All branches' },
                 ...permittedBranches.map((b) => ({ value: b.id, label: b.name })),
@@ -973,10 +1013,7 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
             <StaffSelect
               value={draft.status}
               aria-label="Filter by attendance status"
-              onChange={(v) => {
-                setDraft((prev) => ({ ...prev, status: v }));
-                setApplied((prev) => ({ ...prev, status: v }));
-              }}
+              onChange={(v) => updateMatrixFilter({ ...draft, status: v })}
               options={[
                 { value: '', label: 'All statuses' },
                 { value: 'Present', label: 'Present' },
@@ -993,7 +1030,7 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
               <input
                 type="search"
                 value={draft.search}
-                onChange={(e) => setDraft((prev) => ({ ...prev, search: e.target.value }))}
+                onChange={(e) => updateMatrixFilter({ ...draft, search: e.target.value })}
                 placeholder="Search by ID or name"
                 aria-label="Search employees by ID or name"
               />
@@ -1012,222 +1049,232 @@ export function Daily({ db, onNotify, reload, mergeRecords }: ViewProps): ReactN
           </div>
         </form>
 
-        <div className="att-legend-bar" aria-label="Attendance status legend">
-          <span className="att-legend-lbl">Legend:</span>
-          <span className="att-leg-pill present">
-            <strong>X</strong> Present
-          </span>
-          <span className="att-leg-pill absent">
-            <strong>A</strong> Absent
-          </span>
-          <span className="att-leg-pill half">
-            <strong>/</strong> Half-day
-          </span>
-          <span className="att-leg-pill empty">
-            <strong>—</strong> No Entry
-          </span>
-        </div>
-
-        {canBulkMark && (
-          <div className="att-bulk-bar">
-            <label className="att-check-all">
-              <input
-                type="checkbox"
-                checked={
-                  markableRowIds.length > 0 &&
-                  markableRowIds.every((id) => activeSelected.includes(id))
-                }
-                onChange={(e) => setSelected(e.target.checked ? markableRowIds : [])}
-              />
-              <span>Select all ({activeSelected.length} selected)</span>
-            </label>
-            <div className="att-inline">
-              <label className="att-bulk-date">
-                <span>Date</span>
-                <input
-                  type="date"
-                  value={bulkDate}
-                  onChange={(e) => setBulkDate(e.target.value)}
-                  aria-label="Bulk attendance date"
-                />
-              </label>
-              <button
-                type="button"
-                className="mini"
-                disabled={!activeSelected.length || isBulkLocked || bulkSaving}
-                onClick={() => handleBulkMark('Present')}
-              >
-                Mark Present
-              </button>
-              <button
-                type="button"
-                className="mini"
-                disabled={!activeSelected.length || isBulkLocked || bulkSaving}
-                onClick={() => handleBulkMark('Absent')}
-              >
-                Mark Absent
-              </button>
-              <button
-                type="button"
-                className="mini"
-                disabled={!activeSelected.length || isBulkLocked || bulkSaving}
-                onClick={() => handleBulkMark('Half-day', 'First-half')}
-              >
-                First Half
-              </button>
-              <button
-                type="button"
-                className="mini"
-                disabled={!activeSelected.length || isBulkLocked || bulkSaving}
-                onClick={() => handleBulkMark('Half-day', 'Second-half')}
-              >
-                Second Half
-              </button>
-            </div>
-          </div>
-        )}
-
-        <Tbl
-          key={`${applied.from}-${applied.to}-${applied.branch}-${applied.status}-${applied.search}-${resetCount}`}
-          className={`att-matrix${canEditAttendance ? '' : ' att-matrix-ro'}`}
-          head={matrixHead}
-          visibleIndices={matrixCols.visibleIndices}
-          tableStyle={matrixTableStyle}
-          colClassName={(colIdx, label) => {
-            if (colIdx >= dateStartIdx) return 'att-mdate-col';
-            if (canEditAttendance && colIdx === 0) return 'att-mchk-col';
-            if (label === 'Employee') return 'att-mname-col';
-            return 'att-mmeta-col';
-          }}
-          renderHead={(label, colIdx) => {
-            if (colIdx < dateStartIdx) return label;
-            const isoDate = dates[colIdx - dateStartIdx];
-            if (!isoDate) return label;
-            const { day, weekday } = formatMatrixDateHeader(isoDate);
-            return (
-              <span className="att-mdate-hdr" title={label}>
-                <strong>{day}</strong>
-                <small>{weekday}</small>
+        <div className={`att-matrix-sheet${activeSelected.length > 0 ? ' is-selected' : ''}`}>
+          <div className="att-matrix-sheet-head">
+            <div className="att-legend-bar" aria-label="Attendance status legend">
+              <span className="att-legend-lbl">Legend:</span>
+              <span className="att-leg-pill present">
+                <strong>X</strong> Present
               </span>
-            );
-          }}
-          empty="No employees match the selected filters."
-          rows={filteredEmps.map((e) => {
-            const rowPermitted = canEditAttendance && canMarkEmp(e);
-            const empPeriod = summary(db, e, applied.from, applied.to);
-            const refDate =
-              applied.from === applied.to
-                ? applied.from
-                : today >= applied.from && today <= applied.to
-                  ? today
-                  : applied.to;
-            const refDay = dayStatus(db, e, refDate);
-            // Do not auto-mark unmarked employees as Absent; only explicit records/leaves/holidays/week-offs carry a status.
-            const rowStatusLabel =
-              !refDay.rec && refDay.label === 'Absent' ? 'No Entry' : refDay.label;
-            const empShift = shiftOf(db, e);
-            const empReqMin = requiredShiftMinutes(db, e);
-            const dateCells = dates.map((d) => {
-              const cell = getMatrixCellStatus(db, e, d, today);
-              const isSelectedCell = activeCell?.empId === e.id && activeCell?.date === d;
-              const rec = cell.detail.rec;
-              const hasPunch = Boolean(rec?.in && rec?.out);
-              const perf =
-                cell.tone === 'present' && hasPunch && rec
-                  ? performanceFor(calc(rec, empShift, db.settings).worked, empReqMin, true)
-                  : null;
-              const perfCls = perf && perf.status !== 'none' ? ` att-perf-${perf.status}` : '';
-              const isHoverTarget = hoverCell?.empId === e.id && hoverCell?.date === d;
+              <span className="att-leg-pill absent">
+                <strong>A</strong> Absent
+              </span>
+              <span className="att-leg-pill half">
+                <strong>/</strong> Half-day
+              </span>
+              <span className="att-leg-pill empty">
+                <strong>—</strong> No Entry
+              </span>
+            </div>
+
+            {canBulkMark && (
+              <div className="att-bulk-bar">
+                <label className="att-check-all">
+                  <input
+                    ref={(el) => {
+                      if (el) {
+                        el.indeterminate =
+                          activeSelected.length > 0 && activeSelected.length < markableRowIds.length;
+                      }
+                    }}
+                    type="checkbox"
+                    checked={
+                      markableRowIds.length > 0 &&
+                      markableRowIds.every((id) => activeSelected.includes(id))
+                    }
+                    onChange={(e) => setSelected(e.target.checked ? markableRowIds : [])}
+                  />
+                  <span>Select all ({activeSelected.length} selected)</span>
+                </label>
+                <div className="att-inline att-bulk-controls">
+                  <div className="att-bulk-date">
+                    <span>Date</span>
+                    <StaffDatePicker
+                      size="sm"
+                      value={bulkDate}
+                      onChange={setBulkDate}
+                      aria-label="Bulk attendance date"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="mini att-bulk-btn is-present"
+                    disabled={!activeSelected.length || isBulkLocked || bulkSaving}
+                    onClick={() => handleBulkMark('Present')}
+                  >
+                    Mark Present
+                  </button>
+                  <button
+                    type="button"
+                    className="mini att-bulk-btn is-absent"
+                    disabled={!activeSelected.length || isBulkLocked || bulkSaving}
+                    onClick={() => handleBulkMark('Absent')}
+                  >
+                    Mark Absent
+                  </button>
+                  <button
+                    type="button"
+                    className="mini att-bulk-btn is-half"
+                    disabled={!activeSelected.length || isBulkLocked || bulkSaving}
+                    onClick={() => handleBulkMark('Half-day', 'First-half')}
+                  >
+                    First Half
+                  </button>
+                  <button
+                    type="button"
+                    className="mini att-bulk-btn is-half"
+                    disabled={!activeSelected.length || isBulkLocked || bulkSaving}
+                    onClick={() => handleBulkMark('Half-day', 'Second-half')}
+                  >
+                    Second Half
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <Tbl
+            key={`${applied.from}-${applied.to}-${applied.branch}-${applied.status}-${applied.search}-${resetCount}`}
+            className={`att-matrix${canEditAttendance ? '' : ' att-matrix-ro'}`}
+            head={matrixHead}
+            visibleIndices={matrixCols.visibleIndices}
+            tableStyle={matrixTableStyle}
+            colClassName={(colIdx, label) => {
+              if (colIdx >= dateStartIdx) return 'att-mdate-col';
+              if (canEditAttendance && colIdx === 0) return 'att-mchk-col';
+              if (label === 'Employee') return 'att-mname-col';
+              return 'att-mmeta-col';
+            }}
+            renderHead={(label, colIdx) => {
+              if (colIdx < dateStartIdx) return label;
+              const isoDate = dates[colIdx - dateStartIdx];
+              if (!isoDate) return label;
+              const { day, weekday } = formatMatrixDateHeader(isoDate);
               return (
-                <button
-                  key={`${e.id}-${d}`}
-                  type="button"
-                  className={`att-mcell t-${cell.tone}${perfCls}${isSelectedCell || isHoverTarget ? ' active' : ''}`}
-                  onPointerDown={(ev) => {
-                    lastPointerTypeRef.current = ev.pointerType || 'mouse';
-                  }}
-                  onMouseEnter={(ev) => {
-                    if (lastPointerTypeRef.current === 'touch') return;
-                    clearHoverHideTimer();
-                    showHoverForElement(ev.currentTarget, e.id, d, false);
-                  }}
-                  onMouseLeave={() => {
-                    if (lastPointerTypeRef.current === 'touch') return;
-                    clearHoverHideTimer();
-                    hoverHideTimerRef.current = window.setTimeout(() => {
+                <span className="att-mdate-hdr" title={label}>
+                  <strong>{day}</strong>
+                  <small>{weekday}</small>
+                </span>
+              );
+            }}
+            empty="No employees match the selected filters."
+            rows={filteredEmps.map((e) => {
+              const rowPermitted = canEditAttendance && canMarkEmp(e);
+              const empPeriod = summary(db, e, applied.from, applied.to);
+              const refDate =
+                applied.from === applied.to
+                  ? applied.from
+                  : today >= applied.from && today <= applied.to
+                    ? today
+                    : applied.to;
+              const refDay = dayStatus(db, e, refDate);
+              // Do not auto-mark unmarked employees as Absent; only explicit records/leaves/holidays/week-offs carry a status.
+              const rowStatusLabel =
+                !refDay.rec && refDay.label === 'Absent' ? 'No Entry' : refDay.label;
+              const empShift = shiftOf(db, e);
+              const empReqMin = requiredShiftMinutes(db, e);
+              const dateCells = dates.map((d) => {
+                const cell = getMatrixCellStatus(db, e, d, today);
+                const isSelectedCell = activeCell?.empId === e.id && activeCell?.date === d;
+                const rec = cell.detail.rec;
+                const hasPunch = Boolean(rec?.in && rec?.out);
+                const perf =
+                  cell.tone === 'present' && hasPunch && rec
+                    ? performanceFor(calc(rec, empShift, db.settings).worked, empReqMin, true)
+                    : null;
+                const perfCls = perf && perf.status !== 'none' ? ` att-perf-${perf.status}` : '';
+                const isHoverTarget = hoverCell?.empId === e.id && hoverCell?.date === d;
+                return (
+                  <button
+                    key={`${e.id}-${d}`}
+                    type="button"
+                    className={`att-mcell t-${cell.tone}${perfCls}${isSelectedCell || isHoverTarget ? ' active' : ''}`}
+                    onPointerDown={(ev) => {
+                      lastPointerTypeRef.current = ev.pointerType || 'mouse';
+                    }}
+                    onMouseEnter={(ev) => {
+                      if (lastPointerTypeRef.current === 'touch') return;
+                      clearHoverHideTimer();
+                      showHoverForElement(ev.currentTarget, e.id, d, false);
+                    }}
+                    onMouseLeave={() => {
+                      if (lastPointerTypeRef.current === 'touch') return;
+                      clearHoverHideTimer();
+                      hoverHideTimerRef.current = window.setTimeout(() => {
+                        setHoverCell((cur) =>
+                          cur?.empId === e.id && cur?.date === d && !cur.touchPreview ? null : cur
+                        );
+                      }, 60);
+                    }}
+                    onFocus={(ev) => {
+                      if (lastPointerTypeRef.current === 'touch') return;
+                      clearHoverHideTimer();
+                      showHoverForElement(ev.currentTarget, e.id, d, false);
+                    }}
+                    onBlur={() => {
+                      clearHoverHideTimer();
                       setHoverCell((cur) =>
                         cur?.empId === e.id && cur?.date === d && !cur.touchPreview ? null : cur
                       );
-                    }, 60);
-                  }}
-                  onFocus={(ev) => {
-                    if (lastPointerTypeRef.current === 'touch') return;
-                    clearHoverHideTimer();
-                    showHoverForElement(ev.currentTarget, e.id, d, false);
-                  }}
-                  onBlur={() => {
-                    clearHoverHideTimer();
-                    setHoverCell((cur) =>
-                      cur?.empId === e.id && cur?.date === d && !cur.touchPreview ? null : cur
-                    );
-                  }}
-                  onClick={(ev) => {
-                    if (lastPointerTypeRef.current === 'touch') {
-                      const alreadyPreviewing =
-                        hoverCell?.empId === e.id &&
-                        hoverCell?.date === d &&
-                        hoverCell.touchPreview;
-                      if (!alreadyPreviewing) {
-                        showHoverForElement(ev.currentTarget, e.id, d, true);
-                        return;
+                    }}
+                    onClick={(ev) => {
+                      if (lastPointerTypeRef.current === 'touch') {
+                        const alreadyPreviewing =
+                          hoverCell?.empId === e.id &&
+                          hoverCell?.date === d &&
+                          hoverCell.touchPreview;
+                        if (!alreadyPreviewing) {
+                          showHoverForElement(ev.currentTarget, e.id, d, true);
+                          return;
+                        }
                       }
-                    }
-                    setHoverCell(null);
-                    openCellDetail(e.id, d);
-                  }}
-                  aria-label={`${e.name} (${e.code?.trim() || e.id}), ${formatDateDDMMYYYY(d)}: ${cell.status}`}
+                      setHoverCell(null);
+                      openCellDetail(e.id, d);
+                    }}
+                    aria-label={`${e.name} (${e.code?.trim() || e.id}), ${formatDateDDMMYYYY(d)}: ${cell.status}`}
+                  >
+                    {!applied.status || cell.status === applied.status ? cell.symbol : ''}
+                  </button>
+                );
+              });
+              const baseCells: ReactNode[] = [
+                <span
+                  key={`${e.id}-emp`}
+                  className="att-emp-cell"
+                  data-emp-id={e.code?.trim() || e.id}
                 >
-                  {!applied.status || cell.status === applied.status ? cell.symbol : ''}
-                </button>
-              );
-            });
-            const baseCells: ReactNode[] = [
-              <span
-                key={`${e.id}-emp`}
-                className="att-emp-cell"
-                data-emp-id={e.code?.trim() || e.id}
-              >
-                <strong>{e.name}</strong>
-                <span>{e.dept}</span>
-              </span>,
-              <span key={`${e.id}-branch`} className="att-matrix-text">
-                {branchName(db, e.branchId)}
-              </span>,
-              <span key={`${e.id}-shift`} className="att-matrix-text">
-                {shiftOf(db, e).name}
-              </span>,
-              <span key={`${e.id}-status`} className="att-matrix-text">
-                <Badge t={rowStatusLabel} />
-              </span>,
-              <span key={`${e.id}-hours`} className="att-matrix-text num">
-                {empPeriod.worked > 0 ? hm(empPeriod.worked) : '-'}
-              </span>,
-              ...dateCells,
-            ];
-            if (!canEditAttendance) return baseCells;
-            return [
-              <input
-                key={`${e.id}-chk`}
-                type="checkbox"
-                disabled={!rowPermitted}
-                checked={rowPermitted && activeSelected.includes(e.id)}
-                onChange={() => toggleSelect(e.id)}
-                aria-label={`Select ${e.name}`}
-              />,
-              ...baseCells,
-            ];
-          })}
-        />
+                  <strong>{e.name}</strong>
+                  <span>{e.dept}</span>
+                </span>,
+                <span key={`${e.id}-branch`} className="att-matrix-text">
+                  {branchName(db, e.branchId)}
+                </span>,
+                <span key={`${e.id}-shift`} className="att-matrix-text">
+                  {shiftOf(db, e).name}
+                </span>,
+                <span key={`${e.id}-status`} className="att-matrix-text">
+                  <Badge t={rowStatusLabel} />
+                </span>,
+                <span key={`${e.id}-hours`} className="att-matrix-text num">
+                  {empPeriod.worked > 0 ? hm(empPeriod.worked) : '-'}
+                </span>,
+                ...dateCells,
+              ];
+              if (!canEditAttendance) return baseCells;
+              return [
+                <input
+                  key={`${e.id}-chk`}
+                  type="checkbox"
+                  disabled={!rowPermitted}
+                  checked={rowPermitted && activeSelected.includes(e.id)}
+                  onChange={() => toggleSelect(e.id)}
+                  aria-label={`Select ${e.name}`}
+                />,
+                ...baseCells,
+              ];
+            })}
+          />
+        </div>
       </Card>
 
       {hoverCell && hoverEmp && hoverMatrixCell && hoverShift && !activeCell && (

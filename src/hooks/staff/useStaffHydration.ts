@@ -38,6 +38,30 @@ interface EmployeeDetails {
   documents: StaffHydration['documents'];
 }
 
+interface SharedHydrationCache {
+  details: Record<string, EmployeeDetails>;
+  sig: string;
+  hydratedAt: number;
+}
+
+const HYDRATION_TTL_MS = 15000;
+let sharedHydrationCache: SharedHydrationCache | null = null;
+let inFlightHydration: {
+  key: string;
+  promise: Promise<{ storeList: StoreOption[]; next: Record<string, EmployeeDetails> }>;
+} | null = null;
+const detailListeners = new Set<(next: Record<string, EmployeeDetails>) => void>();
+
+function publishSharedDetails(next: Record<string, EmployeeDetails>, sig: string): void {
+  sharedHydrationCache = { details: next, sig, hydratedAt: Date.now() };
+  detailListeners.forEach(listener => listener(next));
+}
+
+function clearSharedDetails(): void {
+  sharedHydrationCache = null;
+  inFlightHydration = null;
+}
+
 async function withFreshLists(h: StaffHydration): Promise<StaffHydration> {
   const [departments, designations] = await Promise.all([listAllDepartments(), listAllStaffDesignations()]);
   return { ...h, departments, designations };
@@ -61,11 +85,20 @@ export function useStaffHydration(): {
   const departmentsHook = useDepartments();
   const designationsHook = useStaffDesignations();
   const [stores, setStores] = useState<StoreOption[]>(() => getSharedStores());
-  const [details, setDetails] = useState<Record<string, EmployeeDetails>>({});
-  const [loading, setLoading] = useState(true);
+  const [details, setDetails] = useState<Record<string, EmployeeDetails>>(() => sharedHydrationCache?.details ?? {});
+  const [loading, setLoading] = useState(() => sharedHydrationCache === null);
   const [error, setError] = useState('');
 
   useEffect(() => subscribeStores(setStores), []);
+
+  useEffect(() => {
+    if (sharedHydrationCache) setDetails(sharedHydrationCache.details);
+    const listener = (next: Record<string, EmployeeDetails>): void => setDetails(next);
+    detailListeners.add(listener);
+    return () => {
+      detailListeners.delete(listener);
+    };
+  }, []);
 
   const baseHydration = useMemo<StaffHydration>(
     () => ({
@@ -124,6 +157,10 @@ export function useStaffHydration(): {
   } = designationsHook;
 
   const reload = useCallback(async (): Promise<void> => {
+    if (sharedHydrationCache) {
+      sharedHydrationCache = { ...sharedHydrationCache, hydratedAt: 0 };
+    }
+    inFlightHydration = null;
     await Promise.all([
       reloadEmployees(),
       reloadDepartments(),
@@ -138,6 +175,7 @@ export function useStaffHydration(): {
         if (!cancelled) {
           setLoading(authLoading);
           if (!authLoading && !isAuthenticated) {
+            clearSharedDetails();
             setStores([]);
             setDetails({});
           }
@@ -145,28 +183,61 @@ export function useStaffHydration(): {
         return;
       }
       if (employeesLoading || departmentsLoading || designationsLoading) return;
-      setLoading(true);
+      const empKey = employees.map(employee => employee.id).sort().join('|');
+      const cachedStores = getSharedStores();
+      const isFresh =
+        sharedHydrationCache !== null &&
+        sharedHydrationCache.sig === empKey &&
+        Date.now() - sharedHydrationCache.hydratedAt < HYDRATION_TTL_MS &&
+        cachedStores.length > 0;
+      if (isFresh && sharedHydrationCache) {
+        if (!cancelled) {
+          setStores(cachedStores);
+          setDetails(sharedHydrationCache.details);
+          setError(employeesError || departmentsError || designationsError);
+          setLoading(false);
+        }
+        return;
+      }
+      if (sharedHydrationCache === null) setLoading(true);
       try {
-        const storeList = await listStores();
-        const next: Record<string, EmployeeDetails> = {};
-        await Promise.all(
-          employees.map(async employee => {
-            const [compensation, pf, esi, documents] = await Promise.all([
-              getCompensation(employee.id).catch(() => undefined),
-              getPfProfile(employee.id).catch(() => undefined),
-              getEsiProfile(employee.id).catch(() => undefined),
-              documentsFor(employee.id),
+        if (!inFlightHydration || inFlightHydration.key !== empKey) {
+          const req = (async () => {
+            const [storeList, entries] = await Promise.all([
+              listStores().catch((storeErr: unknown) => {
+                const existingStores = getSharedStores();
+                if (existingStores.length > 0) return existingStores;
+                throw storeErr;
+              }),
+              Promise.all(
+                employees.map(async employee => {
+                  const [compensation, pf, esi, documents] = await Promise.all([
+                    getCompensation(employee.id).catch(() => undefined),
+                    getPfProfile(employee.id).catch(() => undefined),
+                    getEsiProfile(employee.id).catch(() => undefined),
+                    documentsFor(employee.id).catch(() => []),
+                  ]);
+                  return [employee.id, { compensation, pf, esi, documents }] as const;
+                }),
+              ),
             ]);
-            next[employee.id] = { compensation, pf, esi, documents };
-          }),
-        );
+            const next: Record<string, EmployeeDetails> = Object.fromEntries(entries);
+            return { storeList, next };
+          })();
+          const tracked = req.finally(() => {
+            if (inFlightHydration?.promise === tracked) inFlightHydration = null;
+          });
+          inFlightHydration = { key: empKey, promise: tracked };
+        }
+        const { storeList, next } = await inFlightHydration.promise;
+        publishSharedDetails(next, empKey);
         if (!cancelled) {
           setStores(storeList);
           setDetails(next);
           setError(employeesError || departmentsError || designationsError);
         }
       } catch (caught) {
-        if (!cancelled) setError(staffErrorMessage(caught));
+        if (!cancelled) setError(employeesError || staffErrorMessage(caught));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -217,6 +288,7 @@ export function useStaffHydration(): {
             .map(document => createDocument(employee.id, toDocumentRequest(document))),
         );
         await reload();
+        window.dispatchEvent(new Event('washdoor:staff-changed'));
         return toStaffMember(employee, {
           ...hydration,
           compensation,
@@ -332,6 +404,7 @@ export function useStaffHydration(): {
       }
       await Promise.all(promises);
       await reload();
+      window.dispatchEvent(new Event('washdoor:staff-changed'));
       const refreshedDocs = changes.documents ? await listDocuments(id).catch(() => hydration.documents ?? []) : hydration.documents;
       return toStaffMember(employee, { ...hydration, compensation: latestComp ?? hydration.compensation, pf: latestPf ?? hydration.pf, esi: latestEsi ?? hydration.esi, documents: refreshedDocs });
     },

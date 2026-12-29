@@ -15,7 +15,9 @@ import type {
   UpdateEmployeeStatusRequest,
 } from '@/types/employee.types';
 import { listDocuments } from '@/services/employeeDocumentService';
-import { staffErrorMessage } from './staffHookUtils';
+import { createSharedListCache, staffErrorMessage } from './staffHookUtils';
+
+const defaultEmployeesCache = createSharedListCache<EmployeeDto>();
 
 export function useEmployees(filters: EmployeeListFilters = {}): {
   employees: EmployeeDto[];
@@ -29,33 +31,63 @@ export function useEmployees(filters: EmployeeListFilters = {}): {
   documentsFor: (employeeId: string) => Promise<Awaited<ReturnType<typeof listDocuments>>>;
 } {
   const { isAuthenticated, loading: authLoading } = useAuth();
-  const [employees, setEmployees] = useState<EmployeeDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const filterKey = JSON.stringify(filters);
+  const isDefaultQuery = filterKey === '{}';
+
+  const [employees, setEmployees] = useState<EmployeeDto[]>(() =>
+    isDefaultQuery ? (defaultEmployeesCache.get() ?? []) : [],
+  );
+  const [loading, setLoading] = useState<boolean>(() =>
+    !(isDefaultQuery && defaultEmployeesCache.get() !== null),
+  );
   const [error, setError] = useState('');
 
-  const filterKey = JSON.stringify(filters);
+  useEffect(() => {
+    if (!isDefaultQuery) return undefined;
+    const cached = defaultEmployeesCache.get();
+    if (cached !== null) {
+      setEmployees(cached);
+      setLoading(false);
+    }
+    return defaultEmployeesCache.subscribe((next) => {
+      setEmployees(next);
+      setLoading(false);
+    });
+  }, [isDefaultQuery]);
 
-  const reload = useCallback(async (): Promise<void> => {
+  const fetchEmployees = useCallback(async (force = false): Promise<void> => {
     if (authLoading || !isAuthenticated) {
       setLoading(authLoading);
-      if (!authLoading && !isAuthenticated) setEmployees([]);
+      if (!authLoading && !isAuthenticated) {
+        defaultEmployeesCache.clear();
+        setEmployees([]);
+      }
       return;
     }
-    setLoading(true);
+    const parsedFilters = JSON.parse(filterKey) as EmployeeListFilters;
+    const hasCached = isDefaultQuery && defaultEmployeesCache.get() !== null;
+    if (!hasCached) setLoading(true);
     try {
-      setEmployees(await listAllEmployees(JSON.parse(filterKey) as EmployeeListFilters));
+      const next = isDefaultQuery
+        ? await defaultEmployeesCache.load(() => listAllEmployees(parsedFilters), force)
+        : await listAllEmployees(parsedFilters);
+      setEmployees(next);
       setError('');
     } catch (caught) {
       setError(staffErrorMessage(caught));
-      setEmployees([]);
+      if (!hasCached) setEmployees([]);
     } finally {
       setLoading(false);
     }
-  }, [authLoading, filterKey, isAuthenticated]);
+  }, [authLoading, filterKey, isAuthenticated, isDefaultQuery]);
+
+  const reload = useCallback(async (): Promise<void> => {
+    await fetchEmployees(true);
+  }, [fetchEmployees]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void fetchEmployees(false);
+  }, [fetchEmployees]);
 
   const documentsFor = useCallback(
     async (employeeId: string): Promise<Awaited<ReturnType<typeof listDocuments>>> => listDocuments(employeeId),

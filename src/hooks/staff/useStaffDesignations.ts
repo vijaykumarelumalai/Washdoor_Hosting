@@ -11,7 +11,9 @@ import type {
   StaffDesignationDto,
   UpdateStaffDesignationRequest,
 } from '@/types/staffDesignation.types';
-import { staffErrorMessage } from './staffHookUtils';
+import { createSharedListCache, staffErrorMessage } from './staffHookUtils';
+
+const designationsCache = createSharedListCache<StaffDesignationDto>();
 
 export function useStaffDesignations(): {
   designations: StaffDesignationDto[];
@@ -23,31 +25,52 @@ export function useStaffDesignations(): {
   remove: (id: string) => Promise<void>;
 } {
   const { isAuthenticated, loading: authLoading } = useAuth();
-  const [designations, setDesignations] = useState<StaffDesignationDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [designations, setDesignations] = useState<StaffDesignationDto[]>(() => designationsCache.get() ?? []);
+  const [loading, setLoading] = useState<boolean>(() => designationsCache.get() === null);
   const [error, setError] = useState('');
 
-  const reload = useCallback(async (): Promise<void> => {
+  useEffect(() => {
+    const cached = designationsCache.get();
+    if (cached !== null) {
+      setDesignations(cached);
+      setLoading(false);
+    }
+    return designationsCache.subscribe((next) => {
+      setDesignations(next);
+      setLoading(false);
+    });
+  }, []);
+
+  const fetchDesignations = useCallback(async (force = false): Promise<void> => {
     if (authLoading || !isAuthenticated) {
       setLoading(authLoading);
-      if (!authLoading && !isAuthenticated) setDesignations([]);
+      if (!authLoading && !isAuthenticated) {
+        designationsCache.clear();
+        setDesignations([]);
+      }
       return;
     }
-    setLoading(true);
+    const hasCached = designationsCache.get() !== null;
+    if (!hasCached) setLoading(true);
     try {
-      setDesignations(await listAllStaffDesignations());
+      const next = await designationsCache.load(listAllStaffDesignations, force);
+      setDesignations(next);
       setError('');
     } catch (caught) {
       setError(staffErrorMessage(caught));
-      setDesignations([]);
+      if (!hasCached) setDesignations([]);
     } finally {
       setLoading(false);
     }
   }, [authLoading, isAuthenticated]);
 
+  const reload = useCallback(async (): Promise<void> => {
+    await fetchDesignations(true);
+  }, [fetchDesignations]);
+
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void fetchDesignations(false);
+  }, [fetchDesignations]);
 
   return {
     designations,

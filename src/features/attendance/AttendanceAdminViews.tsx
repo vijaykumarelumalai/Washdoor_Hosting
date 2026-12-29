@@ -59,8 +59,9 @@ import {
   uid,
   formatDateDDMMYYYY,
 } from './attendanceEngine';
-import { Approve, Badge, Card, EmpSelect, ExportBar, Fld, Icon, Tbl } from './attendanceUi';
+import { Approve, Badge, Card, EmpSelect, ExportBar, Fld, Icon, Stat, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
+import StaffDatePicker from '../staff-management/StaffDatePicker';
 
 /* ---------- 6. weekly off and holidays ---------- */
 export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
@@ -442,6 +443,35 @@ export function Overtime({ db, onNotify, reload }: ViewProps): ReactNode {
   return (
     <>
       {/* Summary stat cards temporarily commented out
+      <div className="att-filter-bar staff-branch-toolbar">
+        <div className="staff-branch-toolbar-info">
+          <Icon name="branches" size={16} />
+          <div>
+            <strong>Branch &amp; Department Attendance</strong>
+            <p className="att-note" style={{ margin: 0 }}>
+              Select a date to compare branch-wise and department-wise attendance.
+            </p>
+          </div>
+        </div>
+        <div className="att-inline">
+          <Fld label="Attendance Date">
+            <StaffDatePicker
+              size="sm"
+              className="no-print"
+              value={date}
+              maxDate={today}
+              onChange={handleDateChange}
+              aria-label="Attendance date for branch summary"
+            />
+          </Fld>
+          {date !== today && (
+            <button type="button" className="mini cancel" onClick={() => handleDateChange(today)}>
+              Today
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="att-stats">
         <Stat label="Overtime logged" value={hm(allRows.reduce((a, x) => a + x.ot, 0))} icon={<Icon name="overtime" size={18} />} />
         <Stat label="Approved" value={hm(ap.reduce((a, x) => a + x.ot, 0))} tone="ok" icon={<Icon name="check" size={18} />} />
@@ -534,10 +564,18 @@ export function Overtime({ db, onNotify, reload }: ViewProps): ReactNode {
 }
 
 /* ---------- 8. branches ---------- */
-export function Branches({ db }: ViewProps): ReactNode {
-  const [date, setDate] = useState(todayStr());
+export function Branches({ db, reload }: ViewProps): ReactNode {
+  const today = todayStr();
+  const [date, setDate] = useState(today);
   const [branchSummaryApi, setBranchSummaryApi] = useState<Record<string, { present: number; absent: number; late: number; total: number }>>({});
   const [deptSummaryApi, setDeptSummaryApi] = useState<Record<string, { present: number; absent: number; late: number; total: number }>>({});
+
+  const handleDateChange = (nextDate: string): void => {
+    setDate(nextDate);
+    if (nextDate.slice(0, 7) !== date.slice(0, 7)) {
+      void reload?.([nextDate.slice(0, 7)]);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -566,7 +604,10 @@ export function Branches({ db }: ViewProps): ReactNode {
     };
   }, [date, db.records.length]);
 
-  const stat = (list: typeof db.employees, apiRow?: { present: number; absent: number; late: number; total: number }): (string | number)[] => {
+  const computeStats = (
+    list: typeof db.employees,
+    apiRow?: { present: number; absent: number; late: number; total: number },
+  ): { total: number; pres: number; half: number; late: number; absent: number; leave: number; pctNum: number } => {
     const s = list.map(e => dayStatus(db, e, date).label);
     const c = (...l: string[]): number => s.filter(x => l.includes(x)).length;
     const total = apiRow ? apiRow.total : list.length;
@@ -574,24 +615,102 @@ export function Branches({ db }: ViewProps): ReactNode {
     const half = c('Half-day');
     const late = apiRow ? apiRow.late : c('Late');
     const absent = apiRow ? apiRow.absent : c('Absent');
-    const pct = total ? `${Math.round(((pres + half * 0.5) / total) * 100)}%` : '0%';
-    return [total, pres, half, late, absent, c('Leave'), pct];
+    const leave = c('Leave');
+    const pctNum = total ? Math.round(((pres + half * 0.5) / total) * 100) : 0;
+    return { total, pres, half, late, absent, leave, pctNum };
   };
-  const depts = [...new Set(db.employees.map(e => e.dept))];
+
+  const renderSummaryCells = (
+    name: string,
+    stats: ReturnType<typeof computeStats>,
+  ): ReactNode[] => {
+    const pctCls =
+      stats.pctNum >= 80 ? 'is-active' : stats.pctNum >= 50 ? 'is-leave' : stats.pctNum > 0 ? 'is-probation' : 'is-inactive';
+    return [
+      <strong className="staff-grid-strong" key={`${name}-lbl`}>{name}</strong>,
+      <span className="staff-grid-chip is-count" key={`${name}-tot`}>{stats.total}</span>,
+      <span className={`att-badge ${stats.pres > 0 ? 't-present' : 't-leave'}`} key={`${name}-pres`}>{stats.pres}</span>,
+      stats.half > 0 ? <span className="att-badge t-pending" key={`${name}-half`}>{stats.half}</span> : <span className="att-mut" key={`${name}-half`}>0</span>,
+      stats.late > 0 ? <span className="att-badge t-pending" key={`${name}-late`}>{stats.late}</span> : <span className="att-mut" key={`${name}-late`}>0</span>,
+      stats.absent > 0 ? <span className="att-badge t-absent" key={`${name}-abs`}>{stats.absent}</span> : <span className="att-mut" key={`${name}-abs`}>0</span>,
+      stats.leave > 0 ? <span className="att-badge t-leave" key={`${name}-lv`}>{stats.leave}</span> : <span className="att-mut" key={`${name}-lv`}>0</span>,
+      <div className="staff-grid-progress" key={`${name}-pct`}>
+        <div className="staff-grid-progress-track">
+          <div className={`staff-grid-progress-fill ${pctCls}`} style={{ width: `${Math.min(100, stats.pctNum)}%` }} />
+        </div>
+        <span className="staff-grid-mono">{stats.pctNum}%</span>
+      </div>,
+    ];
+  };
+
+  const toExportRow = (name: string, stats: ReturnType<typeof computeStats>): (string | number)[] => [
+    name, stats.total, stats.pres, stats.half, stats.late, stats.absent, stats.leave, `${stats.pctNum}%`,
+  ];
+
+  const depts = [...new Set(db.employees.map(e => e.dept).filter(Boolean))];
   const branchHead = ['Branch', 'Employees', 'Present', 'Half-day', 'Late', 'Absent', 'On leave', 'Attendance %'];
-  const branchRows = db.branches.map(b => [b.name, ...stat(db.employees.filter(e => e.branchId === b.id), branchSummaryApi[b.id] ?? branchSummaryApi[b.name])]);
+  const branchStats = db.branches.map(b => ({
+    name: b.name,
+    stats: computeStats(db.employees.filter(e => e.branchId === b.id), branchSummaryApi[b.id] ?? branchSummaryApi[b.name]),
+  }));
+  const branchRows = branchStats.map(b => renderSummaryCells(b.name, b.stats));
+  const branchExportRows = branchStats.map(b => toExportRow(b.name, b.stats));
   const branchCols = useTableColumns('branches-summary', branchHead);
+
   const deptHead = ['Department', 'Employees', 'Present', 'Half-day', 'Late', 'Absent', 'On leave', 'Attendance %'];
-  const deptRows = depts.map(d => [d, ...stat(db.employees.filter(e => e.dept === d), deptSummaryApi[d])]);
+  const deptStats = depts.map(d => ({
+    name: d,
+    stats: computeStats(db.employees.filter(e => e.dept === d), deptSummaryApi[d]),
+  }));
+  const deptRows = deptStats.map(d => renderSummaryCells(d.name, d.stats));
+  const deptExportRows = deptStats.map(d => toExportRow(d.name, d.stats));
   const deptCols = useTableColumns('branches-dept', deptHead);
+
+  const overallStats = computeStats(db.employees);
 
   return (
     <>
-      <Card title="Branches & employee branch assignments" icon={<Icon name="branches" size={16} />}>
-        <p className="att-note">
-          Branches (stores) and employee primary branch assignments are managed centrally in Store Settings and Staff Management.
-        </p>
-      </Card>
+      <div className="att-filter-bar staff-branch-toolbar">
+        <div className="staff-branch-toolbar-info">
+          <Icon name="branches" size={16} />
+          <div>
+            <strong>Branch &amp; Department Attendance</strong>
+            <p className="att-note" style={{ margin: 0 }}>
+              Select a date to compare branch-wise and department-wise attendance.
+            </p>
+          </div>
+        </div>
+        <div className="att-inline">
+          <Fld label="Attendance Date">
+            <StaffDatePicker
+              size="sm"
+              className="no-print"
+              value={date}
+              maxDate={today}
+              onChange={handleDateChange}
+              aria-label="Attendance date for branch summary"
+            />
+          </Fld>
+          {date !== today && (
+            <button type="button" className="mini cancel" onClick={() => handleDateChange(today)}>
+              Today
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="att-stats">
+        <Stat label="Branches" value={db.branches.length} sub="Active locations" icon={<Icon name="branches" size={18} />} />
+        <Stat label="Departments" value={depts.length} sub="Active teams" icon={<Icon name="daily" size={18} />} />
+        <Stat label="Present" value={overallStats.pres} tone="ok" sub={formatDateDDMMYYYY(date)} icon={<Icon name="check" size={18} />} />
+        <Stat
+          label="Overall attendance"
+          value={`${overallStats.pctNum}%`}
+          tone={overallStats.pctNum >= 80 ? 'ok' : overallStats.pctNum >= 50 ? 'info' : 'warn'}
+          sub={`${overallStats.pres} of ${overallStats.total} staff`}
+          icon={<Icon name="reports" size={18} />}
+        />
+      </div>
 
       <Card
         title="Branch-wise attendance summary"
@@ -599,24 +718,28 @@ export function Branches({ db }: ViewProps): ReactNode {
         right={
           <div className="att-inline">
             {branchCols.control}
-            <input
-              type="date"
-              className="no-print"
-              value={date}
-              onChange={e => setDate(e.target.value)}
-              aria-label="Attendance date for branch summary"
-            />
+            <span className="att-head-date no-print" style={{ padding: '6px 10px', fontSize: 12.5 }}>
+              <Icon name="calendarCheck" size={13} />
+              <span>{formatDateDDMMYYYY(date)}</span>
+            </span>
             <span className="att-print-date">{formatDateDDMMYYYY(date)}</span>
             <ExportBar
               filenameBase={`branch-attendance-${date}`}
               title={`Branch Attendance (${formatDateDDMMYYYY(date)})`}
               head={branchCols.visibleHead}
-              rows={branchCols.filterRows(branchRows)}
+              rows={branchCols.filterRows(branchExportRows)}
             />
           </div>
         }
       >
-        <Tbl resizable resizeKey="washdoor_att_branches_summary_col_widths" head={branchHead} visibleIndices={branchCols.visibleIndices} rows={branchRows} />
+        <Tbl
+          resizable
+          resizeKey="washdoor_att_branches_summary_col_widths"
+          head={branchHead}
+          visibleIndices={branchCols.visibleIndices}
+          empty="No branches found."
+          rows={branchRows}
+        />
       </Card>
 
       <Card
@@ -625,12 +748,16 @@ export function Branches({ db }: ViewProps): ReactNode {
         right={
           <div className="att-inline">
             {deptCols.control}
-            <span className="att-note">{formatDateDDMMYYYY(date)}</span>
+            <span className="att-head-date no-print" style={{ padding: '6px 10px', fontSize: 12.5 }}>
+              <Icon name="calendarCheck" size={13} />
+              <span>{formatDateDDMMYYYY(date)}</span>
+            </span>
+            <span className="att-print-date">{formatDateDDMMYYYY(date)}</span>
             <ExportBar
               filenameBase={`department-attendance-${date}`}
               title={`Department Attendance (${formatDateDDMMYYYY(date)})`}
               head={deptCols.visibleHead}
-              rows={deptCols.filterRows(deptRows)}
+              rows={deptCols.filterRows(deptExportRows)}
             />
           </div>
         }
@@ -640,6 +767,7 @@ export function Branches({ db }: ViewProps): ReactNode {
           resizeKey="washdoor_att_departments_summary_col_widths"
           head={deptHead}
           visibleIndices={deptCols.visibleIndices}
+          empty="No departments found."
           rows={deptRows}
         />
       </Card>
@@ -854,7 +982,14 @@ export function Regularize({ db, act, onNotify, reload }: ViewProps): ReactNode 
 
       <Card title="Attendance locking & reopening">
         <div className="att-form">
-          <Fld label="Month"><input type="month" value={lockMonth} onChange={e => setLockMonth(e.target.value)} /></Fld>
+          <Fld label="Month">
+            <StaffDatePicker
+              mode="month"
+              value={lockMonth}
+              onChange={setLockMonth}
+              aria-label="Attendance lock month"
+            />
+          </Fld>
           <Fld label={isLocked ? 'Reopen reason *' : 'Lock note'}><input value={lockReason} onChange={e => setLockReason(e.target.value)} placeholder={isLocked ? 'Reason to reopen...' : 'Payroll finalized'} /></Fld>
           {isLocked ? (
             <button
@@ -1077,7 +1212,14 @@ export function Payroll({ db, onNotify, reload }: ViewProps): ReactNode {
       right={
         <div className="att-inline">
           {payrollCols.control}
-          <input type="month" className="no-print" value={month} onChange={e => setMonth(e.target.value)} />
+          <StaffDatePicker
+            mode="month"
+            size="sm"
+            className="no-print"
+            value={month}
+            onChange={setMonth}
+            aria-label="Payroll sync month"
+          />
           <span className="att-print-date">{month}</span>
           <ExportBar
             filenameBase={`payroll-attendance-${month}`}

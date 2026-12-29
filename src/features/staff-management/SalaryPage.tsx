@@ -50,7 +50,7 @@ function SalaryFld({ label, required, children }: { label: string; required?: bo
 }
 
 export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
-  const { staff, loading, error, updateStaff } = useStaff();
+  const { staff, loading, error, reload, updateStaff } = useStaff();
   const { currencySymbol, formatMoney, t } = useStaffPrefs();
   const inr = (n: number): string => formatMoney(n);
   const money = (amt: number, st: SalaryType): string => inr(amt) + ' / ' + SALARY_UNIT[st];
@@ -291,11 +291,20 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
         </div>
       </div>
 
+      {error && !loading && (
+        <div className="staff-err" role="alert">
+          <span>{error}</span>
+          <button type="button" className="mini" onClick={() => { void reload(); }}>
+            {t('staff_refresh', 'Refresh')}
+          </button>
+        </div>
+      )}
+
       <div className="att-stats">
-        <Stat label={t('staff_employees_lbl', 'Employees')} value={staff.length} icon={<Icon name="daily" size={18} />} />
-        <Stat label={t('staff_sal_monthly_active', 'Monthly payroll (active)')} value={inr(total)} icon={<Icon name="payroll" size={18} />} />
-        <Stat label={t('staff_sal_bank_ok', 'Bank details complete')} value={`${bankOk} ${t('staff_of', 'of')} ${staff.length}`} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label={t('staff_sal_bank_miss', 'Bank details missing')} value={bankMiss} tone={bankMiss ? 'bad' : 'ok'} icon={<Icon name="close" size={18} />} />
+        <Stat label={t('staff_employees_lbl', 'Employees')} value={loading && staff.length === 0 ? '...' : staff.length} icon={<Icon name="daily" size={18} />} />
+        <Stat label={t('staff_sal_monthly_active', 'Monthly payroll (active)')} value={loading && staff.length === 0 ? '...' : inr(total)} icon={<Icon name="payroll" size={18} />} />
+        <Stat label={t('staff_sal_bank_ok', 'Bank details complete')} value={loading && staff.length === 0 ? '...' : `${bankOk} ${t('staff_of', 'of')} ${staff.length}`} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_sal_bank_miss', 'Bank details missing')} value={loading && staff.length === 0 ? '...' : bankMiss} tone={bankMiss ? 'bad' : 'ok'} icon={<Icon name="close" size={18} />} />
       </div>
 
       <div className="staff-filter-bar">
@@ -350,7 +359,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
             t('staff_col_action', 'Action'),
           ]}
           defaultPageSize={10}
-          empty={t('staff_no_employees', 'No employees found.')}
+          empty={loading && staff.length === 0 ? 'Loading employees...' : t('staff_no_employees', 'No employees found.')}
           rows={shown.map(s => {
             const statTag = [s.pfApplicable === 'Yes' ? 'PF' : '', s.esiApplicable === 'Yes' ? 'ESI' : ''].filter(Boolean).join(' · ');
             return [

@@ -39,7 +39,7 @@ type FormModalState = { open: false } | { open: true; id?: string };
 
 export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
   const { db } = useAttendanceDb();
-  const { staff, loading, error, addStaff, updateStaff, removeStaff } = useStaff();
+  const { staff, loading, error, reload, addStaff, updateStaff, removeStaff } = useStaff();
   const { stores } = useOrg();
   const { formatMoney, t } = useStaffPrefs();
   const [formModal, setFormModal] = useState<FormModalState>({ open: false });
@@ -132,14 +132,23 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
     ? `${viewedShiftObj.name} (${viewedShiftObj.start}-${viewedShiftObj.end})`
     : t('staff_not_assigned', 'Not assigned');
 
+  const isInitialLoading = loading && staff.length === 0;
+
   return (
     <>
-      {error && !loading && <div className="staff-err" role="alert">{error}</div>}
+      {error && !loading && (
+        <div className="staff-err" role="alert">
+          <span>{error}</span>
+          <button type="button" className="mini" onClick={() => { void reload(); }}>
+            {t('staff_refresh', 'Refresh')}
+          </button>
+        </div>
+      )}
       <div className="att-stats">
-        <Stat label={t('staff_all_employees', 'All employees')} value={staff.length} sub={t('staff_registered_team', 'Registered team')} icon={<Icon name="daily" size={18} />} />
-        <Stat label={t('staff_active', 'Active')} value={staff.filter(s => s.status === 'Active').length} tone="ok" sub={t('staff_active_employment', 'Active employment')} icon={<Icon name="check" size={18} />} />
-        <Stat label={t('staff_on_probation', 'On probation')} value={staff.filter(s => s.status === 'Probation').length} tone="warn" sub={t('staff_pending_confirm', 'Pending confirmation')} icon={<Icon name="shifts" size={18} />} />
-        <Stat label={t('staff_inactive', 'Inactive')} value={staff.filter(s => s.status === 'Inactive').length} tone="bad" sub={t('staff_not_active_sub', 'Not currently active')} icon={<Icon name="close" size={18} />} />
+        <Stat label={t('staff_all_employees', 'All employees')} value={isInitialLoading ? '...' : staff.length} sub={t('staff_registered_team', 'Registered team')} icon={<Icon name="daily" size={18} />} />
+        <Stat label={t('staff_active', 'Active')} value={isInitialLoading ? '...' : staff.filter(s => s.status === 'Active').length} tone="ok" sub={t('staff_active_employment', 'Active employment')} icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_on_probation', 'On probation')} value={isInitialLoading ? '...' : staff.filter(s => s.status === 'Probation').length} tone="warn" sub={t('staff_pending_confirm', 'Pending confirmation')} icon={<Icon name="shifts" size={18} />} />
+        <Stat label={t('staff_inactive', 'Inactive')} value={isInitialLoading ? '...' : staff.filter(s => s.status === 'Inactive').length} tone="bad" sub={t('staff_not_active_sub', 'Not currently active')} icon={<Icon name="close" size={18} />} />
       </div>
 
       <div className="staff-filter-bar">
@@ -186,11 +195,11 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
         <div className="staff-filter-foot">
           <div className="staff-filter-pills" role="group" aria-label="Quick status filters">
             <button type="button" className={`staff-filter-pill${!status ? ' on' : ''}`} onClick={() => setStatus('')}>
-              {t('staff_all', 'All')} <span className="staff-pill-cnt">{staff.length}</span>
+              {t('staff_all', 'All')} <span className="staff-pill-cnt">{isInitialLoading ? '—' : staff.length}</span>
             </button>
             {STATUS_OPTIONS.map(st => (
               <button key={st} type="button" className={`staff-filter-pill${status === st ? ' on' : ''}`} onClick={() => setStatus(status === st ? '' : st)}>
-                {t(STATUS_KEYS[st], st)} <span className="staff-pill-cnt">{staff.filter(x => x.status === st).length}</span>
+                {t(STATUS_KEYS[st], st)} <span className="staff-pill-cnt">{isInitialLoading ? '—' : staff.filter(x => x.status === st).length}</span>
               </button>
             ))}
           </div>
@@ -215,7 +224,7 @@ export default function EmployeesPage({ onNotify }: { onNotify?: (msg: string) =
             t('staff_col_action', 'Action'),
           ]}
           defaultPageSize={10}
-          empty={t('staff_no_employees', 'No employees found.')}
+          empty={isInitialLoading ? 'Loading employees...' : t('staff_no_employees', 'No employees found.')}
           rows={list.map(s => [
             <div className="staff-emp" key={s.id}>
               <span className="staff-avatar">{initials(s.name)}</span>

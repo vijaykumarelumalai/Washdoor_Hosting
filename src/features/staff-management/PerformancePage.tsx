@@ -16,6 +16,7 @@ import {
 import { staffBranchLabel, toPerformanceRequest } from './staffApiAdapter';
 import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
 import StaffSelect from './StaffSelect';
+import StaffDatePicker from './StaffDatePicker';
 import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffMember } from './staff.types';
@@ -54,7 +55,7 @@ export default function PerformancePage({
   onNotify?: (msg: string) => void;
 }): ReactNode {
   const { isAuthenticated, loading: authLoading } = useAuth();
-  const { staff, loading, error } = useStaff();
+  const { staff, loading, error, reload } = useStaff();
   const { stores } = useOrg();
   const { formatMoney, t } = useStaffPrefs();
   const today = todayStr();
@@ -297,14 +298,23 @@ export default function PerformancePage({
 
   const expandedId = selId;
 
+  const isInitialLoading = loading && staff.length === 0;
+
   return (
     <>
-      {(error || loadError) && <div className="staff-err" role="alert">{error || loadError}</div>}
+      {(error || loadError) && !loading && (
+        <div className="staff-err" role="alert">
+          <span>{error || loadError}</span>
+          <button type="button" className="mini" onClick={() => { void reload(); }}>
+            {t('staff_refresh', 'Refresh')}
+          </button>
+        </div>
+      )}
       <div className="att-stats">
-        <Stat label={t('staff_perf_reviews_month', 'Reviews this month')} value={`${done.length} ${t('staff_of', 'of')} ${active.length}`} icon={<Icon name="regularize" size={18} />} />
-        <Stat label={t('staff_perf_avg_rating', 'Average rating')} value={done.length ? avg.toFixed(1) + ' / 5' : '-'} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label={t('staff_perf_top', 'Top performer')} value={topPerson && top ? `${topPerson.name} (${score(top).toFixed(1)})` : '-'} icon={<Icon name="daily" size={18} />} />
-        <Stat label={t('staff_perf_pending', 'Pending reviews')} value={pending} tone={pending ? 'bad' : 'ok'} icon={<Icon name="overtime" size={18} />} />
+        <Stat label={t('staff_perf_reviews_month', 'Reviews this month')} value={isInitialLoading ? '...' : `${done.length} ${t('staff_of', 'of')} ${active.length}`} icon={<Icon name="regularize" size={18} />} />
+        <Stat label={t('staff_perf_avg_rating', 'Average rating')} value={isInitialLoading ? '...' : done.length ? avg.toFixed(1) + ' / 5' : '-'} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_perf_top', 'Top performer')} value={isInitialLoading ? '...' : topPerson && top ? `${topPerson.name} (${score(top).toFixed(1)})` : '-'} icon={<Icon name="daily" size={18} />} />
+        <Stat label={t('staff_perf_pending', 'Pending reviews')} value={isInitialLoading ? '...' : pending} tone={pending ? 'bad' : 'ok'} icon={<Icon name="overtime" size={18} />} />
       </div>
 
       <div className="staff-filter-bar">
@@ -318,7 +328,13 @@ export default function PerformancePage({
               </div>
             </div>
             <Fld label={t('staff_month', 'Month')}>
-              <input type="month" value={period} onChange={e => { if (e.target.value) { setPeriod(e.target.value); setFormFor(''); setD(null); } }} />
+              <StaffDatePicker
+                mode="month"
+                size="sm"
+                value={period}
+                aria-label="Filter by month"
+                onChange={mVal => { if (mVal) { setPeriod(mVal); setFormFor(''); setD(null); } }}
+              />
             </Fld>
             <Fld label={t('staff_branch', 'Branch')}>
               <StaffSelect
@@ -372,7 +388,7 @@ export default function PerformancePage({
           head={perfHead}
           visibleIndices={perfCols.visibleIndices}
           defaultPageSize={10}
-          empty={t('staff_no_employees', 'No employees match the filter.')}
+          empty={isInitialLoading ? 'Loading employees...' : t('staff_no_employees', 'No employees match the filter.')}
           rowClasses={filteredStaff.map(s => (expandedId === s.id ? 'staff-org-row-open' : ''))}
           renderExpandedRow={idx => {
             const s = filteredStaff[idx];

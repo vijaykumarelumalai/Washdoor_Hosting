@@ -40,7 +40,7 @@ export default function ReportsPage({
   onNotify?: (msg: string) => void;
 } = {}): ReactNode {
   const { db } = useAttendanceDb();
-  const { staff } = useStaff();
+  const { staff, loading, error, reload } = useStaff();
   const { formatMoney, t } = useStaffPrefs();
   const [key, setKey] = useState(initialKey || 'employees');
   const [query, setQuery] = useState('');
@@ -312,8 +312,16 @@ export default function ReportsPage({
               head={data.cols}
               rows={filtered.richRows}
               defaultPageSize={10}
-              empty={t('staff_no_data', 'No matching rows found.')}
+              empty={loading && staff.length === 0 ? 'Loading report...' : error ? error : t('staff_no_data', 'No matching rows found.')}
             />
+            {error && !loading && (
+              <div className="staff-err" role="alert">
+                <span>{error}</span>
+                <button type="button" className="mini" onClick={() => { void reload(); }}>
+                  {t('staff_refresh', 'Refresh')}
+                </button>
+              </div>
+            )}
           </div>
         </Card>
       )}

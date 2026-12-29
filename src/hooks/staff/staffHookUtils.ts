@@ -23,3 +23,52 @@ export function isConflict(error: unknown): boolean {
 export function isNotFound(error: unknown): boolean {
   return isApiErrorLike(error) && error.status === 404;
 }
+
+export interface SharedListCache<T> {
+  get: () => T[] | null;
+  subscribe: (listener: (items: T[]) => void) => () => void;
+  set: (items: T[]) => void;
+  clear: () => void;
+  load: (fetcher: () => Promise<T[]>, force?: boolean) => Promise<T[]>;
+}
+
+/** Module-scoped shared list cache with subscriber notifications and in-flight request coalescing. */
+export function createSharedListCache<T>(): SharedListCache<T> {
+  let items: T[] | null = null;
+  let inFlight: Promise<T[]> | null = null;
+  const listeners = new Set<(next: T[]) => void>();
+
+  return {
+    get: () => items,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (next) => {
+      items = next;
+      listeners.forEach((listener) => listener(next));
+    },
+    clear: () => {
+      items = null;
+      inFlight = null;
+    },
+    load: async (fetcher, force = false) => {
+      if (force || !inFlight) {
+        const tracked = fetcher()
+          .then((next) => {
+            items = next;
+            listeners.forEach((listener) => listener(next));
+            return next;
+          })
+          .finally(() => {
+            if (inFlight === tracked) inFlight = null;
+          });
+        inFlight = tracked;
+        return tracked;
+      }
+      return inFlight;
+    },
+  };
+}

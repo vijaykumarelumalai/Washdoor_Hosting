@@ -11,7 +11,9 @@ import type {
   DepartmentDto,
   UpdateDepartmentRequest,
 } from '@/types/department.types';
-import { staffErrorMessage } from './staffHookUtils';
+import { createSharedListCache, staffErrorMessage } from './staffHookUtils';
+
+const departmentsCache = createSharedListCache<DepartmentDto>();
 
 export function useDepartments(): {
   departments: DepartmentDto[];
@@ -23,31 +25,52 @@ export function useDepartments(): {
   remove: (id: string) => Promise<void>;
 } {
   const { isAuthenticated, loading: authLoading } = useAuth();
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [departments, setDepartments] = useState<DepartmentDto[]>(() => departmentsCache.get() ?? []);
+  const [loading, setLoading] = useState<boolean>(() => departmentsCache.get() === null);
   const [error, setError] = useState('');
 
-  const reload = useCallback(async (): Promise<void> => {
+  useEffect(() => {
+    const cached = departmentsCache.get();
+    if (cached !== null) {
+      setDepartments(cached);
+      setLoading(false);
+    }
+    return departmentsCache.subscribe((next) => {
+      setDepartments(next);
+      setLoading(false);
+    });
+  }, []);
+
+  const fetchDepartments = useCallback(async (force = false): Promise<void> => {
     if (authLoading || !isAuthenticated) {
       setLoading(authLoading);
-      if (!authLoading && !isAuthenticated) setDepartments([]);
+      if (!authLoading && !isAuthenticated) {
+        departmentsCache.clear();
+        setDepartments([]);
+      }
       return;
     }
-    setLoading(true);
+    const hasCached = departmentsCache.get() !== null;
+    if (!hasCached) setLoading(true);
     try {
-      setDepartments(await listAllDepartments());
+      const next = await departmentsCache.load(listAllDepartments, force);
+      setDepartments(next);
       setError('');
     } catch (caught) {
       setError(staffErrorMessage(caught));
-      setDepartments([]);
+      if (!hasCached) setDepartments([]);
     } finally {
       setLoading(false);
     }
   }, [authLoading, isAuthenticated]);
 
+  const reload = useCallback(async (): Promise<void> => {
+    await fetchDepartments(true);
+  }, [fetchDepartments]);
+
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void fetchDepartments(false);
+  }, [fetchDepartments]);
 
   return {
     departments,

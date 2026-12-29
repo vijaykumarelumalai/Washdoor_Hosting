@@ -32,6 +32,7 @@ const {
   isDayClosed,
   getDayClosure,
   shiftOf,
+  validateAttendanceMarkDate,
 } = await import('../features/attendance/attendanceEngine.ts');
 
 test('formatDateDDMMYYYY converts ISO YYYY-MM-DD to DD-MM-YYYY', () => {
@@ -400,6 +401,9 @@ test('Employee Attendance tab uses mandatory Employee column with department sub
   assert.doesNotMatch(opsSource, /<Card title="Mark Attendance"/);
   assert.doesNotMatch(opsSource, /<Card title="Manual attendance entry"/);
   assert.match(opsSource, /handleBulkMark/);
+  assert.match(opsSource, /att-matrix-sheet/);
+  assert.match(opsSource, /att-matrix-sheet-head/);
+  assert.match(opsSource, /disabled=\{!activeSelected\.length \|\| isBulkLocked \|\| bulkSaving\}/);
   assert.match(opsSource, /saveCellCorrection/);
 });
 
@@ -587,4 +591,43 @@ test('Daily Attendance Register uses exact highlight hex colors, auto-sorts Unma
   assert.match(css, /\.att-register-table tbody tr\.att-row-present[\s\S]*?background-color:\s*var\(--row-present-bg\)\s*!important;/);
   assert.match(staffCss, /\.att-register-table \.att-tbl-wrap tbody tr\.att-row-present[\s\S]*?background-color:\s*var\(--row-present-bg\)\s*!important;/);
   assert.match(staffCss, /\.att-register-table \.att-tbl-wrap tbody tr\.att-row-absent[\s\S]*?background-color:\s*var\(--row-absent-bg\)\s*!important;/);
+});
+
+test('validateAttendanceMarkDate blocks before joining date and advance/future dates across Attendance views', () => {
+  const today = '2026-12-29';
+  const emp = { name: 'Test Emp', joinDate: '2026-12-20' };
+
+  assert.equal(
+    validateAttendanceMarkDate(emp, '2026-12-19', today),
+    'Cannot mark attendance before joining date (20-12-2026).',
+  );
+  assert.equal(
+    validateAttendanceMarkDate(emp, '2026-12-30', today),
+    'Cannot mark attendance for advance/future date (30-12-2026). Allowed only on or before 29-12-2026.',
+  );
+  assert.equal(validateAttendanceMarkDate(emp, '2026-12-20', today), null);
+  assert.equal(validateAttendanceMarkDate(emp, '2026-12-29', today), null);
+  assert.equal(validateAttendanceMarkDate({ name: 'NoJoin' }, '2026-12-19', today), null);
+  assert.match(
+    validateAttendanceMarkDate({ name: 'NoJoin' }, '2026-12-30', today) ?? '',
+    /^Cannot mark attendance for advance\/future date \(30-12-2026\)/,
+  );
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const masterSrc = fs.readFileSync(path.resolve(__dirname, '../services/hrMasterDataService.ts'), 'utf8');
+  const opsSrc = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const regSrc = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceDailyRegister.tsx'), 'utf8');
+
+  assert.match(masterSrc, /joinDate,/);
+  assert.match(opsSrc, /validateAttendanceMarkDate\(emp,\s*activeCell\.date,\s*today\)/);
+  assert.match(opsSrc, /validateAttendanceMarkDate\(undefined,\s*bulkDate,\s*today\)/);
+  assert.match(opsSrc, /<StaffDatePicker[\s\S]*?aria-label="Bulk attendance date"/);
+  assert.match(opsSrc, /<StaffDatePicker[\s\S]*?mode="month"[\s\S]*?aria-label="Filter by month"/);
+  assert.doesNotMatch(opsSrc, /<input[\s\S]*?type="month"/);
+  assert.match(opsSrc, /<StaffDatePicker[\s\S]*?aria-label="From date"/);
+  assert.match(opsSrc, /<StaffDatePicker[\s\S]*?aria-label="To date"/);
+  assert.match(opsSrc, /updateMatrixFilter\(\{/);
+  assert.match(regSrc, /validateAttendanceMarkDate\(emp,\s*date\)/);
+  assert.match(regSrc, /validateAttendanceMarkDate\(emp,\s*markForm\.date\)/);
+  assert.match(regSrc, /validateAttendanceMarkDate\(emp,\s*applied\.date\)/);
 });
