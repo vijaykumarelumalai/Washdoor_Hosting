@@ -62,6 +62,7 @@ import {
 import { Approve, Badge, Card, EmpSelect, ExportBar, Fld, Icon, Stat, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
 import StaffDatePicker from '../staff-management/StaffDatePicker';
+import StaffSelect from '../staff-management/StaffSelect';
 
 /* ---------- 6. weekly off and holidays ---------- */
 export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
@@ -145,12 +146,42 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
               </label>
             ))}
           </div>
+          <p className="att-note" style={{ margin: '10px 0 0', fontSize: 12.5 }}>
+            Default weekly off schedule applied across all employees unless customized.
+          </p>
         </Card>
 
         <Card
           title="Employee-wise weekly off"
           icon={<Icon name="daily" size={16} />}
-          right={<EmpSelect db={db} value={selectedEmpOffId} onChange={setEmpOffId} />}
+          right={
+            <div className="att-inline">
+              {targetEmp?.weeklyOff && (
+                <button
+                  type="button"
+                  className="mini cancel"
+                  onClick={() => {
+                    void persistAttendanceAction(
+                      () => updateEmployeeWeeklyOff(targetEmp.id, { days: db.settings.weeklyOff.map(idx => DAYS[idx]) }).then(() => undefined),
+                      reload,
+                      onNotify,
+                      `Reset weekly off to default for ${targetEmp.name}`,
+                      'Failed to reset employee weekly off.',
+                    );
+                  }}
+                >
+                  Use default
+                </button>
+              )}
+              <StaffSelect
+                size="sm"
+                value={selectedEmpOffId}
+                onChange={setEmpOffId}
+                options={db.employees.map(e => ({ value: e.id, label: e.name }))}
+                aria-label="Select employee for weekly off"
+              />
+            </div>
+          }
         >
           <div className="att-chips">
             {DAYS.map((n, i) => (
@@ -159,38 +190,37 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
               </label>
             ))}
           </div>
-          {targetEmp?.weeklyOff && (
-            <div style={{ marginTop: 10 }}>
-              <button
-                type="button"
-                className="mini"
-                onClick={() => {
-                  void persistAttendanceAction(
-                    () => updateEmployeeWeeklyOff(targetEmp.id, { days: db.settings.weeklyOff.map(idx => DAYS[idx]) }).then(() => undefined),
-                    reload,
-                    onNotify,
-                    `Reset weekly off to default for ${targetEmp.name}`,
-                    'Failed to reset employee weekly off.',
-                  );
-                }}
-              >
-                Use default weekly off
-              </button>
-            </div>
-          )}
+          <p className="att-note" style={{ margin: '10px 0 0', fontSize: 12.5 }}>
+            {targetEmp?.weeklyOff
+              ? `Custom weekly off active for ${targetEmp.name}.`
+              : `Following default weekly off for ${targetEmp?.name ?? 'selected employee'}.`}
+          </p>
         </Card>
       </div>
 
       <div className="att-grid2">
         <Card title="Public & festival holidays" icon={<Icon name="holidays" size={16} />} right={holCols.control}>
           <div className="att-form">
-            <Fld label="Date"><input type="date" value={h.date} onChange={e => setH({ ...h, date: e.target.value })} /></Fld>
+            <Fld label="Date">
+              <StaffDatePicker
+                size="sm"
+                value={h.date}
+                onChange={d => setH({ ...h, date: d })}
+                aria-label="Holiday date"
+              />
+            </Fld>
             <Fld label="Holiday name"><input value={h.name} onChange={e => setH({ ...h, name: e.target.value })} placeholder="e.g. Pongal, Republic Day" /></Fld>
             <Fld label="Category">
-              <select value={h.category} onChange={e => setH({ ...h, category: e.target.value as HolidayCategory })}>
-                <option value="Public">Public Holiday</option>
-                <option value="Festival">Festival Holiday</option>
-              </select>
+              <StaffSelect
+                size="sm"
+                value={h.category}
+                onChange={val => setH({ ...h, category: val as HolidayCategory })}
+                options={[
+                  { value: 'Public', label: 'Public Holiday' },
+                  { value: 'Festival', label: 'Festival Holiday' },
+                ]}
+                aria-label="Holiday category"
+              />
             </Fld>
             <button
               type="button"
@@ -226,7 +256,7 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
               {editHolId ? 'Update holiday' : 'Add holiday'}
             </button>
             {editHolId && (
-              <button type="button" className="mini" onClick={() => { setEditHolId(''); setH({ date: todayStr(), name: '', category: 'Public' }); }}>Cancel</button>
+              <button type="button" className="mini cancel" onClick={() => { setEditHolId(''); setH({ date: todayStr(), name: '', category: 'Public' }); }}>Cancel</button>
             )}
           </div>
           <Tbl
@@ -236,7 +266,7 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
             visibleIndices={holCols.visibleIndices}
             empty="No holidays added."
             rows={[...db.holidays].sort((a, b) => a.date.localeCompare(b.date)).map(x => [
-              x.date,
+              formatDateDDMMYYYY(x.date),
               x.name,
               <Badge t={x.category} />,
               <span className="att-btns">
@@ -263,6 +293,7 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
 
         <Card
           title={dateOf(first).toLocaleString('en-IN', { month: 'long', year: 'numeric' })}
+          icon={<Icon name="calendarCheck" size={16} />}
           right={
             <div className="att-inline">
               <button type="button" className="mini" onClick={() => shiftMonth(-1)} aria-label="Previous month"><Icon name="chevLeft" size={14} /></button>
@@ -275,13 +306,17 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
             {DAYS.map(n => <b key={n}>{n}</b>)}
             {cells.map((d, i) => d
               ? <div key={d} className={`${db.holidays.some(x => x.date === d) ? 'hol' : db.settings.weeklyOff.includes(dow(d)) ? 'off' : ''} ${d === today ? 'now' : ''}`} title={db.holidays.find(x => x.date === d)?.name}>{Number(d.slice(8))}</div>
-              : <div key={`x${i}`} />)}
+              : <div key={`x${i}`} className="empty" aria-hidden="true" />)}
           </div>
-          <p className="att-legend"><span className="hol" /> Holiday <span className="off" /> Weekly off</p>
+          <div className="att-legend">
+            <span className="att-legend-item"><i className="hol" /> Holiday</span>
+            <span className="att-legend-item"><i className="off" /> Weekly off</span>
+            <span className="att-legend-item"><i className="now" /> Today</span>
+          </div>
         </Card>
       </div>
 
-      <Card title="Working on holidays" right={holWorkCols.control}>
+      <Card title="Working on holidays" icon={<Icon name="shifts" size={16} />} right={holWorkCols.control}>
         <Tbl
           resizable
           resizeKey="washdoor_att_holidays_workers_col_widths"
@@ -292,10 +327,26 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
         />
       </Card>
 
-      <Card title="Compensatory off management" right={compOffCols.control}>
+      <Card title="Compensatory off management" icon={<Icon name="holidays" size={16} />} right={compOffCols.control}>
         <div className="att-form">
-          <Fld label="Employee"><EmpSelect db={db} value={selectedCompEmpId} onChange={v => setCompForm({ ...compForm, empId: v })} /></Fld>
-          <Fld label="Worked date"><input type="date" value={compForm.workedDate} onChange={e => setCompForm({ ...compForm, workedDate: e.target.value })} /></Fld>
+          <Fld label="Employee">
+            <StaffSelect
+              size="sm"
+              value={selectedCompEmpId}
+              onChange={v => setCompForm({ ...compForm, empId: v })}
+              options={db.employees.map(e => ({ value: e.id, label: e.name }))}
+              aria-label="Select employee for comp-off"
+            />
+          </Fld>
+          <Fld label="Worked date">
+            <StaffDatePicker
+              size="sm"
+              value={compForm.workedDate}
+              maxDate={today}
+              onChange={d => setCompForm({ ...compForm, workedDate: d })}
+              aria-label="Comp-off worked date"
+            />
+          </Fld>
           <Fld label="Reason"><input value={compForm.reason} onChange={e => setCompForm({ ...compForm, reason: e.target.value })} placeholder="Holiday / Sunday duty" /></Fld>
           <button
             type="button"
@@ -329,7 +380,7 @@ export function Holidays({ db, onNotify, reload }: ViewProps): ReactNode {
           empty="No compensatory offs granted."
           rows={db.compOffs.map(c => [
             nameOf(db, c.empId),
-            c.workedDate,
+            formatDateDDMMYYYY(c.workedDate),
             c.reason,
             <Badge t={c.status} />,
             c.status === 'Available' ? (

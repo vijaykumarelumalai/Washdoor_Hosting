@@ -24,7 +24,9 @@ import type {
   Rules,
   WorkVals,
 } from './payroll.types';
-import { exportTabularData } from '../attendance/attendanceEngine';
+import { exportTabularData, formatDateDDMMYYYY } from '../attendance/attendanceEngine';
+import StaffDatePicker from '../staff-management/StaffDatePicker';
+import StaffSelect from '../staff-management/StaffSelect';
 import {
   createPeriod,
   createSalaryPayment,
@@ -53,15 +55,13 @@ import {
   createEmptyPayrollState,
   extractPayrollError,
   fetchPayrollStateFromApi,
+  getCachedPayrollState,
+  invalidatePayrollStateCache,
   mapMonthlyRegisterRow,
   type HydratedPayrollState,
 } from '../../services/payrollHydrationService';
 
 import {
-  AdvanceRepaymentsPanel,
-  DeductionLedgerPanel,
-  EmployeeAdvancesPanel,
-  FinanceAuditLogsPanel,
   PfEsiPanel,
   SalarySubTabsBar,
   usePayrollFinanceStore,
@@ -131,18 +131,26 @@ const sumOf = (rows: Row[], f: (r: Row) => number) => r2(rows.reduce((a, r) => a
 
 /* ---------- API state hook ---------- */
 function useDb() {
-  const [state, setState] = useState<HydratedPayrollState>(() => createEmptyPayrollState());
+  const [state, setState] = useState<HydratedPayrollState>(() => getCachedPayrollState() ?? createEmptyPayrollState());
   const [toast, setToast] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => getCachedPayrollState() === null);
   const [error, setError] = useState('');
-  const activePeriodIdRef = useRef('');
+  const activePeriodIdRef = useRef(getCachedPayrollState()?.db.activeId ?? '');
 
-  const reload = useCallback(async (preferredPeriodId?: string): Promise<void> => {
-    setLoading(true);
+  const reload = useCallback(async (preferredPeriodId?: string, force = true): Promise<void> => {
+    const targetId = preferredPeriodId ?? (activePeriodIdRef.current || undefined);
+    const cached = getCachedPayrollState(preferredPeriodId);
+    if (!force && cached) {
+      activePeriodIdRef.current = cached.db.activeId;
+      setState(cached);
+      setLoading(false);
+      setError('');
+    } else if (!cached) {
+      setLoading(true);
+    }
     setError('');
     try {
-      const targetId = preferredPeriodId ?? (activePeriodIdRef.current || undefined);
-      const next = await fetchPayrollStateFromApi(targetId);
+      const next = await fetchPayrollStateFromApi(targetId, force);
       activePeriodIdRef.current = next.db.activeId;
       setState(next);
     } catch (err) {
@@ -153,7 +161,7 @@ function useDb() {
   }, []);
 
   useEffect(() => {
-    void reload();
+    void reload(undefined, false);
   }, [reload]);
 
   useEffect(() => {
@@ -166,7 +174,8 @@ function useDb() {
     async (task: () => Promise<void>, successMessage: string, preferredPeriodId?: string): Promise<boolean> => {
       try {
         await task();
-        await reload(preferredPeriodId);
+        invalidatePayrollStateCache();
+        await reload(preferredPeriodId, true);
         if (successMessage) setToast(successMessage);
         return true;
       } catch (err) {
@@ -715,31 +724,43 @@ function PPeriods({ state, db, runApi, reload, notify, p, all, ask }: V) {
   const [ns, setNs] = useState(cs);
   const [ne, setNe] = useState(ce);
   const [err, setErr] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
+  const [lastStart, lastEnd] = monthRange(addDays(cs, -1));
+  const overlapPeriod = ns && ne && ns <= ne ? db.periods.find(x => ns <= x.end && ne >= x.start) : undefined;
+  const selectedDays = ns && ne && ns <= ne ? dayCount(ns, ne) : 0;
   const create = async () => {
+    if (creating) return;
     if (!ns || !ne || ns > ne) return setErr('The start date must be on or before the end date.');
-    const clash = db.periods.find(x => ns <= x.end && ne >= x.start);
-    if (clash) return setErr(`These dates overlap the existing period ${plabel(clash)}.`);
+    if (overlapPeriod) return setErr(`These dates overlap the existing period ${formatDateDDMMYYYY(overlapPeriod.start)} to ${formatDateDDMMYYYY(overlapPeriod.end)}.`);
     setErr('');
+    setCreating(true);
     try {
       const created = await createPeriod({ startDate: ns, endDate: ne });
-      await reload(created.id);
-      notify(`Payroll period created: ${ns} to ${ne}`);
+      await reload(created.id, true);
+      notify(`Payroll period created: ${formatDateDDMMYYYY(ns)} to ${formatDateDDMMYYYY(ne)}`);
     } catch (e) {
       setErr(extractPayrollError(e, 'Failed to create payroll period.'));
+    } finally {
+      setCreating(false);
     }
   };
   const missing = state.missingWorkEmployeeIds.length || all.filter(r => !db.work[k(p.id, r.empId)]).length;
-  const finalize = () => ask({
-    title: 'Finalize this payroll?',
-    text: `${plabel(p)}: ${all.length} employees, gross ${money(sumOf(all, r => r.gross))}, net payable ${money(sumOf(all, r => r.net))}. The figures will be locked and you can then record payments.`,
-    yes: 'Finalize payroll',
-  }, () => {
-    void runApi(
-      () => finalizePeriod(p.id).then(() => undefined),
-      `Payroll finalized: ${plabel(p)}`,
-      p.id,
-    );
-  });
+  const finalize = () => {
+    if (finalizing) return;
+    ask({
+      title: 'Finalize this payroll?',
+      text: `${formatDateDDMMYYYY(p.start)} to ${formatDateDDMMYYYY(p.end)}: ${all.length} employees, gross ${money(sumOf(all, r => r.gross))}, net payable ${money(sumOf(all, r => r.net))}. The figures will be locked and you can then record payments.`,
+      yes: 'Finalize payroll',
+    }, () => {
+      setFinalizing(true);
+      void runApi(
+        () => finalizePeriod(p.id).then(() => undefined),
+        `Payroll finalized: ${formatDateDDMMYYYY(p.start)} to ${formatDateDDMMYYYY(p.end)}`,
+        p.id,
+      ).finally(() => setFinalizing(false));
+    });
+  };
   const reopen = (x: Period) => ask({
     title: 'Reopen this period?',
     text: `${plabel(x)} will be unlocked so you can edit work data, earnings and deductions again.`,
@@ -747,7 +768,7 @@ function PPeriods({ state, db, runApi, reload, notify, p, all, ask }: V) {
   }, () => {
     void reopenPeriod(x.id, 'Reopened from Payroll UI')
       .then(async () => {
-        await reload(x.id);
+        await reload(x.id, true);
         notify(`Payroll reopened: ${plabel(x)}`);
       })
       .catch(e => {
@@ -769,13 +790,24 @@ function PPeriods({ state, db, runApi, reload, notify, p, all, ask }: V) {
     );
   });
   const hasPeriods = db.periods.length > 0 && Boolean(p.id);
+  const formatFinalizedAt = (raw?: string): string => {
+    if (!raw) return '-';
+    const dt = new Date(raw);
+    if (Number.isNaN(dt.getTime())) return raw;
+    return dt.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
   return (
     <>
       <Card title="Payroll periods" right={db.periods.length > 0 ? periodCols.control : undefined}>
         <Tbl head={PERIOD_HEAD}
           colState={periodCols}
           empty="No payroll periods yet. Create one below."
-          rows={[...db.periods].sort((a, b) => b.start.localeCompare(a.start)).map(x => [x.start, x.end, dayCount(x.start, x.end), <Badge t={x.status} />, x.finalizedAt ?? '-',
+          rows={[...db.periods].sort((a, b) => b.start.localeCompare(a.start)).map(x => [
+            formatDateDDMMYYYY(x.start),
+            formatDateDDMMYYYY(x.end),
+            dayCount(x.start, x.end),
+            <Badge t={x.status} />,
+            formatFinalizedAt(x.finalizedAt),
             <span className="pay-btns">
               {x.id === p.id ? <Badge t="Selected" /> : <button className="mini" onClick={() => { void reload(x.id); }}>Select</button>}
               {x.status === 'Finalized'
@@ -783,34 +815,131 @@ function PPeriods({ state, db, runApi, reload, notify, p, all, ask }: V) {
                 : <button className="mini" onClick={() => removePeriod(x)}>Delete</button>}
             </span>])} />
       </Card>
-      <div className="pay-grid2">
-        <Card title="Finalize payroll">
+      <div className="pay-grid2 pay-period-grid">
+        <Card
+          title="Finalize payroll"
+          right={hasPeriods ? <Badge t={p.status} /> : undefined}
+        >
           {hasPeriods ? (
-            <>
-              <p className="pay-note">Selected period: <b>{plabel(p)}</b> <Badge t={p.status} /></p>
-              <div className="pay-sum">
-                <span>Employees <b>{all.length}</b></span><span>Gross <b>{money(sumOf(all, r => r.gross))}</b></span>
-                <span>Deductions <b>{money(sumOf(all, r => r.deductions))}</b></span><span>Net payable <b>{money(sumOf(all, r => r.net))}</b></span>
+            <div className="pay-period-card-body">
+              <div className="pay-period-meta">
+                <span>Selected period</span>
+                <b>{formatDateDDMMYYYY(p.start)} to {formatDateDDMMYYYY(p.end)}</b>
               </div>
-              {p.status === 'Open' && missing > 0 && <div className="pay-lock tight"><Icon n="alert" size={16} /><span>{missing} employee{missing > 1 ? 's have' : ' has'} no work data yet and will get zero base pay.</span></div>}
-              <p className="pay-note">Finalizing saves the figures as they are today and locks work, earnings and deductions. Payments can then be recorded.</p>
-              <button className="primary with-ic" disabled={p.status === 'Finalized' || all.length === 0} onClick={finalize}><Icon n="lock" size={16} />{p.status === 'Finalized' ? 'Already finalized' : 'Finalize payroll'}</button>
-            </>
+              <div className="pay-finalize-kpis">
+                <div className="pay-finalize-kpi">
+                  <span>Employees</span>
+                  <b>{all.length}</b>
+                </div>
+                <div className="pay-finalize-kpi">
+                  <span>Gross</span>
+                  <b>{money(sumOf(all, r => r.gross))}</b>
+                </div>
+                <div className="pay-finalize-kpi">
+                  <span>Deductions</span>
+                  <b>{money(sumOf(all, r => r.deductions))}</b>
+                </div>
+                <div className="pay-finalize-kpi is-net">
+                  <span>Net payable</span>
+                  <b>{money(sumOf(all, r => r.net))}</b>
+                </div>
+              </div>
+              {p.status === 'Open' && missing > 0 && (
+                <div className="pay-lock tight">
+                  <Icon n="alert" size={16} />
+                  <span>{missing} employee{missing > 1 ? 's have' : ' has'} no work data yet and will get zero base pay.</span>
+                </div>
+              )}
+              <div className="pay-card-foot">
+                <p className="pay-note" style={{ margin: 0 }}>
+                  {p.status === 'Finalized'
+                    ? 'This period is finalized and locked. Payments can be recorded in Salary Payments.'
+                    : 'Finalizing locks work, earnings and deductions so payments can be recorded.'}
+                </p>
+                <button
+                  type="button"
+                  className="primary with-ic"
+                  disabled={p.status === 'Finalized' || all.length === 0 || finalizing}
+                  onClick={finalize}
+                >
+                  <Icon n="lock" size={16} />
+                  {finalizing ? 'Finalizing...' : p.status === 'Finalized' ? 'Already finalized' : 'Finalize payroll'}
+                </button>
+              </div>
+            </div>
           ) : (
             <p className="pay-empty">Create a payroll period first to finalize salary runs.</p>
           )}
         </Card>
-        <Card title="Create a new period">
-          <div className="pay-form">
-            <Fld label="Start date"><input type="date" value={ns} onChange={e => setNs(e.target.value)} /></Fld>
-            <Fld label="End date"><input type="date" min={ns} value={ne} onChange={e => setNe(e.target.value)} /></Fld>
+        <Card
+          title="Create a new period"
+          right={selectedDays > 0 ? <span className="pay-count">{selectedDays} days</span> : undefined}
+        >
+          <div className="pay-period-card-body">
+            <div className="pay-form pay-period-dates">
+              <Fld label="Start date">
+                <StaffDatePicker
+                  value={ns}
+                  onChange={v => {
+                    setErr('');
+                    setNs(v);
+                    if (ne < v) setNe(v);
+                  }}
+                  aria-label="Payroll period start date"
+                />
+              </Fld>
+              <Fld label="End date">
+                <StaffDatePicker
+                  value={ne}
+                  minDate={ns}
+                  onChange={v => {
+                    setErr('');
+                    setNe(v);
+                  }}
+                  aria-label="Payroll period end date"
+                />
+              </Fld>
+            </div>
+            <div className="pay-inline">
+              <button
+                type="button"
+                className={`mini pay-preset${ns === cs && ne === ce ? ' on' : ''}`}
+                onClick={() => { setErr(''); setNs(cs); setNe(ce); }}
+              >
+                This month
+              </button>
+              <button
+                type="button"
+                className={`mini pay-preset${ns === lastStart && ne === lastEnd ? ' on' : ''}`}
+                onClick={() => { setErr(''); setNs(lastStart); setNe(lastEnd); }}
+              >
+                Last month
+              </button>
+            </div>
+            {overlapPeriod && !err && (
+              <div className="pay-lock tight">
+                <Icon n="alert" size={16} />
+                <span>Overlaps existing period ({formatDateDDMMYYYY(overlapPeriod.start)} to {formatDateDDMMYYYY(overlapPeriod.end)}). Pick another range.</span>
+              </div>
+            )}
+            {err && <p className="pay-err" role="alert">{err}</p>}
+            <div className="pay-card-foot">
+              <span className="pay-note" style={{ margin: 0 }}>
+                {selectedDays > 0
+                  ? `Range: ${formatDateDDMMYYYY(ns)} to ${formatDateDDMMYYYY(ne)}`
+                  : 'Select valid start and end dates.'}
+              </span>
+              <button
+                type="button"
+                className="primary with-ic"
+                disabled={!ns || !ne || ns > ne || Boolean(overlapPeriod) || creating}
+                onClick={() => { void create(); }}
+              >
+                <Icon n="plus" size={16} />
+                {creating ? 'Creating...' : 'Create period'}
+              </button>
+            </div>
           </div>
-          <div className="pay-inline">
-            <button className="mini" onClick={() => { setNs(cs); setNe(ce); }}>This month</button>
-            <button className="mini" onClick={() => { const [a, b] = monthRange(addDays(cs, -1)); setNs(a); setNe(b); }}>Last month</button>
-            <button className="primary with-ic push" onClick={() => { void create(); }}><Icon n="plus" size={16} />Create period</button>
-          </div>
-          {err && <p className="pay-err" role="alert">{err}</p>}
         </Card>
       </div>
     </>
@@ -1061,7 +1190,22 @@ function PStructure({ db, finance, notify, runApi, reload, p, rows, locked, go }
       });
   }, [p.id, locked, db.employees, db.adj, reload]);
 
-  const [subTab, setSubTab] = useState('sheet');
+  const [subTab, setSubTab] = useState(() => {
+    try {
+      const saved = localStorage.getItem('washdoor_payroll_salary_subtab');
+      if (saved === 'sheet' || saved === 'pfesi') return saved;
+    } catch {
+      /* ignore storage errors */
+    }
+    return 'sheet';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('washdoor_payroll_salary_subtab', subTab);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [subTab]);
   const [deptFilter, setDeptFilter] = useState('');
   const calcCols = useTableColumns('pay_salary_calculation_v2', SALARY_CALC_HEAD, {
     required: ['Employee', 'Rate', 'Divisor'],
@@ -1169,10 +1313,8 @@ function PStructure({ db, finance, notify, runApi, reload, p, rows, locked, go }
   );
   const displayRow = (r: Row) => {
     const currentAdj = db.adj[k(p.id, r.empId)] ?? ZA;
-    const advInfo = finance.getEmployeeAdvanceInfo(r.empId, r.code);
-    const extraOther = finance.getEmployeeOtherDeductions(r.empId, r.code);
-    const advanceVal = advInfo.activeIds.length > 0 ? Math.max(r.advance, advInfo.monthlyRecovery) : r.advance;
-    const otherVal = r2(r.other + extraOther);
+    const advanceVal = r.advance;
+    const otherVal = r.other;
     const hasNetOverride = currentAdj.netOverride !== null && currentAdj.netOverride !== undefined;
     const computedNet = r2(Math.max(0, r.gross - r.statutory - advanceVal - otherVal));
     const netVal = hasNetOverride ? Math.max(0, r2(currentAdj.netOverride as number)) : computedNet;
@@ -1191,16 +1333,12 @@ function PStructure({ db, finance, notify, runApi, reload, p, rows, locked, go }
     const esiTipVal = splitZeroWithTotal ? statAuto.esiEmp : (r.esiDeduction ?? 0);
     return {
       advanceVal,
-      extraOther,
       otherVal,
       netVal,
       divisorVal,
       absentDed,
       pfTipVal,
       esiTipVal,
-      advTip: advInfo.activeIds.length > 0 ? `Auto-fetched from ${advInfo.activeIds.join(', ')} (Bal: ${money(advInfo.totalBalance)})` : '',
-      advAuto: advInfo.activeIds.length > 0 && advInfo.monthlyRecovery > 0,
-      otherAuto: extraOther > 0,
     };
   };
 
@@ -1214,20 +1352,8 @@ function PStructure({ db, finance, notify, runApi, reload, p, rows, locked, go }
   return (
     <>
       <SalarySubTabsBar active={subTab} onChange={setSubTab} />
-      {subTab === 'advances' && (
-        <EmployeeAdvancesPanel store={finance} employees={db.employees} notify={notify} />
-      )}
-      {subTab === 'repayments' && (
-        <AdvanceRepaymentsPanel store={finance} notify={notify} />
-      )}
       {subTab === 'pfesi' && (
         <PfEsiPanel store={finance} rows={rows} periodLabel={plabel(p)} notify={notify} />
-      )}
-      {subTab === 'deductions' && (
-        <DeductionLedgerPanel store={finance} employees={db.employees} rows={rows} periodLabel={plabel(p)} notify={notify} />
-      )}
-      {subTab === 'advlogs' && (
-        <FinanceAuditLogsPanel store={finance} notify={notify} />
       )}
       {subTab === 'sheet' && (
       <>
@@ -1374,20 +1500,8 @@ function PStructure({ db, finance, notify, runApi, reload, p, rows, locked, go }
                 {num(r.gross)}
               </span>,
               <span title={statTip}>{ed(`${p.id}-${r.empId}-stat-${r.statutory}`, r.statutory, n => setAdj(r, 'statutoryOverride', n))}</span>,
-              <span title={d.advTip || undefined}>
-                {ed(`${p.id}-${r.empId}-advance-${d.advanceVal}`, d.advanceVal, n => setAdj(r, 'advance', n))}
-                {d.advAuto && <small style={{ display: 'block', fontSize: 10, color: '#2167e8', fontWeight: 700, textAlign: 'right' }}>Auto</small>}
-              </span>,
-              <span title={d.otherAuto ? 'Includes Deduction Ledger entry' : undefined}>
-                {ed(`${p.id}-${r.empId}-other-${d.otherVal}`, d.otherVal, n => {
-                  const nextManual = Math.max(0, r2(n - d.extraOther));
-                  if (d.extraOther > 0 && n < d.extraOther) {
-                    notify(`Includes ${money(d.extraOther)} auto-fetched from Deduction Ledger; manage ledger entries there.`);
-                  }
-                  if (nextManual !== r.other) setAdj(r, 'other', nextManual);
-                })}
-                {d.otherAuto && <small style={{ display: 'block', fontSize: 10, color: '#c9434d', fontWeight: 700, textAlign: 'right' }}>Auto</small>}
-              </span>,
+              ed(`${p.id}-${r.empId}-advance-${d.advanceVal}`, d.advanceVal, n => setAdj(r, 'advance', n)),
+              ed(`${p.id}-${r.empId}-other-${d.otherVal}`, d.otherVal, n => setAdj(r, 'other', n)),
               <div className="pay-inline">
                 <span title={netStepTip}>
                   {ed(`${p.id}-${r.empId}-net-${d.netVal}`, d.netVal, n => {
@@ -1646,17 +1760,40 @@ function PWork({ db, runApi, p, rows, locked, ask, go }: V) {
 }
 
 /* ---------- 8. salary payments ---------- */
-const PAY_BAL_HEAD = ['Employee', 'Net salary', 'Paid', 'Outstanding', 'Status', 'Action'];
-const PAY_HIST_HEAD = ['Date', 'Employee', 'Amount', 'Method', 'Reference', 'Action'];
+type PayFilterStatus = 'All' | 'Unpaid' | 'Partial' | 'Paid' | 'Needs Correction';
+const PAY_BAL_HEAD = ['Employee', 'Branch', 'Pay model', 'Gross', 'Deductions', 'Net salary', 'Paid', 'Outstanding', 'Pay mode', 'Bank / UPI', 'Status', 'Action'];
+const PAY_HIST_HEAD = ['Date', 'Employee', 'Branch', 'Pay model', 'Amount', 'Method', 'Reference', 'Action'];
+
+const getPayStatus = (r: Row): Exclude<PayFilterStatus, 'All'> | 'Zero / Nil' => {
+  if (r.outstanding < 0 || r.paid > r.net) return 'Needs Correction';
+  if (r.net === 0 && r.paid === 0) return 'Zero / Nil';
+  if (r.net > 0 && r.outstanding === 0) return 'Paid';
+  if (r.paid > 0) return 'Partial';
+  return 'Unpaid';
+};
+
+const formatBankUpi = (emp?: Employee): string => {
+  const bank = emp?.profile?.bankName?.trim();
+  const acc = emp?.profile?.accountNo?.trim();
+  if (bank && acc) return `${bank} ••••${acc.slice(-4)}`;
+  if (acc) return `A/C ••••${acc.slice(-4)}`;
+  const upi = emp?.profile?.upiId?.trim();
+  if (upi) return `UPI: ${upi}`;
+  return 'Not configured';
+};
 
 function PPayments({ state, db, runApi, notify, p, rows, all, locked, ask, go }: V) {
-  const payBalCols = useTableColumns('pay_employee_net_salary_paid_outstanding_status_action', PAY_BAL_HEAD, {
+  const payBalCols = useTableColumns('pay_salary_balances_v2', PAY_BAL_HEAD, {
     required: ['Employee'],
     excluded: ['Action'],
+    defaultVisible: ['Employee', 'Branch', 'Pay model', 'Net salary', 'Paid', 'Outstanding', 'Pay mode', 'Status', 'Action'],
+    adaptivePopover: true,
   });
-  const payHistCols = useTableColumns('pay_date_employee_amount_method_reference_action', PAY_HIST_HEAD, {
+  const payHistCols = useTableColumns('pay_payment_history_v2', PAY_HIST_HEAD, {
     required: ['Employee'],
     excluded: ['Action'],
+    defaultVisible: ['Date', 'Employee', 'Branch', 'Amount', 'Method', 'Reference', 'Action'],
+    adaptivePopover: true,
   });
   const [payId, setPayId] = useState('');
   const [amount, setAmount] = useState(0);
@@ -1664,8 +1801,25 @@ function PPayments({ state, db, runApi, notify, p, rows, all, locked, ask, go }:
   const [date, setDate] = useState(todayStr());
   const [ref, setRef] = useState('');
   const [err, setErr] = useState('');
+
+  // Correction & payment filters
+  const [statusFilter, setStatusFilter] = useState<PayFilterStatus>('All');
+  const [modelFilter, setModelFilter] = useState<Model | ''>('');
+  const [histMethodFilter, setHistMethodFilter] = useState<string>('');
+  const [histDateFilter, setHistDateFilter] = useState<string>('');
+  const [histEmpId, setHistEmpId] = useState('');
+
   const row = all.find(r => r.empId === payId);
-  const openPay = (r: Row) => { setPayId(r.empId); setAmount(r.outstanding); setMethod(METHODS[0] as string); setDate(todayStr()); setRef(''); setErr(''); };
+  const openPay = (r: Row) => {
+    const emp = db.employees.find(x => x.id === r.empId);
+    const prefMethod = emp?.profile?.payMode && METHODS.includes(emp.profile.payMode) ? emp.profile.payMode : METHODS[0];
+    setPayId(r.empId);
+    setAmount(Math.max(0, r.outstanding));
+    setMethod(prefMethod);
+    setDate(todayStr());
+    setRef('');
+    setErr('');
+  };
   const close = () => setPayId('');
   const pay = () => {
     if (!row) return;
@@ -1698,66 +1852,263 @@ function PPayments({ state, db, runApi, notify, p, rows, all, locked, ask, go }:
         notify(extractPayrollError(e, 'Failed to download payslip PDF.'));
       });
   };
+
+  const empById = new Map(db.employees.map(e => [e.id, e]));
+  const rowById = new Map(all.map(r => [r.empId, r]));
+  const empOf = (id: string) => {
+    const e = empById.get(id);
+    const r = rowById.get(id);
+    return <Emp name={r?.name ?? e?.name ?? '-'} code={r?.code ?? e?.code ?? ''} />;
+  };
+
   const ids = new Set(rows.map(r => r.empId));
-  const empOf = (id: string) => { const e = db.employees.find(x => x.id === id); return <Emp name={all.find(r => r.empId === id)?.name ?? e?.name ?? '-'} code={all.find(r => r.empId === id)?.code ?? e?.code ?? ''} />; };
-  const net = sumOf(rows, r => r.net), paid = sumOf(rows, r => r.paid), out = sumOf(rows, r => r.outstanding);
-  const periodPayments = db.payments.filter(x => x.periodId === p.id && ids.has(x.empId)).sort((a, b) => b.date.localeCompare(a.date));
+  const net = sumOf(rows, r => r.net);
+  const paid = sumOf(rows, r => r.paid);
+  const out = sumOf(rows, r => Math.max(0, r.outstanding));
+  const paidPct = net > 0 ? Math.min(100, Math.round((paid / net) * 100)) : 0;
+
+  const statusCounts = rows.reduce(
+    (acc, r) => {
+      const st = getPayStatus(r);
+      if (st === 'Paid') acc.paid += 1;
+      else if (st === 'Partial') acc.partial += 1;
+      else if (st === 'Needs Correction') acc.correction += 1;
+      else if (st === 'Unpaid') acc.unpaid += 1;
+      return acc;
+    },
+    { paid: 0, partial: 0, unpaid: 0, correction: 0 },
+  );
+
+  const filteredRows = rows.filter(r => {
+    if (statusFilter !== 'All' && getPayStatus(r) !== statusFilter) return false;
+    if (modelFilter && r.model !== modelFilter) return false;
+    return true;
+  });
+
+  const periodPayments = db.payments
+    .filter(x => x.periodId === p.id && ids.has(x.empId))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const filteredPayments = periodPayments.filter(x => {
+    if (histMethodFilter && x.method !== histMethodFilter) return false;
+    if (histDateFilter && x.date !== histDateFilter) return false;
+    if (histEmpId && x.empId !== histEmpId) return false;
+    if (modelFilter) {
+      const r = rowById.get(x.empId);
+      if (!r || r.model !== modelFilter) return false;
+    }
+    return true;
+  });
+
+  const hasActiveFilters = statusFilter !== 'All' || !!modelFilter || !!histMethodFilter || !!histDateFilter || !!histEmpId;
+  const resetFilters = () => {
+    setStatusFilter('All');
+    setModelFilter('');
+    setHistMethodFilter('');
+    setHistDateFilter('');
+    setHistEmpId('');
+  };
+
+  const histEmpRow = histEmpId ? rowById.get(histEmpId) : undefined;
+
   return (
     <>
-      {!locked && <div className="pay-lock"><Icon n="lock" size={16} /><span>Finalize this period first. Payments are recorded against locked figures so balances stay correct.</span><button className="mini" onClick={() => go('periods')}>Go to Payroll Period</button></div>}
-      <div className="pay-stats three">
-        <Stat label="Net payable" value={money(net)} icon="wallet" note={`Period ${plabel(p)}`} />
-        <Stat label="Paid so far" value={money(paid)} icon="checkc" tone="ok" note={net > 0 ? `${Math.round((paid / net) * 100)}% of net payable` : undefined} />
-        <Stat label="Outstanding" value={money(out)} icon="hourglass" tone={out > 0 ? 'bad' : 'ok'} note={out > 0 ? 'Still to be paid' : 'Nothing pending'} />
+      {!locked && (
+        <div className="pay-lock pay-lock-banner">
+          <div className="pay-lock-icon"><Icon n="lock" size={18} /></div>
+          <div className="pay-lock-copy">
+            <strong>Period is still Open — payments locked</strong>
+            <span>Finalize this period first so payslips are generated and payments stay synced with locked figures.</span>
+          </div>
+          <button className="primary small" onClick={() => go('periods')}>Go to Payroll Period</button>
+        </div>
+      )}
+
+      <div className="pay-stats four">
+        <Stat label="Net payable" value={money(net)} icon="wallet" note={`${rows.length} employees • ${plabel(p)}`} />
+        <Stat label="Paid so far" value={money(paid)} icon="checkc" tone="ok" note={net > 0 ? `${paidPct}% of net payable` : 'No payable amount'} />
+        <Stat
+          label="Outstanding"
+          value={money(out)}
+          icon="hourglass"
+          tone={out > 0 ? 'bad' : 'ok'}
+          note={statusCounts.unpaid + statusCounts.partial > 0 ? `${statusCounts.unpaid + statusCounts.partial} awaiting payment` : 'All settled'}
+          onClick={() => setStatusFilter(statusCounts.unpaid > 0 ? 'Unpaid' : 'All')}
+        />
+        <Stat
+          label={statusCounts.correction > 0 ? 'Needs correction' : 'Payments recorded'}
+          value={statusCounts.correction > 0 ? statusCounts.correction : periodPayments.length}
+          icon={statusCounts.correction > 0 ? 'alert' : 'history'}
+          tone={statusCounts.correction > 0 ? 'bad' : ''}
+          note={
+            statusCounts.correction > 0
+              ? 'Overpaid / negative balance — click to review'
+              : `${money(sumOf(periodPayments, x => x.amount))} total recorded`
+          }
+          onClick={statusCounts.correction > 0 ? () => setStatusFilter('Needs Correction') : undefined}
+        />
       </div>
+
+      <Card className="pay-setup-card">
+        <div className="pay-setup-grid">
+          <div className="pay-setup-fld">
+            <span>Payment status</span>
+            <StaffSelect
+              value={statusFilter}
+              onChange={v => setStatusFilter(v as PayFilterStatus)}
+              ariaLabel="Filter by payment status"
+              options={[
+                { value: 'All', label: 'All statuses' },
+                { value: 'Unpaid', label: 'Unpaid' },
+                { value: 'Partial', label: 'Partial' },
+                { value: 'Paid', label: 'Paid' },
+                { value: 'Needs Correction', label: 'Needs Correction (Overpaid)' },
+              ]}
+            />
+          </div>
+          <div className="pay-setup-fld">
+            <span>Pay model</span>
+            <StaffSelect
+              value={modelFilter}
+              onChange={v => setModelFilter(v as Model | '')}
+              ariaLabel="Filter by pay model"
+              options={[
+                { value: '', label: 'All pay models' },
+                ...MODELS.map(m => ({ value: m, label: MODEL_NAME[m] })),
+              ]}
+            />
+          </div>
+          <div className="pay-setup-fld">
+            <span>History method</span>
+            <StaffSelect
+              value={histMethodFilter}
+              onChange={setHistMethodFilter}
+              ariaLabel="Filter payment history by method"
+              options={[
+                { value: '', label: 'All methods' },
+                ...METHODS.map(m => ({ value: m, label: m })),
+              ]}
+            />
+          </div>
+          <div className="pay-setup-fld">
+            <span>History date</span>
+            <StaffDatePicker
+              value={histDateFilter}
+              onChange={setHistDateFilter}
+              placeholder="All dates"
+              ariaLabel="Filter payment history by date"
+            />
+          </div>
+          <div className="pay-setup-actions">
+            <button
+              type="button"
+              className="mini with-ic pay-clear-filters-btn"
+              onClick={resetFilters}
+              disabled={!hasActiveFilters}
+              title="Clear all payment & correction filters"
+            >
+              <Icon n="x" size={13} />Clear
+            </button>
+          </div>
+        </div>
+      </Card>
+
       <Card
         title="Salary balances & payslips"
         right={
           <div className="pay-breakdown-controls">
-            <span className="pay-count">{rows.filter(r => r.outstanding > 0).length} to pay</span>
-            {rows.length > 0 && payBalCols.control}
+            <span className="pay-count">
+              {filteredRows.filter(r => r.outstanding > 0).length} to pay • {filteredRows.length} shown
+            </span>
+            {payBalCols.control}
           </div>
         }
       >
-        <Tbl head={PAY_BAL_HEAD} colState={payBalCols} empty="No employees match the filters."
-          rows={rows.map(r => [<Emp name={r.name} code={r.code} />, money(r.net), money(r.paid), money(r.outstanding),
-            <Badge t={r.net > 0 && r.outstanding === 0 ? 'Paid' : r.paid > 0 ? 'Partial' : 'Unpaid'} />,
-            <span className="pay-btns">
-              {r.outstanding > 0 && (
-                <button className="primary small" disabled={!locked} title={locked ? '' : 'Finalize the period first'} onClick={() => openPay(r)}>Pay</button>
-              )}
-              <button className="mini with-ic" disabled={!locked} title={locked ? 'Download Payslip PDF' : 'Finalize the period to download PDF'} onClick={() => handleDownloadPdf(r)}>
-                <Icon n="download" size={13} />PDF
-              </button>
-            </span>])} />
+        <Tbl head={PAY_BAL_HEAD} colState={payBalCols} empty="No employees match the selected filters."
+          rows={filteredRows.map(r => {
+            const emp = empById.get(r.empId);
+            const st = getPayStatus(r);
+            const empHasPayments = periodPayments.some(x => x.empId === r.empId);
+            return [
+              <Emp name={r.name} code={r.code} />,
+              r.branch || '-',
+              MODEL_NAME[r.model],
+              money(r.gross),
+              money(r.deductions),
+              money(r.net),
+              money(r.paid),
+              <span className={r.outstanding < 0 ? 'pay-amt-bad' : undefined}>{money(r.outstanding)}</span>,
+              emp?.profile?.payMode || 'Bank Transfer',
+              formatBankUpi(emp),
+              <Badge t={st} />,
+              <span className="pay-btns">
+                {r.outstanding > 0 && (
+                  <button className="primary small" disabled={!locked} title={locked ? 'Record salary payment' : 'Finalize the period first'} onClick={() => openPay(r)}>Pay</button>
+                )}
+                {(st === 'Needs Correction' || empHasPayments) && (
+                  <button
+                    className={`mini${histEmpId === r.empId ? ' is-active-filter' : ''}`}
+                    type="button"
+                    title="Filter Payment history to this employee for review or correction"
+                    onClick={() => setHistEmpId(prev => (prev === r.empId ? '' : r.empId))}
+                  >
+                    {st === 'Needs Correction' ? 'Correct' : 'History'}
+                  </button>
+                )}
+                <button className="mini with-ic" disabled={!locked} title={locked ? 'Download Payslip PDF' : 'Finalize the period to download PDF'} onClick={() => handleDownloadPdf(r)}>
+                  <Icon n="download" size={13} />PDF
+                </button>
+              </span>,
+            ];
+          })} />
       </Card>
-      <Card title="Payment history" right={periodPayments.length > 0 ? payHistCols.control : undefined}>
-        <Tbl head={PAY_HIST_HEAD} colState={payHistCols} empty="No payments recorded for this period."
-          rows={periodPayments.map(x => [
-            x.date,
-            empOf(x.empId),
-            money(x.amount),
-            x.method,
-            x.ref || '-',
-            <button
-              className="mini"
-              onClick={() =>
-                ask(
-                  {
-                    title: 'Delete salary payment?',
-                    text: `Remove payment of ${money(x.amount)} on ${x.date}?`,
-                    yes: 'Delete',
-                    danger: true,
-                  },
-                  () => {
-                    void runApi(() => deleteSalaryPayment(x.id), 'Payment removed', p.id);
-                  },
-                )
-              }
-            >
-              Remove
-            </button>,
-          ])} />
+
+      <Card
+        title="Payment history"
+        right={
+          <div className="pay-breakdown-controls">
+            {histEmpRow && (
+              <button type="button" className="mini" onClick={() => setHistEmpId('')}>
+                Employee: {histEmpRow.name} ×
+              </button>
+            )}
+            <span className="pay-count">{filteredPayments.length} {filteredPayments.length === 1 ? 'entry' : 'entries'}</span>
+            {payHistCols.control}
+          </div>
+        }
+      >
+        <Tbl head={PAY_HIST_HEAD} colState={payHistCols} empty="No payments recorded for the current filters."
+          rows={filteredPayments.map(x => {
+            const r = rowById.get(x.empId);
+            const emp = empById.get(x.empId);
+            return [
+              x.date,
+              empOf(x.empId),
+              r?.branch ?? emp?.branch ?? '-',
+              r ? MODEL_NAME[r.model] : '-',
+              money(x.amount),
+              x.method,
+              x.ref || '-',
+              <button
+                className="mini"
+                onClick={() =>
+                  ask(
+                    {
+                      title: 'Reverse & remove salary payment?',
+                      text: `Remove payment of ${money(x.amount)} (${x.method}) on ${x.date}? This updates the employee's outstanding balance.`,
+                      yes: 'Remove payment',
+                      danger: true,
+                    },
+                    () => {
+                      void runApi(() => deleteSalaryPayment(x.id), 'Payment removed', p.id);
+                    },
+                  )
+                }
+              >
+                Reverse
+              </button>,
+            ];
+          })} />
       </Card>
       {row && (
         <Drawer title={`Pay ${row.name}`} sub={`${row.code} | ${plabel(p)}`} onClose={close}
@@ -2202,121 +2553,237 @@ function PRules({ db, runApi, p }: V) {
 
   return (
     <>
-      <Card title="Payroll calculation & statutory rules">
-        <div className="pay-form">
-          <Fld label="Month working days divisor"><NumIn value={r.monthDays} onChange={v => setR({ ...r, monthDays: v })} /></Fld>
-          <Fld label="Standard hours per day"><NumIn value={r.hoursPerDay} onChange={v => setR({ ...r, hoursPerDay: v })} /></Fld>
+      <Card
+        title="Payroll calculation & statutory rules"
+        className="pay-rules-card"
+        right={
+          <span className="pay-count">
+            {activeMonthDiv} days/mo · {activeHrs} hrs/day
+          </span>
+        }
+      >
+        <div className="pay-rules-grid">
+          <div className="pay-rule-box">
+            <label className="pay-rule-lbl" htmlFor="pay-rule-month-div">Month working days divisor</label>
+            <div className="pay-rule-in-wrap">
+              <NumIn value={r.monthDays} onChange={v => setR({ ...r, monthDays: v })} />
+              <span className="pay-rule-unit">days / month</span>
+            </div>
+            <small>Used across Salary Calculation for Monthly daily rate &amp; paid absence cap.</small>
+          </div>
+
+          <div className="pay-rule-box">
+            <label className="pay-rule-lbl" htmlFor="pay-rule-hours-day">Standard hours per day</label>
+            <div className="pay-rule-in-wrap">
+              <NumIn value={r.hoursPerDay} onChange={v => setR({ ...r, hoursPerDay: v })} />
+              <span className="pay-rule-unit">hrs / day</span>
+            </div>
+            <small>Baseline shift hours used for Hourly fallback &amp; auto Overtime rate.</small>
+          </div>
+
+          <div className="pay-rule-defaults">
+            <div className="pay-rule-defaults-head">
+              <span>Per-employee statutory &amp; OT defaults</span>
+              <small>Configured in Salary &amp; Bank</small>
+            </div>
+            <div className="pay-rule-default-pills">
+              <div className="pay-rule-dpill">
+                <span>Weekly divisor</span>
+                <strong>{activeWeekDiv} days</strong>
+              </div>
+              <div className="pay-rule-dpill">
+                <span>OT multiplier</span>
+                <strong>{activeOtMult}x</strong>
+              </div>
+              <div className="pay-rule-dpill">
+                <span>PF default</span>
+                <strong>{activePfPct}%</strong>
+              </div>
+              <div className="pay-rule-dpill">
+                <span>ESI default</span>
+                <strong>{activeEsiPct}%</strong>
+              </div>
+            </div>
+          </div>
         </div>
-        <p className="note" style={{ margin: '12px 0 14px', fontSize: 12.5, color: '#64748b', lineHeight: 1.5 }}>
-          This <strong>Month working days divisor</strong> ({activeMonthDiv} days) is used dynamically across the entire Payroll module and Salary Calculation sheet. Week working days divisor, overtime multiplier, and default PF/ESI % are configured per employee in Staff Management.
-        </p>
-        <div className="pay-inline end">
-          <button className="primary" onClick={save}>Save pay rules</button>
+
+        <div className="pay-rules-foot">
+          <div className="pay-rules-impact">
+            <Icon n="info" size={14} />
+            <span>
+              Live impact: Monthly daily rate = <code>Rate ÷ {activeMonthDiv}</code> · Monthly hourly baseline = <code>Rate ÷ {activeMonthDiv * activeHrs}</code>
+            </span>
+          </div>
+          <div className="pay-rules-actions">
+            <button
+              type="button"
+              className="mini"
+              onClick={() => setR({ ...r, monthDays: 26, hoursPerDay: 8 })}
+              disabled={activeMonthDiv === 26 && activeHrs === 8}
+            >
+              Reset defaults
+            </button>
+            <button type="button" className="primary" onClick={save}>Save pay rules</button>
+          </div>
         </div>
       </Card>
 
-      <Card title="Pay Models & Statutory Calculation Reference">
-        <p className="note" style={{ margin: '0 0 14px', fontSize: 12.5, color: '#64748b', lineHeight: 1.5 }}>
-          Live formulas used by <strong>Salary Calculation</strong> based on your current Pay Rules (Monthly divisor: <strong>{activeMonthDiv} days</strong> · Weekly default: <strong>{activeWeekDiv} days</strong> · Standard day: <strong>{activeHrs} hrs</strong> · OT multiplier: <strong>{activeOtMult}x</strong>).
-        </p>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 12, marginBottom: 14 }}>
-          <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, padding: '13px 15px', background: '#fcfdff' }}>
-            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1d4ed8', marginBottom: 6 }}>1. Weekly (model = weekly)</div>
-            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.55 }}>
-              <div><strong>Divisor:</strong> Employee <code>weekWorkingDaysDivisor</code> (else {activeWeekDiv})</div>
-              <div><strong>Base:</strong> (Weekly Rate ÷ weekDiv) × Present Days</div>
-              <div><strong>Paid abs.:</strong> Not applicable (Monthly only)</div>
-              <div><strong>Absent (1-week run):</strong> max(0, weekDiv − Present)</div>
-              <div style={{ marginTop: 6, padding: '6px 8px', background: '#f1f5fa', borderRadius: 7, color: '#0f172a' }}>
-                Ex: ₹15,000 ÷ {activeWeekDiv} × 22.5 = <strong>{money(r2((15000 / activeWeekDiv) * 22.5))}</strong>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, padding: '13px 15px', background: '#fcfdff' }}>
-            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1d4ed8', marginBottom: 6 }}>2. Delivery-based (model = delivery)</div>
-            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.55 }}>
-              <div><strong>Divisor:</strong> 1 unit (CRM delivery count in Hrs / Units)</div>
-              <div><strong>Base:</strong> Rate per delivery × Units</div>
-              <div style={{ marginTop: 6, padding: '6px 8px', background: '#f1f5fa', borderRadius: 7, color: '#0f172a' }}>
-                Ex: ₹25 × 180 deliveries = <strong>₹4,500</strong>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, padding: '13px 15px', background: '#fcfdff' }}>
-            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1d4ed8', marginBottom: 6 }}>3. Garment-based (model = garment)</div>
-            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.55 }}>
-              <div><strong>Divisor:</strong> 1 unit (garment pieces in Hrs / Units)</div>
-              <div><strong>Base:</strong> Rate per garment × Units</div>
-              <div style={{ marginTop: 6, padding: '6px 8px', background: '#f1f5fa', borderRadius: 7, color: '#0f172a' }}>
-                Ex: ₹8 × 500 garments = <strong>₹4,000</strong>
-              </div>
-            </div>
+      <Card
+        title="Pay Models & Statutory Calculation Reference"
+        className="pay-ref-card"
+        right={
+          <span className="pay-admin-pill" title="Visible to Admin users for payroll formula verification">
+            <Icon n="lock" size={12} />Admin View Only
+          </span>
+        }
+      >
+        <div className="pay-ref-summary">
+          <span>
+            Live calculation order used by <strong>Salary Calculation</strong>:
+          </span>
+          <div className="pay-ref-chips">
+            <span className="pay-ref-chip">Monthly divisor: <strong>{activeMonthDiv} days</strong></span>
+            <span className="pay-ref-chip">Weekly default: <strong>{activeWeekDiv} days</strong></span>
+            <span className="pay-ref-chip">Standard day: <strong>{activeHrs} hrs</strong></span>
+            <span className="pay-ref-chip">OT multiplier: <strong>{activeOtMult}x</strong></span>
+            <span className="pay-ref-chip">PF: <strong>{activePfPct}%</strong></span>
+            <span className="pay-ref-chip">ESI: <strong>{activeEsiPct}%</strong></span>
           </div>
         </div>
 
-        <div style={{ border: '1px solid #e4eaf2', borderRadius: 11, overflowX: 'auto', marginBottom: 14 }}>
-          <table style={{ width: '100%', minWidth: 500, borderCollapse: 'collapse', fontSize: 12.5 }}>
-            <thead>
-              <tr style={{ background: '#f4f7fb', color: '#475569', textAlign: 'left' }}>
-                <th style={{ padding: '9px 12px', borderBottom: '1px solid #e4eaf2' }}>Other Model</th>
-                <th style={{ padding: '9px 12px', borderBottom: '1px solid #e4eaf2' }}>Base Salary Formula</th>
-                <th style={{ padding: '9px 12px', borderBottom: '1px solid #e4eaf2' }}>Live Example</th>
-              </tr>
-            </thead>
-            <tbody style={{ color: '#1e293b' }}>
-              <tr>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Monthly</td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>(Monthly Rate ÷ {activeMonthDiv}) × min({activeMonthDiv}, Present + Paid abs.) <em>(Monthly only)</em></td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹70,000 ÷ {activeMonthDiv} = {money(r2(70000 / activeMonthDiv))}/d × (2 + 1) = <strong>{money(r2((70000 / activeMonthDiv) * 3))}</strong></td>
-              </tr>
-              <tr>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Daily</td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>Daily Rate × Present Days <em>(no Paid abs.)</em></td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹5,000 × 25 = <strong>₹1,25,000</strong></td>
-              </tr>
-              <tr>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7', fontWeight: 700 }}>Hourly</td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>Hourly Rate × (hours &gt; 0 ? hours : Present × {activeHrs})</td>
-                <td style={{ padding: '9px 12px', borderBottom: '1px solid #eef2f7' }}>₹100 × {activeHrs} hrs = <strong>{money(100 * activeHrs)}/d</strong></td>
-              </tr>
-              <tr>
-                <td style={{ padding: '9px 12px', fontWeight: 700 }}>Contract</td>
-                <td style={{ padding: '9px 12px' }}>Fixed Rate</td>
-                <td style={{ padding: '9px 12px' }}>Fixed amount</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 12 }}>
-          <div style={{ border: '1px solid #dce7ff', borderRadius: 11, padding: '13px 15px', background: '#f5f8ff' }}>
-            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#1e3a8a', marginBottom: 6 }}>5. Overtime (OT) &amp; Gross Salary</div>
-            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>
-              <div><strong>OT (if OT rate &gt; 0):</strong> OT Hours × emp.otRate</div>
-              <div><strong>OT (auto):</strong> OT Hours × hourlyBase × {activeOtMult}x</div>
-              <div><strong>Gross:</strong> Base + OT + Bonus + Allowance</div>
+        <div className="pay-ref-steps">
+          <section className="pay-ref-step">
+            <div className="pay-ref-step-head">
+              <span className="pay-ref-step-num">1</span>
+              <div>
+                <h4>Base Salary Calculation (by Pay Model)</h4>
+                <p>Computed first from the employee&apos;s active pay model and attendance work values. Manual <code>baseOverride</code> overrides this step.</p>
+              </div>
             </div>
-          </div>
-
-          <div style={{ border: '1px solid #fde68a', borderRadius: 11, padding: '13px 15px', background: '#fffbeb' }}>
-            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#92400e', marginBottom: 6 }}>6. PF &amp; ESI (Calculated on Base)</div>
-            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>
-              <div><strong>PF ({activePfPct}% default):</strong> (Base × pfPct) ÷ 100</div>
-              <div><strong>ESI ({activeEsiPct}% default):</strong> (Base × esiPct) ÷ 100</div>
-              <div>Ex (₹15,000 Base): PF <strong>{money(r2(15000 * activePfPct / 100))}</strong> + ESI <strong>{money(r2(15000 * activeEsiPct / 100))}</strong> = <strong>{money(r2(15000 * (activePfPct + activeEsiPct) / 100))}</strong></div>
+            <div className="pay-ref-table-wrap">
+              <table className="pay-ref-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Pay Model</th>
+                    <th>Divisor</th>
+                    <th>Base Salary Formula</th>
+                    <th>Paid Absence</th>
+                    <th>Live Example</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>1.1</td>
+                    <td><strong>Monthly</strong> <code>monthly</code></td>
+                    <td>{activeMonthDiv} days</td>
+                    <td><code>(Rate ÷ {activeMonthDiv}) × min({activeMonthDiv}, Present + Paid abs.)</code></td>
+                    <td>Included (capped at {activeMonthDiv})</td>
+                    <td>₹70,000 ÷ {activeMonthDiv} × (2 + 1) = <strong>{money(r2((70000 / activeMonthDiv) * 3))}</strong></td>
+                  </tr>
+                  <tr>
+                    <td>1.2</td>
+                    <td><strong>Weekly</strong> <code>weekly</code></td>
+                    <td>Employee <code>weekWorkingDaysDivisor</code> (else {activeWeekDiv})</td>
+                    <td><code>(Weekly Rate ÷ weekDiv) × Present Days</code></td>
+                    <td>Not applicable</td>
+                    <td>₹15,000 ÷ {activeWeekDiv} × {activeWeekDiv} = <strong>₹15,000</strong></td>
+                  </tr>
+                  <tr>
+                    <td>1.3</td>
+                    <td><strong>Daily</strong> <code>daily</code></td>
+                    <td>1 day</td>
+                    <td><code>Daily Rate × Present Days</code></td>
+                    <td>Not applicable</td>
+                    <td>₹500 × 25 days = <strong>₹12,500</strong></td>
+                  </tr>
+                  <tr>
+                    <td>1.4</td>
+                    <td><strong>Hourly</strong> <code>hourly</code></td>
+                    <td>1 hr ({activeHrs} hrs/day fallback)</td>
+                    <td><code>Hourly Rate × (hours &gt; 0 ? hours : Present × {activeHrs})</code></td>
+                    <td>Not applicable</td>
+                    <td>₹100 × {activeHrs} hrs = <strong>{money(100 * activeHrs)}/day</strong></td>
+                  </tr>
+                  <tr>
+                    <td>1.5</td>
+                    <td><strong>Delivery-based</strong> <code>delivery</code></td>
+                    <td>1 unit (Hrs / Units)</td>
+                    <td><code>Rate per delivery × Units</code></td>
+                    <td>Not applicable</td>
+                    <td>₹25 × 180 deliveries = <strong>₹4,500</strong></td>
+                  </tr>
+                  <tr>
+                    <td>1.6</td>
+                    <td><strong>Garment-based</strong> <code>garment</code></td>
+                    <td>1 piece (Hrs / Units)</td>
+                    <td><code>Rate per garment × Units</code></td>
+                    <td>Not applicable</td>
+                    <td>₹8 × 500 garments = <strong>₹4,000</strong></td>
+                  </tr>
+                  <tr>
+                    <td>1.7</td>
+                    <td><strong>Contract</strong> <code>contract</code></td>
+                    <td>Fixed period</td>
+                    <td><code>Fixed Rate</code></td>
+                    <td>Not applicable</td>
+                    <td>Fixed amount per period</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </div>
+          </section>
 
-          <div style={{ border: '1px solid #bbf7d0', borderRadius: 11, padding: '13px 15px', background: '#f0fdf4' }}>
-            <div style={{ fontSize: 12.5, fontWeight: 750, color: '#166534', marginBottom: 6 }}>7. Final Net Payable</div>
-            <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>
-              <div><strong>Net:</strong> max(0, Gross − PF/ESI − Advance Recovery − Other Deductions)</div>
-              <div style={{ color: '#64748b', marginTop: 4 }}>Uses manual <code>netOverride</code> if entered directly in Salary Calculation.</div>
+          <section className="pay-ref-step is-blue">
+            <div className="pay-ref-step-head">
+              <span className="pay-ref-step-num">2</span>
+              <div>
+                <h4>Overtime (OT) &amp; Gross Salary</h4>
+                <p>Adds overtime pay, bonus, and allowance on top of Base Salary.</p>
+              </div>
             </div>
-          </div>
+            <div className="pay-ref-step-body">
+              <div><strong>OT (custom rate &gt; 0):</strong> <code>OT Hours × emp.otRate</code></div>
+              <div>
+                <strong>OT (auto rate):</strong> <code>OT Hours × hourlyBase × {activeOtMult}x</code>{' '}
+                <span className="pay-ref-mut">(Monthly hourlyBase = Rate ÷ ({activeMonthDiv} × {activeHrs}); Weekly = Rate ÷ ({activeWeekDiv} × {activeHrs}); Daily = Rate ÷ {activeHrs})</span>
+              </div>
+              <div><strong>Gross Salary:</strong> <code>Base + OT + Bonus + Allowance</code></div>
+            </div>
+          </section>
+
+          <section className="pay-ref-step is-amber">
+            <div className="pay-ref-step-head">
+              <span className="pay-ref-step-num">3</span>
+              <div>
+                <h4>Statutory Deductions — PF &amp; ESI (Calculated on Base)</h4>
+                <p>Applied individually when PF or ESI is enabled on the employee profile (employee % override takes priority over default).</p>
+              </div>
+            </div>
+            <div className="pay-ref-step-body">
+              <div><strong>PF ({activePfPct}% default):</strong> <code>(Base × pfPct) ÷ 100</code></div>
+              <div><strong>ESI ({activeEsiPct}% default):</strong> <code>(Base × esiPct) ÷ 100</code></div>
+              <div className="pay-ref-example">
+                Live Example on ₹15,000 Base: PF <strong>{money(r2(15000 * activePfPct / 100))}</strong> + ESI <strong>{money(r2(15000 * activeEsiPct / 100))}</strong> = <strong>{money(r2(15000 * (activePfPct + activeEsiPct) / 100))}</strong>
+                {' '}· Supports manual <code>statutoryOverride</code> (including 0).
+              </div>
+            </div>
+          </section>
+
+          <section className="pay-ref-step is-green">
+            <div className="pay-ref-step-head">
+              <span className="pay-ref-step-num">4</span>
+              <div>
+                <h4>Total Deductions &amp; Final Net Payable</h4>
+                <p>Final take-home pay after all deductions and recorded payments.</p>
+              </div>
+            </div>
+            <div className="pay-ref-step-body">
+              <div><strong>Total Deductions:</strong> <code>PF/ESI + Advance + Other Deductions</code></div>
+              <div><strong>Final Net Payable:</strong> <code>max(0, Gross − Total Deductions)</code></div>
+              <div><strong>Outstanding Balance:</strong> <code>Net Payable − Paid</code> <span className="pay-ref-mut">(Uses manual <code>netOverride</code> if entered directly in Salary Calculation.)</span></div>
+            </div>
+          </section>
         </div>
       </Card>
     </>
@@ -2474,11 +2941,12 @@ export default function PayrollPage({ embedded }: { embedded?: string } = {}) {
   const p = (db.periods.find(x => x.id === db.activeId) ?? db.periods[0] ?? emptyPeriod) as Period;
   const all = rowsOf(state, p.id ? p : null);
   const s = q.trim().toLowerCase();
-  const keep = (name: string, code: string, br: string) => (!branch || br === branch) && (!s || `${name} ${code}`.toLowerCase().includes(s));
+  const keep = (name: string, code: string, br: string, deptOrModel = '') =>
+    (!branch || br === branch) && (!s || `${name} ${code} ${br} ${deptOrModel}`.toLowerCase().includes(s));
   const v: V = {
     state, db, finance, runApi, reload, notify, p, all, locked: p.status === 'Finalized', ask, go,
-    rows: all.filter(r => keep(r.name, r.code, r.branch)),
-    emps: db.employees.filter(e => keep(e.name, e.code, e.branch)),
+    rows: all.filter(r => keep(r.name, r.code, r.branch, `${MODEL_NAME[r.model] ?? r.model}`)),
+    emps: db.employees.filter(e => keep(e.name, e.code, e.branch, `${e.department} ${MODEL_NAME[e.model] ?? e.model}`)),
     branch, setBranch, q, setQ,
   };
   const views: Record<string, ReactNode> = {
@@ -2563,15 +3031,60 @@ export default function PayrollPage({ embedded }: { embedded?: string } = {}) {
         )}
         {showBar && (
           <div className="pay-filters">
-            <label className="search"><Icon n="search" size={16} /><input placeholder="Search employee by name or ID..." value={q} onChange={e => setQ(e.target.value)} /></label>
-            <select aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)}>
-              <option value="">All branches</option>{db.branches.map(b => <option key={b} value={b}>{b}</option>)}
-            </select>
-            {tab !== 'reports' && db.periods.length > 0 && <select aria-label="Payroll period" value={p.id} onChange={e => { void reload(e.target.value); }}>
-              {[...db.periods].sort((a, b) => b.start.localeCompare(a.start)).map(x => <option key={x.id} value={x.id}>{plabel(x)} ({x.status})</option>)}
-            </select>}
-            {filtered && <button className="mini" onClick={() => { setBranch(''); setQ(''); }}>Clear filters</button>}
-            <span className="pay-mut count">{v.rows.length} of {all.length} employees</span>
+            <label className="search">
+              <Icon n="search" size={16} />
+              <input
+                type="search"
+                placeholder="Search by name, ID, branch or pay model..."
+                aria-label="Search employee by name or ID"
+                value={q}
+                onChange={e => setQ(e.target.value)}
+              />
+            </label>
+            <StaffSelect
+              size="sm"
+              value={branch}
+              onChange={setBranch}
+              options={[
+                { value: '', label: 'All branches' },
+                ...db.branches
+                  .filter(b => b.trim().toLowerCase() !== 'all branches')
+                  .map(b => ({ value: b, label: b })),
+              ]}
+              aria-label="Filter by branch"
+            />
+            {tab !== 'reports' && db.periods.length > 0 && (
+              <StaffSelect
+                size="sm"
+                value={p.id}
+                onChange={val => { void reload(val); }}
+                options={[...db.periods]
+                  .sort((a, b) => {
+                    if (a.status !== b.status) return a.status === 'Open' ? -1 : 1;
+                    return b.start.localeCompare(a.start);
+                  })
+                  .map(x => {
+                    const monthLbl = dateOf(x.start).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+                    return {
+                      value: x.id,
+                      label: `${monthLbl} · ${formatDateDDMMYYYY(x.start)} to ${formatDateDDMMYYYY(x.end)}`,
+                      badge: x.status,
+                      badgeTone: x.status === 'Finalized' ? 'ok' : 'info',
+                    };
+                  })}
+                aria-label="Payroll period"
+              />
+            )}
+            <div className="pay-filters-right">
+              {filtered && (
+                <button type="button" className="mini cancel" onClick={() => { setBranch(''); setQ(''); }}>
+                  <Icon n="close" size={12} /> Clear
+                </button>
+              )}
+              <span className="staff-count-pill">
+                Showing <strong>{v.rows.length}</strong> of <strong>{all.length}</strong>
+              </span>
+            </div>
           </div>
         )}
         {loading && db.employees.length === 0 && db.periods.length === 0 ? (

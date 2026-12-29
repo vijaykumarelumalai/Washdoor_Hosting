@@ -289,7 +289,7 @@ test('requiredShiftMinutes uses shift span minus break (falls back to workHours)
   const db = seed();
   const emp = db.employees[0];
   const sh = shiftOf(db, emp);
-  const expected = ( ( (sh.end.split(':')[0]*60 + +sh.end.split(':')[1]) - (sh.start.split(':')[0]*60 + +sh.start.split(':')[1]) ) - (sh.breakMin||0) );
+  const expected = (((Number(sh.end.split(':')[0]) * 60 + Number(sh.end.split(':')[1])) - (Number(sh.start.split(':')[0]) * 60 + Number(sh.start.split(':')[1]))) - (sh.breakMin || 0));
   assert.equal(requiredShiftMinutes(db, emp), expected);
   const noShiftEmp = { ...emp, shiftId: 'missing' };
   const db2 = { ...db, shifts: [] , settings: { ...db.settings, workHours: 8 } };
@@ -396,7 +396,7 @@ test('Employee Attendance tab uses mandatory Employee column with department sub
   assert.match(opsSource, /const metaColumns = \['Employee', 'Branch', 'Shift', 'Attendance Status', 'Working Hours'\];/);
   assert.match(opsSource, /required:\s*\['Employee'\]/);
   assert.match(opsSource, /defaultVisible:\s*\['Employee'\]/);
-  assert.match(opsSource, /className="att-emp-cell" data-emp-id=\{e\.code\?\.trim\(\) \|\| e\.id\}/);
+  assert.match(opsSource, /className="att-emp-cell"\s+data-emp-id=\{e\.code\?\.trim\(\) \|\| e\.id\}/);
   assert.match(opsSource, /\(e\.code \|\| ''\)\.toLowerCase\(\)\.includes\(needle\)/);
   assert.doesNotMatch(opsSource, /<Card title="Mark Attendance"/);
   assert.doesNotMatch(opsSource, /<Card title="Manual attendance entry"/);
@@ -453,13 +453,13 @@ test('Employee Attendance hover card uses structured .att-mhover without plain b
 
   assert.match(opsSource, /className=\{`att-mhover/);
   assert.match(opsSource, /className="att-mhover-shift"/);
-  assert.match(opsSource, /Shift:<\/span>/);
+  assert.match(opsSource, /Shift:\s*<\/span>/);
   assert.match(opsSource, /<span>Check-in<\/span>/);
   assert.match(opsSource, /<span>Check-out<\/span>/);
   assert.match(opsSource, /att-work-bar-fill \$\{hoverPerf\.status\}/);
   assert.match(opsSource, /Target Hours/);
   assert.match(opsSource, /Actual Hours/);
-  assert.doesNotMatch(opsSource, /className=\{`att-mcell[^`]*`\}[\s\S]{0,600}\btitle=/);
+  assert.doesNotMatch(opsSource, /className=\{`att-mcell[^`]*`\}(?:(?!<\/button>)[\s\S])*\btitle=/);
 
   assert.match(css, /\.att-mhover-shift strong\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
   assert.doesNotMatch(css, /\.att-mhover-grid strong\s*\{[^}]*text-overflow:\s*ellipsis;/);

@@ -712,11 +712,7 @@ export type PayrollFinanceStore = ReturnType<typeof usePayrollFinanceStore>;
 
 export const SALARY_SUB_TABS: { id: string; label: string; adminOnly?: boolean }[] = [
   { id: 'sheet', label: 'Salary Calculation' },
-  { id: 'advances', label: 'Employee Advances' },
-  { id: 'repayments', label: 'Advance Repayments' },
   { id: 'pfesi', label: 'PF / ESI', adminOnly: true },
-  { id: 'deductions', label: 'Deduction Ledger' },
-  { id: 'advlogs', label: 'Audit Logs' },
 ];
 
 const TAB_ICONS: Record<string, string> = {

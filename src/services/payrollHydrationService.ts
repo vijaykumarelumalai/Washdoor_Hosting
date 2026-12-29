@@ -244,18 +244,72 @@ export function mapMonthlyRegisterRow(dto: MonthlyRegisterRow): Row {
   };
 }
 
+const PAYROLL_CACHE_TTL_MS = 30_000;
+let cachedPayrollState: { data: HydratedPayrollState; periodId: string; loadedAt: number } | null = null;
+const inFlightPayrollLoads = new Map<string, Promise<HydratedPayrollState>>();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('washdoor:staff-changed', () => {
+    cachedPayrollState = null;
+  });
+}
+
+export function getCachedPayrollState(preferredPeriodId?: string): HydratedPayrollState | null {
+  if (!cachedPayrollState) return null;
+  if (preferredPeriodId && cachedPayrollState.periodId !== preferredPeriodId) return null;
+  return cachedPayrollState.data;
+}
+
+export function invalidatePayrollStateCache(): void {
+  cachedPayrollState = null;
+}
+
 /**
  * Loads full Payroll state from deployed Spring Boot APIs and Staff Management masters.
- * Zero mock fallback: rejects with API error when backend requests fail.
+ * Zero mock fallback: rejects with API error when core period/master requests fail.
  */
-export async function fetchPayrollStateFromApi(preferredPeriodId?: string): Promise<HydratedPayrollState> {
+export async function fetchPayrollStateFromApi(
+  preferredPeriodId?: string,
+  force = false,
+): Promise<HydratedPayrollState> {
+  if (
+    !force &&
+    cachedPayrollState &&
+    (!preferredPeriodId || cachedPayrollState.periodId === preferredPeriodId) &&
+    Date.now() - cachedPayrollState.loadedAt < PAYROLL_CACHE_TTL_MS
+  ) {
+    return cachedPayrollState.data;
+  }
+
+  const key = preferredPeriodId ?? '';
+  if (!force) {
+    const existing = inFlightPayrollLoads.get(key);
+    if (existing) return existing;
+  }
+
+  const promise = loadPayrollStateUncached(preferredPeriodId)
+    .then(next => {
+      cachedPayrollState = { data: next, periodId: next.db.activeId, loadedAt: Date.now() };
+      return next;
+    })
+    .finally(() => {
+      if (inFlightPayrollLoads.get(key) === promise) {
+        inFlightPayrollLoads.delete(key);
+      }
+    });
+
+  inFlightPayrollLoads.set(key, promise);
+  return promise;
+}
+
+async function loadPayrollStateUncached(preferredPeriodId?: string): Promise<HydratedPayrollState> {
   const { loadAuthoritativeMasterData } = await import('./hrMasterDataService');
   const [master, ruleDto, periodDtos, shifts, activityDtos] = await Promise.all([
     loadAuthoritativeMasterData(),
     getPayRules(),
     listPeriods(),
-    listShifts(false),
-    listPayrollActivity(),
+    listShifts(false).catch(() => []),
+    listPayrollActivity().catch(() => []),
   ]);
 
   const periods = periodDtos.map(mapPeriod).sort((a, b) => b.start.localeCompare(a.start));
@@ -293,13 +347,13 @@ export async function fetchPayrollStateFromApi(preferredPeriodId?: string): Prom
   }
 
   const [workDtos, adjDtos, payslipDtos, paymentSummaries, dashboard, breakdown, missingEmps] = await Promise.all([
-    listWorkRecords(activePeriod.id),
-    listAdjustments(activePeriod.id),
-    activePeriod.status === 'Finalized' ? listPayslips(activePeriod.id) : calculatePeriod(activePeriod.id),
-    getPaymentSummary(activePeriod.id),
-    getPayrollDashboard(activePeriod.id),
-    getPayrollBreakdown(activePeriod.id),
-    getMissingWorkEmployees(activePeriod.id),
+    listWorkRecords(activePeriod.id).catch(() => []),
+    listAdjustments(activePeriod.id).catch(() => []),
+    (activePeriod.status === 'Finalized' ? listPayslips(activePeriod.id) : calculatePeriod(activePeriod.id)).catch(() => []),
+    getPaymentSummary(activePeriod.id).catch(() => []),
+    getPayrollDashboard(activePeriod.id).catch(() => null),
+    getPayrollBreakdown(activePeriod.id).catch(() => null),
+    getMissingWorkEmployees(activePeriod.id).catch(() => []),
   ]);
 
   const work: Record<string, Work> = {};
@@ -319,7 +373,7 @@ export async function fetchPayrollStateFromApi(preferredPeriodId?: string): Prom
 
   const paidPayslipIds = paymentSummaries.filter(ps => ps.paidAmount > 0 && ps.payslipId).map(ps => ps.payslipId);
   const paymentLists: SalaryPaymentResponse[][] = await Promise.all(
-    paidPayslipIds.map(id => listPayslipPayments(id)),
+    paidPayslipIds.map(id => listPayslipPayments(id).catch(() => [])),
   );
   const payments: Payment[] = paymentLists.flat().map(pm => ({
     id: pm.id,

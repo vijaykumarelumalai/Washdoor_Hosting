@@ -1,9 +1,12 @@
 import type { StaffAuditDto } from '@/types/employee.types';
 
+export type AuditModule = 'Staff & HR' | 'Attendance' | 'Payroll' | 'Reports';
+
 export interface AuditEntry {
   id: string;
   at: string;
   who: string;
+  module?: AuditModule;
   action: string;
   target: string;
   detail: string;

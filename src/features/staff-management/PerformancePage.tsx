@@ -37,6 +37,13 @@ interface AttSummary {
   leave: number;
 }
 
+const PERF_CACHE_TTL_MS = 30_000;
+let cachedPerfReviews: Review[] | null = null;
+let cachedPerfKey = '';
+let cachedPerfAt = 0;
+let inflightPerfPromise: Promise<Review[]> | null = null;
+let inflightPerfKey = '';
+
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
 
 const score = (r: Review): number => (r.quality + r.punctuality + r.feedback + r.onTime / 20) / 4;
@@ -63,7 +70,8 @@ export default function PerformancePage({
   const [q, setQ] = useState('');
   const [branchFilter, setBranchFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviews, setReviews] = useState<Review[]>(() => cachedPerfReviews ?? []);
+  const [loadingReviews, setLoadingReviews] = useState<boolean>(() => !cachedPerfReviews);
   const [loadError, setLoadError] = useState('');
   const [formFor, setFormFor] = useState('');
   const [d, setD] = useState<Draft | null>(null);
@@ -84,24 +92,53 @@ export default function PerformancePage({
     let cancelled = false;
     async function loadReviews(): Promise<void> {
       if (authLoading || !isAuthenticated || loading) return;
-      try {
-        const list = await listAllPerformanceReviews(staff.map(member => member.id));
+      const ids = staff.map(member => member.id);
+      const idsKey = ids.join(',');
+      if (cachedPerfReviews && cachedPerfKey === idsKey && Date.now() - cachedPerfAt < PERF_CACHE_TTL_MS) {
         if (!cancelled) {
-          setReviews(list.map(item => ({
-            id: item.id,
-            staffId: item.employeeId,
-            period: item.period,
-            orders: item.ordersCompleted ?? 0,
-            onTime: item.onTimePercent ?? 0,
-            quality: item.qualityRating ?? 0,
-            punctuality: item.punctualityRating ?? 0,
-            feedback: item.feedbackRating ?? 0,
-            remarks: item.remarks ?? '',
-          })));
+          setReviews(cachedPerfReviews);
+          setLoadingReviews(false);
+          setLoadError('');
+        }
+        return;
+      }
+      if (!cachedPerfReviews) setLoadingReviews(true);
+      try {
+        if (!inflightPerfPromise || inflightPerfKey !== idsKey) {
+          inflightPerfKey = idsKey;
+          inflightPerfPromise = listAllPerformanceReviews(ids)
+            .then(list => {
+              const mapped: Review[] = list.map(item => ({
+                id: item.id,
+                staffId: item.employeeId,
+                period: item.period,
+                orders: item.ordersCompleted ?? 0,
+                onTime: item.onTimePercent ?? 0,
+                quality: item.qualityRating ?? 0,
+                punctuality: item.punctualityRating ?? 0,
+                feedback: item.feedbackRating ?? 0,
+                remarks: item.remarks ?? '',
+              }));
+              cachedPerfReviews = mapped;
+              cachedPerfKey = idsKey;
+              cachedPerfAt = Date.now();
+              return mapped;
+            })
+            .finally(() => {
+              if (inflightPerfKey === idsKey) {
+                inflightPerfPromise = null;
+              }
+            });
+        }
+        const mapped = await inflightPerfPromise;
+        if (!cancelled) {
+          setReviews(mapped);
           setLoadError('');
         }
       } catch (caught) {
         if (!cancelled) setLoadError(staffErrorMessage(caught));
+      } finally {
+        if (!cancelled) setLoadingReviews(false);
       }
     }
     void loadReviews();
@@ -298,7 +335,7 @@ export default function PerformancePage({
 
   const expandedId = selId;
 
-  const isInitialLoading = loading && staff.length === 0;
+  const isInitialLoading = (loading && staff.length === 0) || (loadingReviews && reviews.length === 0);
 
   return (
     <>

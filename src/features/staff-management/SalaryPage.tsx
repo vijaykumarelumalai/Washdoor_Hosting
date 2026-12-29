@@ -4,7 +4,6 @@ import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
 import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
 import StaffSelect from './StaffSelect';
-import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import {
   cleanPhoneInput,
@@ -54,8 +53,6 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
   const { currencySymbol, formatMoney, t } = useStaffPrefs();
   const inr = (n: number): string => formatMoney(n);
   const money = (amt: number, st: SalaryType): string => inr(amt) + ' / ' + SALARY_UNIT[st];
-  const [q, setQ] = useState('');
-  const [onlyMissing, setOnlyMissing] = useState(false);
   const [editId, setEditId] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editingMaskedAcc, setEditingMaskedAcc] = useState(false);
@@ -81,7 +78,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
   const revisionsHook = useEmployeeSalaryRevisions(editId);
   const previewHook = useSalaryPreview(editId);
   const rulesHook = useStatutoryRules();
-  const revs: Revision[] = revisionsHook.revisions.map(revision => ({
+  const _revs: Revision[] = revisionsHook.revisions.map(revision => ({
     name: staff.find(s => s.id === revision.employeeId)?.name ?? revision.employeeId,
     oldText: '',
     newText: `${formatMoney(revision.baseSalary)} / ${revision.salaryType ?? 'Monthly'}`,
@@ -101,10 +98,7 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
   const total = payable.reduce((sum, s) => sum + monthlyEstimate(s), 0);
   const bankOk = staff.filter(hasBank).length;
   const bankMiss = staff.length - bankOk;
-  const shown = staff.filter(s =>
-    (!onlyMissing || !hasBank(s)) &&
-    matchesSearch(q, [s.name, s.code, s.salaryType, s.baseSalary, money(s.baseSalary, s.salaryType), s.pfApplicable === 'Yes' ? 'PF' : '', s.esiApplicable === 'Yes' ? 'ESI' : '', s.bankName || 'Not added', displayAccountNo(s.accountNo), s.ifsc, s.upiId])
-  );
+  const shown = staff;
   const editing = staff.find(s => s.id === editId);
 
   async function startEdit(s: StaffMember): Promise<void> {
@@ -276,11 +270,8 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
     s.upiId || '-',
   ]);
 
-  const hasFilters = Boolean(q.trim() || onlyMissing);
-
   return (
     <>
-      {error && !loading && <div className="staff-err" role="alert">{error}</div>}
       <div className="staff-sensitive-banner" role="note">
         <div className="staff-sensitive-banner-body">
           <Icon name="lock" size={18} />
@@ -305,38 +296,6 @@ export default function SalaryPage({ onNotify }: { onNotify?: (msg: string) => v
         <Stat label={t('staff_sal_monthly_active', 'Monthly payroll (active)')} value={loading && staff.length === 0 ? '...' : inr(total)} icon={<Icon name="payroll" size={18} />} />
         <Stat label={t('staff_sal_bank_ok', 'Bank details complete')} value={loading && staff.length === 0 ? '...' : `${bankOk} ${t('staff_of', 'of')} ${staff.length}`} tone="ok" icon={<Icon name="check" size={18} />} />
         <Stat label={t('staff_sal_bank_miss', 'Bank details missing')} value={loading && staff.length === 0 ? '...' : bankMiss} tone={bankMiss ? 'bad' : 'ok'} icon={<Icon name="close" size={18} />} />
-      </div>
-
-      <div className="staff-filter-bar">
-        <div className="staff-filter-top">
-          <div className="staff-filter-controls">
-            <Fld label={t('staff_search', 'Search')}>
-              <div className="staff-search-wrap">
-                <Icon name="search" size={15} />
-                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('staff_ph_search_id', 'Name or employee ID...')} aria-label="Search employee" />
-              </div>
-            </Fld>
-            <label className="staff-check" style={{ paddingBottom: 7 }}>
-              <input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} />
-              {t('staff_sal_only_missing', 'Only missing bank / UPI')}
-            </label>
-          </div>
-          <div className="staff-filter-actions">
-            <span className="staff-count-pill">{t('staff_showing', 'Showing')}<strong>{shown.length}</strong>{t('staff_of', 'of')}<strong>{staff.length}</strong></span>
-            {hasFilters && (
-              <button type="button" className="mini cancel" onClick={() => { setQ(''); setOnlyMissing(false); }}>
-                <Icon name="close" size={12} /> {t('staff_clear', 'Clear')}
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="staff-filter-foot">
-          <span>
-            {revs.length > 0
-              ? `Last salary change: ${revs[0].name} (${revs[0].oldText} → ${revs[0].newText})`
-              : 'Full account numbers are never exposed in the register.'}
-          </span>
-        </div>
       </div>
 
       <Card

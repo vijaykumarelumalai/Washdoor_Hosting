@@ -19,9 +19,9 @@ test('staffApiAdapter maps employee refs only to valid backend UUIDs (no legacy 
   assert.match(src, /function requireUuid/);
 
   // resolveReferenceIds must map by real record ID/name to a UUID and reject invalid IDs.
-  assert.match(src, /departmentId: requireUuid\(departmentId, 'Department'\)/);
-  assert.match(src, /designationId: requireUuid\(designationId, 'Role'\)/);
-  assert.match(src, /primaryStoreId: requireUuid\(primaryStoreId, 'Branch'\)/);
+  assert.match(src, /departmentId:\s*allowUnassigned\s*&&\s*!deptValue\s*\?\s*''\s*:\s*requireUuid\(departmentId,\s*'Department'\)/);
+  assert.match(src, /designationId:\s*allowUnassigned\s*&&\s*!roleValue\s*\?\s*''\s*:\s*requireUuid\(designationId,\s*'Role'\)/);
+  assert.match(src, /primaryStoreId:\s*requireUuid\(primaryStoreId,\s*'Branch'\)/);
   assert.doesNotMatch(src, /\?\?\s*data\.dept\b/, 'must not fall back to raw department value');
   assert.doesNotMatch(src, /\?\?\s*data\.role\b/, 'must not fall back to raw role value');
   assert.doesNotMatch(src, /\?\?\s*data\.branchId\b/, 'must not fall back to raw/legacy branch id');

@@ -136,11 +136,22 @@ interface RawMasterBundle {
   bundles: StaffProfileBundle[];
 }
 
+const MASTER_BUNDLE_TTL_MS = 15000;
+let cachedMasterBundle: { data: RawMasterBundle; loadedAt: number } | null = null;
 let inFlightMasterBundle: Promise<RawMasterBundle> | null = null;
 
-async function fetchRawMasterBundle(): Promise<RawMasterBundle> {
-  if (!inFlightMasterBundle) {
-    inFlightMasterBundle = (async () => {
+if (typeof window !== 'undefined') {
+  window.addEventListener('washdoor:staff-changed', () => {
+    cachedMasterBundle = null;
+  });
+}
+
+async function fetchRawMasterBundle(force = false): Promise<RawMasterBundle> {
+  if (!force && cachedMasterBundle && Date.now() - cachedMasterBundle.loadedAt < MASTER_BUNDLE_TTL_MS) {
+    return cachedMasterBundle.data;
+  }
+  if (force || !inFlightMasterBundle) {
+    const tracked = (async () => {
       const [stores, departments, designations, employeeDtos] = await Promise.all([
         listStores(),
         listAllDepartments(),
@@ -159,10 +170,14 @@ async function fetchRawMasterBundle(): Promise<RawMasterBundle> {
         }),
       );
 
-      return { stores, departments, designations, bundles };
+      const data: RawMasterBundle = { stores, departments, designations, bundles };
+      cachedMasterBundle = { data, loadedAt: Date.now() };
+      return data;
     })().finally(() => {
-      inFlightMasterBundle = null;
+      if (inFlightMasterBundle === tracked) inFlightMasterBundle = null;
     });
+    inFlightMasterBundle = tracked;
+    return tracked;
   }
   return inFlightMasterBundle;
 }
@@ -173,8 +188,8 @@ async function fetchRawMasterBundle(): Promise<RawMasterBundle> {
  * and per-employee compensation/PF/ESI sub-resources) so Attendance and Payroll
  * never invoke duplicate master CRUD routes.
  */
-export async function loadAuthoritativeMasterData(fallbackShiftId = ''): Promise<LoadedStaffMasterData> {
-  const { stores, departments, designations, bundles } = await fetchRawMasterBundle();
+export async function loadAuthoritativeMasterData(fallbackShiftId = '', force = false): Promise<LoadedStaffMasterData> {
+  const { stores, departments, designations, bundles } = await fetchRawMasterBundle(force);
 
   const storeById = new Map<string, StoreOption>(stores.map(s => [s.id, s]));
   const deptById = new Map<string, DepartmentDto>(departments.map(d => [d.id, d]));

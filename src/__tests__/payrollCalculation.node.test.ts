@@ -382,10 +382,13 @@ test('Payroll module source guards prevent Escape blur commit bug, duplicate IDs
   // hrMasterDataService fallback divisor 26
   assert.match(masterSrc, /divisor:\s*comp\?\.workingDaysDivisor\s*\?\?\s*26/);
 
-  // PayrollPage Escape key guard + NaN-safe Pay Rules + extraOther adjustment
+  // PayrollPage Escape key guard + NaN-safe Pay Rules + Advance Repayments & Deduction Ledger removal
   assert.match(payrollPageSrc, /skipCommitRef\.current\s*=\s*true/);
   assert.match(payrollPageSrc, /Number\(r\.monthDays\)\s*\|\|\s*26/);
-  assert.match(payrollPageSrc, /r2\(n\s*-\s*d\.extraOther\)/);
+  assert.doesNotMatch(payrollPageSrc, /AdvanceRepaymentsPanel|getEmployeeAdvanceInfo|getEmployeeOtherDeductions/);
+  assert.doesNotMatch(financeTabsSrc, /id:\s*'(?:advances|repayments|deductions|advlogs)'/);
+  assert.match(financeTabsSrc, /id:\s*'sheet'/);
+  assert.match(financeTabsSrc, /id:\s*'pfesi'/);
 
   // PayrollFinanceTabs ID uniqueness + async empId sync + statutory zero guard + Cash ref preservation
   assert.match(financeTabsSrc, /function nextSeqId\(/);

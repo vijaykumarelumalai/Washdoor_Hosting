@@ -1432,10 +1432,11 @@
   background: var(--soft);
 }
 .att-chips label.on {
-  background: var(--brand-soft);
+  background: var(--brand);
   border-color: var(--brand);
-  color: var(--brand);
+  color: var(--brand-ink);
   font-weight: 600;
+  box-shadow: 0 1px 3px rgba(29, 100, 242, 0.2);
 }
 .att-chips input {
   position: absolute;
@@ -1449,54 +1450,78 @@
 .att-cal {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
+  gap: 6px;
   text-align: center;
 }
 .att-cal b {
   padding-bottom: 4px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--mut);
 }
 .att-cal div {
-  padding: 8px 0;
-  border-radius: 7px;
+  padding: 7px 0;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+}
+.att-cal div.empty {
+  pointer-events: none;
 }
 .att-cal .hol {
   background: var(--warn-bg);
   color: var(--warn);
-  font-weight: 600;
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+  font-weight: 700;
 }
 .att-cal .off {
   background: var(--soft);
   color: var(--mut);
+  border-color: var(--line);
 }
 .att-cal .now {
-  outline: 2px solid var(--brand);
-  outline-offset: -2px;
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--brand);
 }
 .att-legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 14px;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
   color: var(--mut);
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 500;
 }
-.att-legend span {
+.att-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.att-legend i {
   display: inline-block;
   width: 12px;
   height: 12px;
-  border-radius: 3px;
+  border-radius: 4px;
 }
-.att-legend .hol {
+.att-legend i.hol {
   background: var(--warn-bg);
   border: 1px solid var(--warn);
 }
-.att-legend .off {
-  margin-left: 8px;
+.att-legend i.off {
   background: var(--soft);
-  border: 1px solid var(--mut);
+  border: 1px solid var(--line);
+}
+.att-legend i.now {
+  background: var(--brand-soft);
+  border: 1.5px solid var(--brand);
 }
 
 /* notifications */

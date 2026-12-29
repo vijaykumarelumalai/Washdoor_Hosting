@@ -185,8 +185,8 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
   const { user } = useAuth();
   const roles = (user?.roles ?? []).map(r => r.toLowerCase());
   // Preserve existing behavior (empty roles => allowed) while explicitly recognizing admin/super-user.
-  const canEditAttendance = roles.length === 0 || roles.some(role => ['admin', 'owner', 'manager', 'supervisor', 'super_user', 'superuser', 'super-admin', 'superadmin']);
-  const isAdminLike = roles.some(role => ['admin', 'owner', 'super_user', 'superuser', 'super-admin', 'superadmin']);
+  const canEditAttendance = roles.length === 0 || roles.some(role => ['admin', 'owner', 'manager', 'supervisor', 'super_user', 'superuser', 'super-admin', 'superadmin'].includes(role));
+  const isAdminLike = roles.some(role => ['admin', 'owner', 'super_user', 'superuser', 'super-admin', 'superadmin'].includes(role));
   const canCloseAttendance = isAdminLike; // Close/Reopen restricted to Admin/Super User as requested
 
   const [draft, setDraft] = useState<RegisterFilters>(initialFilters);
@@ -791,7 +791,7 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
     });
   };
 
-  const sendReport = (): void => {
+  const _sendReport = (): void => {
     if (!canEditAttendance) {
       onNotify?.('You are not authorized to send attendance reports.');
       return;

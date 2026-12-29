@@ -220,4 +220,8 @@ test('Attendance and Payroll integration excludes duplicate master APIs and loca
   const payrollSrc = fs.readFileSync(path.join(root, 'src/features/payroll/PayrollPage.tsx'), 'utf8');
   assert.doesNotMatch(payrollSrc, /readStaffLite/, 'Payroll must read employees from Staff Management API');
   assert.doesNotMatch(payrollSrc, /function seed\(/, 'Payroll runtime must not embed demo seed fallback');
+  const payrollHydrationSrc = fs.readFileSync(path.join(root, 'src/services/payrollHydrationService.ts'), 'utf8');
+  assert.match(payrollSrc, /getCachedPayrollState/, 'PayrollPage should read cached hydrated state across tab switches');
+  assert.match(payrollHydrationSrc, /cachedPayrollState/, 'payrollHydrationService should cache hydrated state');
+  assert.match(payrollHydrationSrc, /inFlightPayrollLoads/, 'payrollHydrationService should coalesce concurrent fetches');
 });

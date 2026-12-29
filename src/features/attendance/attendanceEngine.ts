@@ -399,6 +399,13 @@ export async function persistAttendanceAction(
   }
 }
 
+const ATTENDANCE_CACHE_TTL_MS = 15_000;
+let cachedAttDb: AttendanceDb | null = null;
+let cachedAttKey = '';
+let cachedAttAt = 0;
+let inflightAttPromise: Promise<AttendanceDb> | null = null;
+let inflightAttKey = '';
+
 export function useAttendanceDb(): {
   db: AttendanceDb;
   act: (text: string, fn: (d: AttendanceDb) => AttendanceDb, meta?: AuditMeta) => void;
@@ -406,19 +413,19 @@ export function useAttendanceDb(): {
   notify: (msg: string) => void;
   loading: boolean;
   error: string;
-  reload: (monthOrMonths?: string | string[]) => Promise<void>;
+  reload: (monthOrMonths?: string | string[], force?: boolean) => Promise<void>;
   mergeRecords: (records: AttendanceRecord[]) => void;
 } {
   const [toast, setToast] = useState('');
-  const [db, setDb] = useState<AttendanceDb>(() => createEmptyAttendanceDb());
-  const [loading, setLoading] = useState<boolean>(true);
+  const [db, setDb] = useState<AttendanceDb>(() => cachedAttDb ?? createEmptyAttendanceDb());
+  const [loading, setLoading] = useState<boolean>(() => !cachedAttDb);
   const [error, setError] = useState<string>('');
   const activeMonthsRef = useRef<Set<string>>(
     new Set([todayStr().slice(0, 7), addDays(todayStr(), -6).slice(0, 7)]),
   );
   const reloadSeqRef = useRef<number>(0);
 
-  const reload = useCallback(async (monthOrMonths?: string | string[]): Promise<void> => {
+  const reload = useCallback(async (monthOrMonths?: string | string[], force = false): Promise<void> => {
     const incoming = Array.isArray(monthOrMonths)
       ? monthOrMonths
       : monthOrMonths
@@ -429,14 +436,39 @@ export function useAttendanceDb(): {
       .filter(m => /^\d{4}-\d{2}$/.test(m))
       .forEach(m => activeMonthsRef.current.add(m));
 
+    const monthsList = Array.from(activeMonthsRef.current).sort();
+    const monthsKey = monthsList.join(',');
+
+    if (!force && cachedAttDb && cachedAttKey === monthsKey && Date.now() - cachedAttAt < ATTENDANCE_CACHE_TTL_MS) {
+      setDb(cachedAttDb);
+      setLoading(false);
+      setError('');
+      return;
+    }
+
     const seq = ++reloadSeqRef.current;
-    setLoading(true);
+    if (!cachedAttDb || force) setLoading(true);
     setError('');
     try {
-      const { fetchAttendanceDbFromApi } = await import('../../services/attendanceApiService.ts');
-      const res = await fetchAttendanceDbFromApi({ months: Array.from(activeMonthsRef.current) });
+      if (!inflightAttPromise || inflightAttKey !== monthsKey || force) {
+        inflightAttKey = monthsKey;
+        inflightAttPromise = import('../../services/attendanceApiService.ts')
+          .then(({ fetchAttendanceDbFromApi }) => fetchAttendanceDbFromApi({ months: monthsList }))
+          .then(res => {
+            cachedAttDb = res.db;
+            cachedAttKey = monthsKey;
+            cachedAttAt = Date.now();
+            return res.db;
+          })
+          .finally(() => {
+            if (inflightAttKey === monthsKey) {
+              inflightAttPromise = null;
+            }
+          });
+      }
+      const nextDb = await inflightAttPromise;
       if (seq === reloadSeqRef.current) {
-        setDb(res.db);
+        setDb(nextDb);
       }
     } catch (err) {
       if (seq === reloadSeqRef.current) {
@@ -451,7 +483,11 @@ export function useAttendanceDb(): {
 
   // Refetch when an employee is deleted elsewhere in the app
   useEffect(() => {
-    const onStaffChanged = (): void => { void reload(); };
+    const onStaffChanged = (): void => {
+      cachedAttDb = null;
+      cachedAttAt = 0;
+      void reload(undefined, true);
+    };
     window.addEventListener('washdoor:staff-changed', onStaffChanged);
     return () => window.removeEventListener('washdoor:staff-changed', onStaffChanged);
   }, [reload]);

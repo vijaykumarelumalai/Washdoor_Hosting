@@ -32,6 +32,19 @@ const TABS: { key: Kind; labelKey: string; label: string; addKey: string; addLab
 
 const uid = (p: string): string => p + Date.now().toString(36);
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const ORG_TAB_STORAGE_KEY = 'washdoor_staff_org_tab';
+
+function readStoredOrgTab(fallback: OrgTab): OrgTab {
+  try {
+    const raw = localStorage.getItem(ORG_TAB_STORAGE_KEY);
+    if (raw === 'departments' || raw === 'roles' || raw === 'branches' || raw === 'branch_mgmt') {
+      return raw;
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return fallback;
+}
 
 export default function OrganizationPage({
   onNotify,
@@ -59,7 +72,7 @@ export default function OrganizationPage({
   const org = useOrg();
   const today = todayStr();
 
-  const [activeTab, setActiveTab] = useState<OrgTab>(initialTab ?? 'departments');
+  const [activeTab, setActiveTab] = useState<OrgTab>(() => initialTab ?? readStoredOrgTab('departments'));
   const kind: Kind = activeTab === 'branch_mgmt' ? 'branches' : activeTab;
   const [selId, setSelId] = useState('');
   const [q, setQ] = useState('');
@@ -131,7 +144,20 @@ export default function OrganizationPage({
     );
   }
 
-  function pick(k: OrgTab): void { setActiveTab(k); setSelId(''); setQ(''); setOpenId(''); setProfileEmpId(''); setDraft(null); setErr(''); }
+  function pick(k: OrgTab): void {
+    setActiveTab(k);
+    try {
+      localStorage.setItem(ORG_TAB_STORAGE_KEY, k);
+    } catch {
+      /* ignore storage errors */
+    }
+    setSelId('');
+    setQ('');
+    setOpenId('');
+    setProfileEmpId('');
+    setDraft(null);
+    setErr('');
+  }
   function startAdd(): void { setErr(''); setBranchRefreshRetryOnly(false); setDraft({ name: '', extra: kind === 'roles' ? 'None' : '', active: true }); }
   function startEdit(g: Group): void { setErr(''); setBranchRefreshRetryOnly(false); setDraft({ id: g.id, name: g.name, extra: g.raw, active: g.active }); }
 

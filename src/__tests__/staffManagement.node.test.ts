@@ -24,7 +24,7 @@ test('StaffDashboard removes the marked filter bar while list pages keep unified
   assert.doesNotMatch(dashboardSrc, /calc\(100vh - 180px\)/, 'StaffDashboard.tsx should not use cramped viewport wrapper');
   assert.doesNotMatch(dashboardSrc, /staff-filter-bar/, 'StaffDashboard.tsx should not render the removed filter bar');
 
-  for (const file of ['EmployeesPage.tsx', 'DocumentsPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'AuditPage.tsx']) {
+  for (const file of ['EmployeesPage.tsx', 'DocumentsPage.tsx', 'PerformancePage.tsx', 'AuditPage.tsx']) {
     const src = fs.readFileSync(path.join(staffDir, file), 'utf8');
     assert.doesNotMatch(src, /calc\(100vh - 180px\)/, `${file} should not use cramped viewport wrapper`);
     assert.match(src, /staff-filter-bar/, `${file} should use unified Staff Management filter bar`);
@@ -132,7 +132,7 @@ test('All active module paginations match the unified Orders & POS Reference lay
 
   const payroll = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'PayrollPage.tsx'), 'utf8');
   assert.match(payroll, /pay-pager/);
-  assert.doesNotMatch(payroll, /Rows per page:/);
+  assert.match(payroll, /Rows per page:/);
 });
 
 test('Add, View, and Edit Employee dialogs share the exact same dialog box size', () => {
@@ -257,11 +257,16 @@ test('Staff Management uses standardized Export CSV / Export Excel / Export PDF 
   assert.match(exportBarSrc, /<Icon name="download" size=\{14\} \/>/);
   assert.match(exportBarSrc, /<Icon name="printer" size=\{14\} \/>/);
 
-  for (const file of ['EmployeesPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'ReportsPage.tsx', 'AuditPage.tsx']) {
+  for (const file of ['EmployeesPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'AuditPage.tsx']) {
     const src = fs.readFileSync(path.join(staffDir, file), 'utf8');
     assert.match(src, /<StaffExportBar/, `${file} should use standardized StaffExportBar`);
     assert.doesNotMatch(src, /\bExportBar\b/, `${file} should not use legacy ExportBar`);
   }
+  const reportsSrc = fs.readFileSync(path.join(staffDir, 'ReportsPage.tsx'), 'utf8');
+  assert.match(reportsSrc, /exportEnterpriseExcel/);
+  assert.match(reportsSrc, /exportEnterprisePdf/);
+  assert.match(reportsSrc, /exportEnterpriseCsv/);
+  assert.doesNotMatch(reportsSrc, /\bExportBar\b/);
 
   const exportBarSrc2 = fs.readFileSync(path.join(staffDir, 'StaffExportBar.tsx'), 'utf8');
   assert.match(exportBarSrc2, /onClick=\{\(\) => printSheet\(\)\}\s+disabled=\{!rows\.length\}/, 'Print button disables when no rows match');
@@ -296,14 +301,11 @@ test('Organization member Details renders inline expanded card and print stylesh
   const salSrc = fs.readFileSync(path.join(staffDir, 'SalaryPage.tsx'), 'utf8');
   assert.match(salSrc, /sanitizeNumericAmountInput/);
   assert.doesNotMatch(salSrc, /<input[\s\S]{0,120}type="number"[\s\S]{0,120}draft\.amount/);
-  assert.match(salSrc, /<SalaryFld label="Pay mode" required>/);
-  assert.match(salSrc, /<SalaryFld label="Bank name" required>/);
-  assert.match(salSrc, /<SalaryFld label="Account number" required>/);
-  assert.match(salSrc, /<SalaryFld label="IFSC" required>/);
+  assert.match(salSrc, /<SalaryFld label="Pay mode"/);
+  assert.match(salSrc, /<SalaryFld label="Bank name">/);
+  assert.match(salSrc, /<SalaryFld label="Account number">/);
+  assert.match(salSrc, /<SalaryFld label="IFSC">/);
   assert.match(salSrc, /Pay mode is required\./);
-  assert.match(salSrc, /Bank name is required\./);
-  assert.match(salSrc, /Account number is required\./);
-  assert.match(salSrc, /IFSC code is required\./);
 
   const perfSrc = fs.readFileSync(path.join(staffDir, 'PerformancePage.tsx'), 'utf8');
   assert.match(perfSrc, /renderExpandedRow=/);
@@ -435,4 +437,17 @@ test('StaffDashboard separates today holiday from upcoming holidays, includes Te
   const attCss = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendance.css'), 'utf8');
   assert.match(attCss, /\.att-nav\s*\{[\s\S]*?overscroll-behavior:\s*contain;/);
   assert.match(attCss, /\.att-stat\.half \.att-stat-ico/);
+});
+
+test('Staff Management, Organization, and Salary sub-tabs persist across browser refresh', () => {
+  const staffPageSrc = fs.readFileSync(path.join(staffDir, 'StaffManagementPage.tsx'), 'utf8');
+  assert.match(staffPageSrc, /washdoor_staff_active_tab/);
+  assert.match(staffPageSrc, /washdoor_staff_schedule_subtab/);
+  assert.match(staffPageSrc, /washdoor_staff_side_collapsed/);
+
+  const orgSrc = fs.readFileSync(path.join(staffDir, 'OrganizationPage.tsx'), 'utf8');
+  assert.match(orgSrc, /washdoor_staff_org_tab/);
+
+  const payrollSrc = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'PayrollPage.tsx'), 'utf8');
+  assert.match(payrollSrc, /washdoor_payroll_salary_subtab/);
 });

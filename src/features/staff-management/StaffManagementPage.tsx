@@ -150,6 +150,30 @@ const ICONS: Record<StaffTab, IconName> = {
   audit: 'activity',
 };
 
+const STAFF_TAB_STORAGE_KEY = 'washdoor_staff_active_tab';
+const SCHEDULE_SUBTAB_STORAGE_KEY = 'washdoor_staff_schedule_subtab';
+const STAFF_SIDE_STORAGE_KEY = 'washdoor_staff_side_collapsed';
+
+function readStoredStaffTab(fallback: StaffTab): StaffTab {
+  try {
+    const raw = localStorage.getItem(STAFF_TAB_STORAGE_KEY);
+    if (raw && raw in TITLE_KEYS) return raw as StaffTab;
+  } catch {
+    /* ignore storage errors */
+  }
+  return fallback;
+}
+
+function readStoredScheduleSubTab(fallback: 'holidays' | 'shifts'): 'holidays' | 'shifts' {
+  try {
+    const raw = localStorage.getItem(SCHEDULE_SUBTAB_STORAGE_KEY);
+    if (raw === 'holidays' || raw === 'shifts') return raw;
+  } catch {
+    /* ignore storage errors */
+  }
+  return fallback;
+}
+
 function StaffManagementShell({
   initialTab = 'dashboard',
   entrySeq = 0,
@@ -159,10 +183,44 @@ function StaffManagementShell({
 }): ReactNode {
   const { dateLocale, isRtl, t } = useStaffPrefs();
   const { db: attDb, act: attAct, toast: attToast, loading: attLoading, error: attError, reload: attReload, mergeRecords: attMergeRecords } = useAttendanceDb();
-  const [tab, setTab] = useState<StaffTab>(initialTab);
-  const [scheduleSubTab, setScheduleSubTab] = useState<'holidays' | 'shifts'>(initialTab === 'shifts' ? 'shifts' : 'holidays');
-  const [isSideCollapsed, setIsSideCollapsed] = useState(false);
+  const [tab, setTab] = useState<StaffTab>(() =>
+    entrySeq > 0 || initialTab !== 'dashboard' ? initialTab : readStoredStaffTab(initialTab),
+  );
+  const [scheduleSubTab, setScheduleSubTab] = useState<'holidays' | 'shifts'>(() =>
+    initialTab === 'shifts' ? 'shifts' : readStoredScheduleSubTab('holidays'),
+  );
+  const [isSideCollapsed, setIsSideCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(STAFF_SIDE_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [toastState, setToastState] = useState<{ id: number; message: string; tone: 'success' | 'error' | 'info' } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STAFF_TAB_STORAGE_KEY, tab);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SCHEDULE_SUBTAB_STORAGE_KEY, scheduleSubTab);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [scheduleSubTab]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STAFF_SIDE_STORAGE_KEY, String(isSideCollapsed));
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [isSideCollapsed]);
 
   useEffect(() => {
     if (entrySeq > 0) {
@@ -218,11 +276,13 @@ function StaffManagementShell({
     shifts: <Shifts {...attProps} />,
     holidays: (
       <>
-        <div className="att-filter-bar">
-          <div className="att-inline">
+        <div className="att-filter-bar staff-org-bar">
+          <div className="staff-org-tabs" role="tablist" aria-label="Schedule sections">
             <button
               type="button"
-              className={`mini${scheduleSubTab === 'holidays' ? ' on' : ''}`}
+              role="tab"
+              aria-selected={scheduleSubTab === 'holidays'}
+              className={`staff-org-tab${scheduleSubTab === 'holidays' ? ' on' : ''}`}
               onClick={() => setScheduleSubTab('holidays')}
             >
               <Icon name="holidays" size={14} />
@@ -230,7 +290,9 @@ function StaffManagementShell({
             </button>
             <button
               type="button"
-              className={`mini${scheduleSubTab === 'shifts' ? ' on' : ''}`}
+              role="tab"
+              aria-selected={scheduleSubTab === 'shifts'}
+              className={`staff-org-tab${scheduleSubTab === 'shifts' ? ' on' : ''}`}
               onClick={() => setScheduleSubTab('shifts')}
             >
               <Icon name="shifts" size={14} />
@@ -248,7 +310,7 @@ function StaffManagementShell({
     pay_rules: <PayrollPage key="payroll-embedded" embedded="rules" />,
     performance: <PerformancePage attDb={attDb} onNotify={notify} />,
     reports: <ReportsPage initialKey={tab === 'documents' ? 'docs' : undefined} onNotify={notify} />,
-    audit: <AuditPage />,
+    audit: <AuditPage attDb={attDb} />,
   };
 
   const activeToast = toastState?.message || attToast;
