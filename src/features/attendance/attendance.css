@@ -23,11 +23,17 @@
   --head-grad: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
   --scroll-thumb: rgba(100, 116, 139, 0.35);
   --scroll-thumb-hover: rgba(100, 116, 139, 0.58);
-  --row-present-bg: #cded7a;
-  --row-late-bg: #fff8e1;
-  --row-absent-bg: #eccec7;
-  --row-halfday-bg: #d3fbca;
-  --row-unmarked-bg: #fbf3f0;
+  --row-present-bg: #abced5;
+  --row-present-mut: #0f172a;
+  --row-present-ok: #064e3b;
+  --row-present-under: #7c2d12;
+  --row-late-bg: #fff8e2;
+  --row-absent-bg: #edcec8;
+  --row-halfday-bg: #d4fcca;
+  --row-unmarked-bg: #d5e3dc;
+  --row-unmarked-mut: #334155;
+  --row-tinted-mut: #334155;
+  --row-cell-border: rgba(15, 23, 42, 0.12);
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
   gap: 20px;
@@ -78,6 +84,12 @@
   --row-absent-bg: #5a2024;
   --row-halfday-bg: #16283a;
   --row-unmarked-bg: #182238;
+  --row-present-mut: var(--mut);
+  --row-present-ok: var(--ok);
+  --row-present-under: var(--warn);
+  --row-unmarked-mut: var(--mut);
+  --row-tinted-mut: var(--mut);
+  --row-cell-border: rgba(148, 163, 184, 0.18);
 }
 
 .att *,
@@ -2245,7 +2257,7 @@
 /* Daily Attendance Register */
 .att-register-filters {
   padding: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   background: var(--soft);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -2254,6 +2266,16 @@
 .att-register-filters .att-form {
   margin-bottom: 0;
   gap: 10px;
+}
+
+.att-register-filters .att-fld {
+  flex: 0 1 155px;
+  min-width: 130px;
+}
+
+.att-register-filters .att-fld input {
+  width: 100%;
+  min-width: 0;
 }
 
 .att-register-search,
@@ -2291,6 +2313,61 @@
   gap: 8px;
   margin-left: auto;
   flex: none;
+}
+
+@media (max-width: 1080px) {
+  .att-register-filters .att-fld {
+    flex: 1 1 160px;
+    min-width: 140px;
+  }
+  .att .att-register-search-fld {
+    flex: 1 1 220px;
+    min-width: 180px;
+  }
+}
+
+@media (max-width: 640px) {
+  .att-register-filters {
+    padding: 10px;
+  }
+  .att-register-filters .att-form {
+    gap: 8px;
+  }
+  .att-register-filters .att-fld {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+  .att-register-filters .att-fld .staff-date-btn {
+    min-width: 0;
+  }
+  .att .att-register-search-fld {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .att .att-register-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+  .att-reg-legend {
+    padding: 8px 12px;
+    gap: 8px 12px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 440px) {
+  .att-register-filters .att-fld {
+    flex: 1 1 100%;
+  }
+  .att .att-register-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .att .att-register-actions button {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 .att .att-export-btn {
@@ -2365,7 +2442,8 @@
 }
 
 .att-register-table table {
-  min-width: 980px;
+  width: 100%;
+  min-width: 880px;
 }
 
 .att-ot-details {
@@ -2483,7 +2561,7 @@
 }
 
 .att-register-table td:first-child {
-  min-width: 160px;
+  min-width: 128px;
 }
 
 .att-emp-cell {
@@ -2506,20 +2584,20 @@
 .att-qmarks {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 4px;
 }
 
 .att-qmarks button {
-  min-width: 30px;
-  height: 28px;
-  padding: 0 7px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
   border-radius: 7px;
   background: var(--soft);
   color: var(--mut);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -2628,12 +2706,43 @@
   background-color: var(--row-unmarked-bg) !important;
 }
 
+.att-register-table tbody tr[class*='att-row-'] > td {
+  color: var(--ink);
+}
+
+.att-register-table tbody tr[class*='att-row-'] .att-emp-cell span,
+.att-register-table tbody tr[class*='att-row-'] .att-work-meta {
+  color: var(--row-tinted-mut);
+  font-weight: 500;
+}
+
+.att-register-table tbody tr.att-row-present .att-emp-cell span,
+.att-register-table tbody tr.att-row-present .att-work-meta {
+  color: var(--row-present-mut);
+}
+
+.att-register-table tbody tr.att-row-present .att-work-delta.ok,
+.att-register-table tbody tr.att-row-present .att-work-delta.over {
+  color: var(--row-present-ok);
+  font-weight: 700;
+}
+
+.att-register-table tbody tr.att-row-present .att-work-delta.under {
+  color: var(--row-present-under);
+  font-weight: 700;
+}
+
+.att-register-table tbody tr.att-row-unmarked .att-emp-cell span,
+.att-register-table tbody tr.att-row-unmarked .att-work-meta {
+  color: var(--row-unmarked-mut);
+}
+
 .att-reg-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-  margin-top: 12px;
+  gap: 8px 14px;
+  margin: 0 0 12px;
   padding: 9px 14px;
   border-radius: 10px;
   background: var(--soft);
@@ -2655,8 +2764,8 @@
 }
 
 .att-reg-swatch {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   border-radius: 4px;
   border: 1px solid var(--line);
   flex: none;
@@ -2664,7 +2773,7 @@
 
 .att-reg-swatch.present {
   background: var(--row-present-bg);
-  border-color: rgba(22, 163, 74, 0.45);
+  border-color: rgba(14, 116, 144, 0.55);
 }
 .att-reg-swatch.late {
   background: var(--row-late-bg);
@@ -2684,7 +2793,7 @@
 }
 .att-reg-swatch.unmarked {
   background: var(--row-unmarked-bg);
-  border-color: rgba(148, 163, 184, 0.45);
+  border-color: rgba(71, 85, 105, 0.45);
 }
 
 /* Attendance modal */
@@ -3730,7 +3839,7 @@
 /* --- Performance indicators, inline edit, hover card, closure summary (Daily Register) --- */
 .att-work-cell {
   position: relative;
-  min-width: 150px;
+  min-width: 132px;
 }
 .att-work-trigger {
   display: flex;
@@ -3777,12 +3886,25 @@
   color: var(--mut);
   border-color: var(--line);
 }
+.att-register-table .att-perf-pill.none {
+  background: var(--card);
+  color: var(--row-tinted-mut);
+  border-color: var(--row-cell-border);
+}
 .att-work-bar {
   height: 5px;
   background: rgba(100, 116, 139, 0.18);
   border-radius: 999px;
   margin-top: 5px;
   overflow: hidden;
+}
+.att-register-table .att-work-bar {
+  background: rgba(15, 23, 42, 0.15);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .att-register-table .att-work-bar {
+  background: rgba(148, 163, 184, 0.22);
+  border-color: transparent;
 }
 .att-work-bar-fill {
   height: 100%;
@@ -3799,6 +3921,43 @@
 }
 .att-work-bar-fill.overtime {
   background: #2e7d32;
+}
+.att-register-table tbody tr.att-row-present .att-work-bar-fill.below {
+  background: #0f766e;
+}
+.att-register-table tbody tr.att-row-present .att-work-bar-fill.complete {
+  background: #047857;
+}
+.att-register-table tbody tr.att-row-present .att-work-bar-fill.overtime {
+  background: #065f46;
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark'])
+  .att-register-table
+  tbody
+  tr.att-row-present
+  .att-work-bar-fill.below {
+  background: #81c784;
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark'])
+  .att-register-table
+  tbody
+  tr.att-row-present
+  .att-work-bar-fill.complete {
+  background: #4ade80;
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark'])
+  .att-register-table
+  tbody
+  tr.att-row-present
+  .att-work-bar-fill.overtime {
+  background: #22c55e;
+}
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark'])
+  .att-register-table
+  .att-perf-pill.none {
+  background: var(--soft);
+  color: var(--mut);
+  border-color: var(--line);
 }
 .att-work-meta {
   display: flex;

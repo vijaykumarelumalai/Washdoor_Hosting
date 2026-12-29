@@ -25,7 +25,6 @@ import {
   dayClosureKey,
   dayStatus,
   empOf,
-  exportTabularData,
   fmt,
   fmtDur,
   formatMinutesToHHMM,
@@ -50,6 +49,7 @@ import {
 import { Approve, Badge, Card, EmpSelect, Fld, Icon, Tbl } from './attendanceUi';
 import { useTableColumns } from './attendanceColumns';
 import StaffSelect from '../staff-management/StaffSelect';
+import StaffDatePicker from '../staff-management/StaffDatePicker';
 
 type QuickKind = 'Present' | 'Late' | 'Absent' | 'Half-day' | 'Leave';
 type MarkMethod = 'Manual' | 'Device';
@@ -180,16 +180,6 @@ function rowClassForStatus(status: RegisterRowStatus): string {
   return 'att-row-unmarked';
 }
 
-function quickCode(s: DayStatusResult): string {
-  const status = resolveRegisterRowStatus(s);
-  if (status === 'Present') return 'P';
-  if (status === 'Late') return 'L';
-  if (status === 'Absent') return 'A';
-  if (status === 'Half-day') return 'HD';
-  if (s.label === 'Leave') return 'LV';
-  return '-';
-}
-
 export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps): ReactNode {
   const { user } = useAuth();
   const roles = (user?.roles ?? []).map(r => r.toLowerCase());
@@ -293,6 +283,21 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
     }
     setApplied(draft);
     void reload?.([draft.date.slice(0, 7)]);
+  };
+
+  const updateFilter = (patch: Partial<RegisterFilters>): void => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    if (patch.date !== undefined) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(patch.date)) return;
+      const monthChanged = patch.date.slice(0, 7) !== applied.date.slice(0, 7);
+      setApplied(next);
+      if (monthChanged) {
+        void reload?.([patch.date.slice(0, 7)]);
+      }
+      return;
+    }
+    setApplied(next);
   };
 
   const resetFilters = (): void => {
@@ -768,39 +773,6 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
     });
   };
 
-  const exportRegister = (): void => {
-    if (!rows.length) {
-      onNotify?.('There is nothing to export for the selected filters.');
-      return;
-    }
-    const plainRows: (string | number)[][] = rows.map(({ e, s }) => {
-      const sh = shiftOf(db, e);
-      const c = s.rec ? calc(s.rec, sh, db.settings) : null;
-      const ot = resolveEmployeeDateOvertime(db, e, applied.date);
-      return [
-        `${e.name} (${e.dept})`,
-        branchName(db, e.branchId),
-        quickCode(s),
-        sh.name,
-        s.rec?.in || '-',
-        s.rec?.out || '-',
-        c && s.rec?.out ? hm(c.worked) : '-',
-        ot ? ot.details : '-',
-        ot ? hm(ot.minutes) : '-',
-        ot ? money(ot.amount) : '-',
-        ot ? ot.status : '-',
-        'Edit / View',
-      ];
-    });
-    exportTabularData(
-      db.settings.defaultExport,
-      `daily-attendance-register-${applied.date}`,
-      `Daily Attendance Register (${applied.date})`,
-      registerCols.visibleHead,
-      registerCols.filterRows(plainRows)
-    );
-  };
-
   const sendReport = (): void => {
     if (!canEditAttendance) {
       onNotify?.('You are not authorized to send attendance reports.');
@@ -911,9 +883,6 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
         right={
           <div className="att-inline">
             {registerCols.control}
-            <button type="button" className="mini att-export-btn" onClick={exportRegister} disabled={!rows.length}>
-              <Icon name="download" size={14} /> Export
-            </button>
             {/* Hidden per request (keep logic intact):
             <button
               type="button"
@@ -941,11 +910,11 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
         }
       >
         <div className="att-register-filters">
-          <div className="att-form compact">
+          <form className="att-form compact" onSubmit={ev => { ev.preventDefault(); applyFilters(); }}>
             <Fld label="Branch">
               <StaffSelect
                 value={draft.branch}
-                onChange={v => setDraft({ ...draft, branch: v })}
+                onChange={v => updateFilter({ branch: v })}
                 options={[
                   { value: '', label: 'All branches' },
                   ...db.branches.map(b => ({ value: b.id, label: b.name })),
@@ -956,7 +925,7 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
             <Fld label="Department">
               <StaffSelect
                 value={draft.dept}
-                onChange={v => setDraft({ ...draft, dept: v })}
+                onChange={v => updateFilter({ dept: v })}
                 options={[
                   { value: '', label: 'All departments' },
                   ...depts.map(d => ({ value: d, label: d })),
@@ -965,12 +934,12 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
               />
             </Fld>
             <Fld label="Date">
-              <input type="date" value={draft.date} onChange={e => setDraft({ ...draft, date: e.target.value })} aria-label="Attendance date" />
+              <StaffDatePicker value={draft.date} onChange={v => updateFilter({ date: v })} aria-label="Attendance date" />
             </Fld>
             <Fld label="Status">
               <StaffSelect
                 value={draft.status}
-                onChange={v => setDraft({ ...draft, status: v })}
+                onChange={v => updateFilter({ status: v })}
                 options={[
                   { value: '', label: 'All statuses' },
                   ...STATUS_OPTIONS.map(st => ({ value: st, label: st })),
@@ -992,12 +961,21 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
               </div>
             </label>
             <div className="att-register-actions">
-              <button type="button" className="primary" onClick={applyFilters}>Apply</button>
+              <button type="submit" className="primary">Apply</button>
               <button type="button" className="mini att-reset-btn" onClick={resetFilters}>
                 <Icon name="reset" size={14} /> Reset
               </button>
             </div>
-          </div>
+          </form>
+        </div>
+
+        <div className="att-reg-legend" aria-label="Attendance row color legend">
+          <span className="att-reg-legend-lbl">Legend:</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch present" aria-hidden="true" /> Present</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch late" aria-hidden="true" /> Late</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch absent" aria-hidden="true" /> Absent</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch halfday" aria-hidden="true" /> Half-day</span>
+          <span className="att-reg-leg-item"><i className="att-reg-swatch unmarked" aria-hidden="true" /> Not Marked</span>
         </div>
 
         <div className="att-register-table">
@@ -1158,19 +1136,6 @@ export function DailyRegister({ db, onNotify, reload, mergeRecords }: ViewProps)
             ];
           })}
         />
-        </div>
-        <div className="att-reg-legend" aria-label="Attendance row color legend">
-          <span className="att-reg-legend-lbl">Legend:</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch present" aria-hidden="true" /> Present</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch late" aria-hidden="true" /> Late</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch absent" aria-hidden="true" /> Absent</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch leave" aria-hidden="true" /> Leave</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch halfday" aria-hidden="true" /> Half-day</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch unmarked" aria-hidden="true" /> Not Marked</span>
-          <span className="att-reg-legend-lbl" style={{ marginLeft: 8 }}>Performance:</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-below" aria-hidden="true" /> Below Shift</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-complete" aria-hidden="true" /> Completed</span>
-          <span className="att-reg-leg-item"><i className="att-reg-swatch perf-ot" aria-hidden="true" /> Overtime</span>
         </div>
       </Card>
 

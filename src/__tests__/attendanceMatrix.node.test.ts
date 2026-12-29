@@ -560,16 +560,28 @@ test('Daily Attendance Register uses exact highlight hex colors, auto-sorts Unma
   const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
   const regSrc = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceDailyRegister.tsx'), 'utf8');
 
-  assert.match(css, /--row-present-bg:\s*#cded7a;/i);
-  assert.match(css, /--row-absent-bg:\s*#eccec7;/i);
-  assert.match(css, /--row-halfday-bg:\s*#d3fbca;/i);
-  assert.match(css, /--row-unmarked-bg:\s*#fbf3f0;/i);
+  assert.match(css, /--row-present-bg:\s*#abced5;/i);
+  assert.match(css, /--row-late-bg:\s*#fff8e2;/i);
+  assert.match(css, /--row-absent-bg:\s*#edcec8;/i);
+  assert.match(css, /--row-halfday-bg:\s*#d4fcca;/i);
+  assert.match(css, /--row-unmarked-bg:\s*#d5e3dc;/i);
 
   assert.match(regSrc, /sortRegisterEntries\(/);
   assert.doesNotMatch(regSrc, />\s*(?:<Icon[^>]*\/>\s*)?Mark Attendance\s*<\/button>/);
   assert.doesNotMatch(regSrc, /att-perf-\$\{perf\.status\}/);
   assert.match(regSrc, /att-reg-swatch halfday/);
   assert.match(regSrc, /att-reg-swatch unmarked/);
+  assert.doesNotMatch(regSrc, /att-reg-swatch leave/);
+  assert.doesNotMatch(regSrc, /att-reg-swatch perf-/);
+  assert.ok(
+    regSrc.indexOf('className="att-register-filters"') < regSrc.indexOf('className="att-reg-legend"'),
+    'Filters bar must render before color legend bar',
+  );
+  assert.match(regSrc, /onChange=\{v => updateFilter\(\{ branch: v \}\)\}/);
+  assert.match(regSrc, /onChange=\{v => updateFilter\(\{ dept: v \}\)\}/);
+  assert.match(regSrc, /onChange=\{v => updateFilter\(\{ status: v \}\)\}/);
+  assert.match(regSrc, /onChange=\{v => updateFilter\(\{ date: v \}\)\}/);
+  assert.match(regSrc, /<StaffDatePicker/);
 
   const staffCss = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/staff.css'), 'utf8');
   assert.match(css, /\.att-register-table tbody tr\.att-row-present[\s\S]*?background-color:\s*var\(--row-present-bg\)\s*!important;/);

@@ -1353,6 +1353,227 @@
   color: var(--brand);
 }
 
+/* Custom themed portal date picker matching StaffSelect */
+.att.staff-root .staff-date-btn {
+  min-width: 148px;
+}
+
+.att.staff-root .staff-date-trigger-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.att.staff-root .staff-date-cal-ico {
+  flex: none;
+  color: var(--brand);
+}
+
+.att.staff-root.staff-select-portal .staff-date-popover {
+  position: fixed;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+}
+
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark'])
+  .att.staff-root.staff-select-portal
+  .staff-date-popover {
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+}
+
+.att.staff-root.staff-select-portal .staff-date-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.att.staff-root.staff-select-portal .staff-date-nav-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.att.staff-root.staff-select-portal .staff-date-nav-btn:hover {
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+  color: var(--brand);
+}
+
+.att.staff-root.staff-select-portal .staff-date-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.att.staff-root.staff-select-portal .staff-date-mode-btn:hover {
+  background: var(--soft);
+  color: var(--brand);
+}
+
+.att.staff-root.staff-select-portal .staff-date-wk {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--mut);
+  letter-spacing: 0.02em;
+}
+
+.att.staff-root.staff-select-portal .staff-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.att.staff-root.staff-select-portal .staff-date-day {
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.att.staff-root.staff-select-portal .staff-date-day:hover {
+  background: var(--soft);
+}
+
+.att.staff-root.staff-select-portal .staff-date-day.is-outside {
+  color: var(--mut);
+  opacity: 0.55;
+}
+
+.att.staff-root.staff-select-portal .staff-date-day.is-today:not(.is-selected) {
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 700;
+}
+
+.att.staff-root.staff-select-portal .staff-date-day.is-selected {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+
+.att.staff-root.staff-select-portal .staff-date-subgrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.att.staff-root.staff-select-portal .staff-date-subopt {
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.att.staff-root.staff-select-portal .staff-date-subopt:hover {
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+  color: var(--brand);
+}
+
+.att.staff-root.staff-select-portal .staff-date-subopt.is-selected {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+
+.att.staff-root.staff-select-portal .staff-date-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.att.staff-root.staff-select-portal .staff-date-preset {
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.att.staff-root.staff-select-portal .staff-date-preset:hover,
+.att.staff-root.staff-select-portal .staff-date-preset.is-active {
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+  color: var(--brand);
+}
+
+.att.staff-root.staff-select-portal .staff-date-preset.is-primary {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--line));
+}
+
+.att.staff-root.staff-select-portal .staff-date-preset.is-primary:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+
 /* Creative Colorful View Employee Profile */
 .att.staff-root .staff-vp-modal-body {
   padding-top: 14px;
@@ -2220,6 +2441,28 @@
   text-align: center;
 }
 
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap thead th {
+  padding: 9px 8px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  white-space: normal;
+  vertical-align: middle;
+}
+
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap .att-scroll.is-resizable thead th {
+  padding-right: 12px;
+}
+
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody td {
+  padding: 8px 8px;
+  border-bottom-color: var(--row-cell-border);
+  border-right-color: var(--row-cell-border);
+}
+
+:is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody td:last-child {
+  border-right: 0;
+}
+
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-present > td,
 :is(html, body) .att.staff-root .att-register-table .att-tbl-wrap tbody tr.att-row-present:hover > td {
   background-color: var(--row-present-bg) !important;
@@ -2683,29 +2926,91 @@
 /* ==========================================================================
    Staff & Attendance Dashboard (Enterprise SaaS Redesign)
    ========================================================================== */
-.att.staff-root .staff-dash-toolbar {
+.att.staff-root .att-filter-bar.staff-dash-toolbar {
+  height: auto;
+  min-height: 0;
   padding: 12px 16px;
   border-radius: 12px;
   gap: 12px 16px;
-  align-items: flex-end;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: flex-start;
 }
 
-.att.staff-root .staff-dash-filters {
+.att.staff-root .staff-dash-toolbar .staff-dash-filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px 12px;
+  align-items: center;
+  gap: 10px 18px;
+  width: 100%;
+  min-width: 0;
 }
 
-.att.staff-root .staff-dash-filters .att-fld {
-  min-width: 175px;
+.att.staff-root .staff-dash-toolbar .staff-dash-filters .att-fld {
+  flex: 1 1 250px;
+  min-width: 210px;
+  max-width: 360px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
 }
 
-.att.staff-root .staff-dash-reset {
+.att.staff-root .staff-dash-toolbar .staff-dash-filters .att-fld > span {
+  flex: none;
+  margin: 0;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.att.staff-root .staff-dash-toolbar .staff-dash-filters .att-fld .staff-select-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.att.staff-root .staff-dash-toolbar .staff-dash-reset {
+  flex: none;
+  align-self: center;
   height: 36px !important;
   padding: 0 12px !important;
   border-radius: 8px !important;
+}
+
+@media (max-width: 900px) {
+  .att.staff-root .staff-dash-toolbar .staff-dash-filters .att-fld {
+    flex: 1 1 210px;
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .att.staff-root .att-filter-bar.staff-dash-toolbar {
+    padding: 12px;
+    align-items: stretch;
+  }
+  .att.staff-root .staff-dash-toolbar .staff-dash-filters {
+    gap: 10px;
+  }
+  .att.staff-root .staff-dash-toolbar .staff-dash-filters .att-fld {
+    flex: 1 1 calc(50% - 5px);
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .att.staff-root .staff-dash-toolbar .staff-dash-filters .att-fld .staff-select-btn {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+}
+
+@media (max-width: 440px) {
+  .att.staff-root .staff-dash-toolbar .staff-dash-filters .att-fld {
+    flex: 1 1 100%;
+  }
+  .att.staff-root .staff-dash-toolbar .staff-dash-reset {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 .att.staff-root .staff-summary-label {
