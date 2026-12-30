@@ -3,6 +3,7 @@ import { Box } from '@mui/material';
 import itemsBaseSprite from '../assets/items.webp';
 import itemsExt1Sprite from '../assets/items-extended-1.jpg';
 import itemsExt2Sprite from '../assets/items-extended-2.jpg';
+import hdCommercialSprite from '../assets/hd-commercial-100.jpg';
 import type { GarmentSpriteSheet } from '../types/orderTypes';
 
 export interface GarmentGalleryItem {
@@ -19,6 +20,7 @@ const SHEET_META: Record<
   base: { src: itemsBaseSprite, cols: 4, rows: 4 },
   ext1: { src: itemsExt1Sprite, cols: 8, rows: 6 },
   ext2: { src: itemsExt2Sprite, cols: 5, rows: 4 },
+  hd1: { src: hdCommercialSprite, cols: 10, rows: 10 },
 };
 
 const EXT1_LABELS: readonly string[] = [
@@ -44,6 +46,29 @@ const BASE_LABELS: readonly string[] = [
   'Quilt', 'Curtains', 'Towel', 'Laundry Basket',
 ];
 
+const HD_COMMERCIAL_LABELS: readonly string[] = [
+  // Row 1: T-Shirts & Polos
+  'Navy T-Shirt', 'White T-Shirt', 'Olive Henley', 'Olive Polo', 'Maroon T-Shirt', 'Mustard T-Shirt', 'Teal Henley', 'Striped T-Shirt', 'Grey T-Shirt', 'Black T-Shirt',
+  // Row 2: Shirts & Blouses
+  'Formal Blue Shirt', 'Denim Work Shirt', 'Chambray Shirt', 'Cream Linen Shirt', 'Red Plaid Shirt', 'Navy Check Shirt', 'Light Denim Shirt', 'Floral Shirt', 'Peach Silk Shirt', 'White Tunic',
+  // Row 3: Hoodies & Sweatshirts
+  'Navy Hoodie', 'Black Zip Hoodie', 'Grey Hoodie', 'Grey Sweatshirt', 'Maroon Sweatshirt', 'Navy Fleece Pullover', 'Cropped Navy Hoodie', 'Cream Hoodie', 'Beige Sweatshirt', 'Heather Sweatshirt',
+  // Row 4: Sweaters & Cardigans
+  'Cream Knit Sweater', 'Turtleneck Sweater', 'Beige Cardigan', 'Olive Cardigan', 'Maroon V-Neck', 'Camel Sweater', 'Oatmeal Sweater', 'Navy Knit Sweater', 'Ivory Sweater', 'Taupe Sweater',
+  // Row 5: Jackets & Coats
+  'Denim Jacket', 'Leather Biker Jacket', 'Trench Coat', 'Olive Bomber', 'Black Puffer', 'Blue Windbreaker', 'Olive Parka', 'Field Jacket', 'Camel Overcoat', 'Corduroy Jacket',
+  // Row 6: Blazers & Vests
+  'Navy Blazer', 'Cream Blazer', 'Beige Linen Blazer', 'Royal Suit Jacket', 'Grey Suit Jacket', 'Double Breasted Blazer', 'Charcoal Blazer', 'Grey Waistcoat', 'Brown Tweed Blazer', 'Olive Tweed Blazer',
+  // Row 7: Dresses & Jumpsuits
+  'Floral Sundress', 'Dark Floral Dress', 'Midi Print Dress', 'Black Wrap Dress', 'Black Mini Dress', 'Black Maxi Dress', 'Olive Tunic Dress', 'Denim Dungaree', 'Olive Jumpsuit', 'Long Shirt Dress',
+  // Row 8: Jeans & Trousers
+  'Blue Denim Jeans', 'Black Jeans', 'Khaki Chino', 'Beige Chino', 'Linen Trouser', 'Olive Cargo Pant', 'Brown Corduroy Pant', 'Charcoal Trouser', 'Wide Leg Pant', 'Grey Joggers',
+  // Row 9: Shorts & Skirts
+  'Denim Shorts', 'Cargo Shorts', 'Pleated Skirt', 'Denim Mini Skirt', 'Denim Midi Skirt', 'Blue Pleated Skirt', 'Linen Shorts', 'Black Athletic Shorts', 'Trimmed Track Shorts', 'Black Pencil Skirt',
+  // Row 10: Activewear & Sets
+  'Track Jacket', 'Black Leggings', 'Sports Bra', 'Navy Track Pant', 'Blue Tracksuit', 'Grey Lounge Set', 'Grey Tee & Shorts Set', 'Grey Sweat Shorts', 'Black Zip Active', 'Charcoal Zip Hoodie',
+];
+
 export const CUSTOM_GARMENT_GALLERY: readonly GarmentGalleryItem[] = [
   ...BASE_LABELS.map((label, index) => ({
     id: `base-${index}`,
@@ -51,15 +76,9 @@ export const CUSTOM_GARMENT_GALLERY: readonly GarmentGalleryItem[] = [
     index,
     label,
   })),
-  ...EXT1_LABELS.map((label, index) => ({
-    id: `ext1-${index}`,
-    sheet: 'ext1' as const,
-    index,
-    label,
-  })),
-  ...EXT2_LABELS.map((label, index) => ({
-    id: `ext2-${index}`,
-    sheet: 'ext2' as const,
+  ...HD_COMMERCIAL_LABELS.map((label, index) => ({
+    id: `hd1-${index}`,
+    sheet: 'hd1' as const,
     index,
     label,
   })),
@@ -69,13 +88,37 @@ export interface ItemPhotoProps {
   itemIndex: number;
   sheet?: GarmentSpriteSheet;
   height?: number;
+  customImageUrl?: string;
 }
 
 export const ItemPhoto: React.FC<ItemPhotoProps> = ({
   itemIndex,
   sheet = 'base',
   height = 132,
+  customImageUrl,
 }) => {
+  if (customImageUrl) {
+    return (
+      <Box
+        sx={{
+          height,
+          width: '100%',
+          bgcolor: '#f8fafc',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          overflow: 'hidden',
+        }}
+      >
+        <Box
+          component="img"
+          src={customImageUrl}
+          alt=""
+          sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
+        />
+      </Box>
+    );
+  }
   const meta = SHEET_META[sheet];
   const total = meta.cols * meta.rows;
   const safeIndex = Math.max(0, Math.min(total - 1, itemIndex));

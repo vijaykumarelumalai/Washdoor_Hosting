@@ -56,6 +56,7 @@ export interface CheckoutPayload {
   payment: PaymentStatus;
   method: PaymentMethod;
   customerType: CustomerType;
+  customerOverride?: PosCustomer;
   assignedDriver?: string;
   selectedAddressLabel?: string;
   selectedAddressText?: string;
@@ -71,6 +72,18 @@ export interface CustomCatalogItem {
   name: string;
   price: number;
   photo: GarmentSpriteRef;
+  allServices?: boolean;
+}
+
+export interface LoadedOrderMeta {
+  id: string;
+  person: PosCustomer;
+  delivery?: string;
+  notes?: string;
+  assignedDriver?: string;
+  payment: PaymentStatus;
+  method: PaymentMethod;
+  gstPercent?: number;
 }
 
 export interface OrdersNewStore {
@@ -91,6 +104,7 @@ export interface OrdersNewStore {
   customers: PosCustomer[];
   customItems: CustomCatalogItem[];
   addCustomCatalogItem: (item: Omit<CustomCatalogItem, 'id'>) => void;
+  removeCustomCatalogItem: (id: string) => void;
   cart: PosCartLine[];
   selectedCustomerPhone: string;
   selectedCustomer: PosCustomer;
@@ -121,6 +135,9 @@ export interface OrdersNewStore {
   updateCustomer: (originalPhone: string, customer: PosCustomer) => { ok: boolean; error?: string };
   deleteCustomer: (phone: string) => void;
   applyDiscount: (amount: number) => void;
+  loadedOrderMeta: LoadedOrderMeta | null;
+  clearLoadedOrderMeta: () => void;
+  loadOrderIntoPos: (order: PosOrder) => void;
   placeOrder: (payload: CheckoutPayload) => PosOrder;
   updateOrder: (
     id: string,
@@ -158,6 +175,7 @@ export function useOrdersNewStore(): OrdersNewStore {
     useLocalStorageState<string>('address_label', '');
   const [selectedAddressText, setSelectedAddressText] =
     useLocalStorageState<string>('address_text', '');
+  const [loadedOrderMeta, setLoadedOrderMeta] = useState<LoadedOrderMeta | null>(null);
   const [pickupDate, setPickupDate] =
     useLocalStorageState<string>('pickup_date', '');
   const [pickupTime, setPickupTime] =
@@ -270,9 +288,16 @@ export function useOrdersNewStore(): OrdersNewStore {
     (item: Omit<CustomCatalogItem, 'id'>) => {
       const newItem: CustomCatalogItem = {
         ...item,
-        id: `custom-${Date.now()}`,
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       };
       setCustomItems((prev) => [newItem, ...prev]);
+    },
+    [setCustomItems]
+  );
+
+  const removeCustomCatalogItem = useCallback(
+    (id: string) => {
+      setCustomItems((prev) => prev.filter((item) => item.id !== id));
     },
     [setCustomItems]
   );
@@ -388,6 +413,55 @@ export function useOrdersNewStore(): OrdersNewStore {
     [setDiscount, subtotal]
   );
 
+  const clearLoadedOrderMeta = useCallback(() => {
+    setLoadedOrderMeta(null);
+  }, []);
+
+  const loadOrderIntoPos = useCallback(
+    (order: PosOrder) => {
+      const orderNote = order.notes?.trim() ?? '';
+      const hasAnyPieceNote = order.cart.some((c) =>
+        (c.pieces ?? []).some((p) => Boolean(p.note?.trim()))
+      );
+      let seededOrderNote = false;
+      const hydratedCart = order.cart.map((c) => {
+        const clonedPieces = c.pieces ? c.pieces.map((p) => ({ ...p })) : undefined;
+        if (orderNote && !hasAnyPieceNote && !seededOrderNote && !c.w) {
+          seededOrderNote = true;
+          const basePieces =
+            clonedPieces && clonedPieces.length > 0
+              ? clonedPieces
+              : [{ color: '', stains: [], damages: [], note: '', photos: [], spots: {} }];
+          basePieces[0] = { ...basePieces[0], note: orderNote };
+          return { ...c, pieces: basePieces };
+        }
+        return { ...c, ...(clonedPieces ? { pieces: clonedPieces } : {}) };
+      });
+      setCart(hydratedCart);
+      selectCustomerForOrder(
+        order.person,
+        order.customerType,
+        order.selectedAddressLabel,
+        order.selectedAddressText,
+        order.pickupDate,
+        order.pickupTime
+      );
+      setDiscount(order.off || 0);
+      setLoadedOrderMeta({
+        id: order.id,
+        person: order.person,
+        delivery: order.delivery,
+        notes: order.notes,
+        assignedDriver: order.assignedDriver,
+        payment: order.payment,
+        method: order.method,
+        gstPercent: order.gstPercent,
+      });
+      setActiveScreen('new-order');
+    },
+    [selectCustomerForOrder, setActiveScreen, setCart, setDiscount]
+  );
+
   const placeOrder = useCallback(
     (payload: CheckoutPayload): PosOrder => {
       const now = new Date();
@@ -395,9 +469,22 @@ export function useOrdersNewStore(): OrdersNewStore {
         .toISOString()
         .slice(0, 10);
       const id = `ORD${String(orders.length + 1).padStart(5, '0')}`;
+      const pieceNotes = cart.flatMap((line) =>
+        (line.pieces ?? [])
+          .map((p, idx) =>
+            p.note?.trim()
+              ? line.qty > 1
+                ? `${line.name} #${idx + 1}: ${p.note.trim()}`
+                : p.note.trim()
+              : ''
+          )
+          .filter(Boolean)
+      );
+      const combinedNotes =
+        Array.from(new Set([payload.notes?.trim(), ...pieceNotes].filter(Boolean))).join(' · ') || undefined;
       const newOrder: PosOrder = {
         id,
-        person: selectedCustomer,
+        person: payload.customerOverride ?? selectedCustomer,
         customerType: payload.customerType,
         selectedAddressLabel: payload.selectedAddressLabel || selectedAddressLabel || undefined,
         selectedAddressText: payload.selectedAddressText || selectedAddressText || undefined,
@@ -417,7 +504,7 @@ export function useOrdersNewStore(): OrdersNewStore {
         payment: payload.payment,
         method: payload.method,
         delivery: payload.delivery || undefined,
-        notes: payload.notes?.trim() || undefined,
+        notes: combinedNotes,
         status: ORDER_STATUSES[0],
         time: now.toLocaleString('en-IN'),
         day: today,
@@ -500,6 +587,7 @@ export function useOrdersNewStore(): OrdersNewStore {
     customers,
     customItems,
     addCustomCatalogItem,
+    removeCustomCatalogItem,
     cart,
     selectedCustomerPhone,
     selectedCustomer,
@@ -523,6 +611,9 @@ export function useOrdersNewStore(): OrdersNewStore {
     updateCustomer,
     deleteCustomer,
     applyDiscount,
+    loadedOrderMeta,
+    clearLoadedOrderMeta,
+    loadOrderIntoPos,
     placeOrder,
     updateOrder,
     deleteOrder,

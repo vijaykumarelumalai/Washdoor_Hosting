@@ -1,3 +1,5 @@
+import type { GarmentInspectionMarker } from '../components/GarmentInspectionModal';
+
 export type OrderStatus =
   | 'Orders Received'
   | 'Yet to Update'
@@ -59,6 +61,14 @@ export interface GarmentItem {
   customerAcknowledgedRisks?: boolean;
   notes?: string;
   updatedAt?: string;
+  tracking?: string;
+  tag?: string;
+  addons?: string[];
+  customPrice?: number;
+  stainSpots?: Record<string, string[]>;
+  damageSpots?: Record<string, string[]>;
+  photos?: string[];
+  inspectionMarkers?: GarmentInspectionMarker[];
 }
 
 export interface OrderStatusHistoryEntry {
@@ -87,12 +97,13 @@ export type WeightRateTuple = [number, number, number, number];
 export type PieceRateMap = Record<number, number>;
 export type ServiceRateEntry = WeightRateTuple | PieceRateMap;
 
-export type GarmentSpriteSheet = 'base' | 'ext1' | 'ext2';
+export type GarmentSpriteSheet = 'base' | 'ext1' | 'ext2' | 'hd1';
 
 export interface GarmentSpriteRef {
   sheet: GarmentSpriteSheet;
   index: number;
   label?: string;
+  customImageUrl?: string;
 }
 
 export interface CustomerAddress {
@@ -133,6 +144,17 @@ export interface PosCustomer {
   creditLimit?: number;
 }
 
+export interface CartPieceInspection {
+  color: string;
+  customColorHex?: string;
+  stains: string[];
+  damages: string[];
+  note: string;
+  photos: string[];
+  spots: Record<string, string[]>;
+  inspectionMarkers?: GarmentInspectionMarker[];
+}
+
 export interface PosCartLine {
   s: number;
   i?: number;
@@ -145,6 +167,10 @@ export interface PosCartLine {
   extra?: Record<number, number>;
   detail?: string;
   photo?: GarmentSpriteRef;
+  addons?: string[];
+  tracking?: string;
+  tag?: string;
+  pieces?: CartPieceInspection[];
 }
 
 export interface PosOrder {

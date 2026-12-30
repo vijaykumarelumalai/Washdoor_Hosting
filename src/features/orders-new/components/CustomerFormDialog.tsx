@@ -586,18 +586,6 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       <MenuItem value="Malayalam">Malayalam</MenuItem>
                     </TextField>
                   </Grid>
-                  <Grid size={{ xs: 12, md: 6 }}>
-                    <TextField
-                      label="Internal Comments (staff only)"
-                      placeholder="VIP customer, fraud alert, handling notes…"
-                      fullWidth
-                      multiline
-                      minRows={1}
-                      size="small"
-                      value={internalComments}
-                      onChange={(e) => setInternalComments(e.target.value)}
-                    />
-                  </Grid>
                   <Grid size={{ xs: 12, sm: 4, md: 3 }}>
                     <TextField
                       select
@@ -730,6 +718,18 @@ export const CustomerFormDialog: React.FC<CustomerFormDialogProps> = ({
                       value={creditLimit}
                       onChange={(e) => setCreditLimit(e.target.value)}
                       slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
+                    />
+                  </Grid>
+                  <Grid size={{ xs: 12 }}>
+                    <TextField
+                      label="Internal Comments (staff only)"
+                      placeholder="VIP customer, fraud alert, handling notes…"
+                      fullWidth
+                      multiline
+                      minRows={1}
+                      size="small"
+                      value={internalComments}
+                      onChange={(e) => setInternalComments(e.target.value)}
                     />
                   </Grid>
 </Grid>

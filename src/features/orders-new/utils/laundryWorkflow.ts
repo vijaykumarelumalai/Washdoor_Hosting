@@ -124,8 +124,24 @@ export function buildInitialGarments(orderId: string, cart: PosCartLine[]): Garm
   const garments: GarmentItem[] = [];
   let seq = 1;
 
-  const pushGarment = (name: string, serviceIndex: number, pieceNumber: number) => {
+  const pushGarment = (
+    name: string,
+    serviceIndex: number,
+    pieceNumber: number,
+    line?: PosCartLine,
+    piece?: NonNullable<PosCartLine['pieces']>[number]
+  ) => {
     const tagCode = `${orderId}-G${String(seq).padStart(3, '0')}`;
+    const stainSpots: Record<string, string[]> = {};
+    const damageSpots: Record<string, string[]> = {};
+    if (piece?.spots) {
+      for (const s of piece.stains) {
+        if (piece.spots[s]?.length) stainSpots[s] = piece.spots[s];
+      }
+      for (const d of piece.damages) {
+        if (piece.spots[d]?.length) damageSpots[d] = piece.spots[d];
+      }
+    }
     garments.push({
       id: `${orderId}_g_${seq}`,
       tagCode,
@@ -133,9 +149,15 @@ export function buildInitialGarments(orderId: string, cart: PosCartLine[]): Garm
       serviceIndex,
       serviceName: getServiceTitle(serviceIndex),
       pieceNumber,
-      color: '',
-      stains: [],
-      damages: [],
+      color: piece?.color ?? '',
+      customColorHex: piece?.customColorHex,
+      stains: piece?.stains ? [...piece.stains] : [],
+      damages: piece?.damages ? [...piece.damages] : [],
+      stainSpots: Object.keys(stainSpots).length ? stainSpots : undefined,
+      damageSpots: Object.keys(damageSpots).length ? damageSpots : undefined,
+      photos: piece?.photos?.length ? [...piece.photos] : undefined,
+      inspectionMarkers: piece?.inspectionMarkers?.length ? [...piece.inspectionMarkers] : undefined,
+      notes: piece?.note || undefined,
       condition: 'Good',
       severity: 'Low',
       treatmentAction: 'Proceed Normal Wash',
@@ -145,6 +167,10 @@ export function buildInitialGarments(orderId: string, cart: PosCartLine[]): Garm
       customerApproval: 'Not Required',
       qcPassed: false,
       customerAcknowledgedRisks: false,
+      tracking: line?.tracking,
+      tag: line?.tag,
+      addons: line?.addons?.length ? [...line.addons] : undefined,
+      customPrice: line?.price,
     });
     seq += 1;
   };
@@ -156,16 +182,16 @@ export function buildInitialGarments(orderId: string, cart: PosCartLine[]): Garm
         for (const [itemIdxStr, count] of extraEntries) {
           const itemName = FOLDPOS_ITEMS[Number(itemIdxStr)] ?? `Garment ${itemIdxStr}`;
           for (let p = 1; p <= count; p += 1) {
-            pushGarment(itemName, line.s, p);
+            pushGarment(itemName, line.s, p, line);
           }
         }
       } else {
-        pushGarment(`${line.name} Load`, line.s, 1);
+        pushGarment(`${line.name} Load`, line.s, 1, line);
       }
     } else {
       const qty = Math.max(1, line.qty);
       for (let p = 1; p <= qty; p += 1) {
-        pushGarment(line.name, line.s, p);
+        pushGarment(line.name, line.s, p, line, line.pieces?.[p - 1]);
       }
     }
   }

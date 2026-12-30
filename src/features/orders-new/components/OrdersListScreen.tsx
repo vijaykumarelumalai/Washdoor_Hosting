@@ -30,6 +30,7 @@ import DownloadIcon from '@mui/icons-material/Download';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SearchIcon from '@mui/icons-material/Search';
 import ViewColumnIcon from '@mui/icons-material/ViewColumn';
@@ -614,6 +615,16 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                               sx={{ whiteSpace: 'nowrap', px: 1.25 }}
                             >
                               <Stack direction="row" spacing={0.5}>
+                                <Tooltip title="Open in New Order POS">
+                                  <IconButton
+                                    size="small"
+                                    color="info"
+                                    aria-label={`Open ${order.id} in New Order POS`}
+                                    onClick={() => store.loadOrderIntoPos(order)}
+                                  >
+                                    <OpenInNewIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
                                 <Tooltip title="View">
                                   <IconButton size="small" aria-label={`View ${order.id}`} onClick={() => setSelectedOrderId(order.id)}>
                                     <VisibilityOutlinedIcon fontSize="small" />

@@ -170,8 +170,8 @@ export const ServiceRatesScreen: React.FC<ServiceRatesScreenProps> = ({ store, c
             display: 'grid',
             gridTemplateColumns: isWeight
               ? { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(4, 1fr)' }
-              : 'repeat(auto-fill, minmax(220px, 1fr))',
-            gap: 1.5,
+              : 'repeat(auto-fill, minmax(156px, 1fr))',
+            gap: isWeight ? 1.5 : 1,
             p: 1,
             maxHeight: isWeight ? 'none' : 'calc(100vh - 330px)',
             minHeight: isWeight ? 0 : 280,
@@ -219,39 +219,41 @@ export const ServiceRatesScreen: React.FC<ServiceRatesScreenProps> = ({ store, c
                     </Box>
                   </Stack>
                 ) : (
-                  <ItemPhoto itemIndex={Number(key)} height={132} />
+                  <Box sx={{ pt: 1, px: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <ItemPhoto itemIndex={Number(key)} height={72} />
+                  </Box>
                 )}
-                <Box sx={{ p: 1.5 }}>
-                  <Typography variant="subtitle2" noWrap title={nameOf(key)} sx={{ fontWeight: 700, mb: 0.75 }}>
+                <Box sx={{ p: isWeight ? 1.5 : 1 }}>
+                  <Typography variant="subtitle2" noWrap title={nameOf(key)} sx={{ fontWeight: 700, mb: 0.75, textAlign: isWeight ? 'left' : 'center', fontSize: isWeight ? undefined : '0.82rem' }}>
                     {nameOf(key)}
                   </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'stretch', height: 40, border: '1px solid #bfd3f2', borderRadius: '999px', overflow: 'hidden', bgcolor: '#fff' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'stretch', height: isWeight ? 40 : 34, border: '1px solid #bfd3f2', borderRadius: '999px', overflow: 'hidden', bgcolor: '#fff' }}>
                     <Box component="button" type="button" aria-label="Decrease" onClick={() => step(key, -1)}
-                      sx={{ width: 44, flexShrink: 0, border: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#eef4ff', color: '#1976D2', '&:hover': { bgcolor: '#1976D2', color: '#fff' } }}>
+                      sx={{ width: isWeight ? 44 : 34, flexShrink: 0, border: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#eef4ff', color: '#1976D2', '&:hover': { bgcolor: '#1976D2', color: '#fff' } }}>
                       <RemoveIcon fontSize="small" />
                     </Box>
                     <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       {!(isWeight && key === '1') && (
-                        <Typography component="span" color="primary.main" sx={{ fontWeight: 800, lineHeight: 1, mr: 0.5 }}>{currencySymbol}</Typography>
+                        <Typography component="span" color="primary.main" sx={{ fontWeight: 800, lineHeight: 1, mr: 0.35, fontSize: isWeight ? undefined : '0.82rem' }}>{currencySymbol}</Typography>
                       )}
-                      <InputBase inputRef={(el: HTMLInputElement | null) => { if (el) el.style.cssText = 'border:0!important;outline:none!important;box-shadow:none!important;background:transparent!important;min-height:0!important;padding:0!important;margin:0!important;text-align:center;width:70px!important;height:28px!important;color:#1976D2;font-size:16px;font-weight:800'; }}
+                      <InputBase inputRef={(el: HTMLInputElement | null) => { if (el) el.style.cssText = `border:0!important;outline:none!important;box-shadow:none!important;background:transparent!important;min-height:0!important;padding:0!important;margin:0!important;text-align:center;width:${isWeight ? 70 : 48}px!important;height:26px!important;color:#1976D2;font-size:${isWeight ? 16 : 14}px;font-weight:800`; }}
                         type="text"
                         value={draft[key] ?? ''}
                         onChange={(e) => setRate(key, e.target.value.replace(/[^0-9.]/g, ''))}
                         inputProps={{ 'aria-label': nameOf(key), inputMode: 'decimal' }}
                         sx={{
                           '&&&&& input.MuiInputBase-input': {
-                            width: '70px !important', minWidth: '0 !important', height: '28px !important', minHeight: '0 !important',
+                            width: `${isWeight ? 70 : 48}px !important`, minWidth: '0 !important', height: '26px !important', minHeight: '0 !important',
                             padding: '0 !important', margin: '0 !important', border: '0 !important', borderRadius: '0 !important',
                             outline: 'none !important', boxShadow: 'none !important', background: 'transparent !important',
                             color: '#1976D2 !important', WebkitTextFillColor: '#1976D2', textAlign: 'center',
-                            fontSize: '16px !important', fontWeight: 800, lineHeight: '28px !important',
+                            fontSize: `${isWeight ? 16 : 14}px !important`, fontWeight: 800, lineHeight: '26px !important',
                           },
                         }}
                       />
                     </Box>
                     <Box component="button" type="button" aria-label="Increase" onClick={() => step(key, 1)}
-                      sx={{ width: 44, flexShrink: 0, border: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#1976D2', color: '#fff', '&:hover': { bgcolor: '#1565C0' } }}>
+                      sx={{ width: isWeight ? 44 : 34, flexShrink: 0, border: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#1976D2', color: '#fff', '&:hover': { bgcolor: '#1565C0' } }}>
                       <AddIcon fontSize="small" />
                     </Box>
                   </Box>

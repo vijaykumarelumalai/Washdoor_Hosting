@@ -3,12 +3,14 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Divider,
+  FormControlLabel,
   Grid,
   IconButton,
   List,
@@ -20,6 +22,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined';
@@ -143,7 +146,8 @@ export interface CustomItemDialogProps {
   serviceIndex: number;
   currencySymbol: string;
   onClose: () => void;
-  onAdd: (name: string, price: number, photo: GarmentSpriteRef) => void;
+  onAdd: (name: string, price: number, photo: GarmentSpriteRef, allServices?: boolean) => void;
+  onAddMany?: (items: Array<{ name: string; price: number; photo: GarmentSpriteRef; allServices: boolean }>) => void;
 }
 
 export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
@@ -152,15 +156,16 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
   currencySymbol,
   onClose,
   onAdd,
+  onAddMany,
 }) => {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [imageFilter, setImageFilter] = useState('');
-  const [selectedPhoto, setSelectedPhoto] = useState<GarmentSpriteRef>({
-    sheet: 'base',
-    index: 0,
-    label: 'Shirt',
-  });
+  const [uploadedItems, setUploadedItems] = useState<
+    Array<{ id: string; label: string; photo: GarmentSpriteRef }>
+  >([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(['base-0']);
+  const [showInAllTabs, setShowInAllTabs] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -168,30 +173,125 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
       setName('');
       setPrice('');
       setImageFilter('');
-      setSelectedPhoto({ sheet: 'base', index: 0, label: 'Shirt' });
+      setUploadedItems([]);
+      setSelectedIds(['base-0']);
+      setShowInAllTabs(true);
       setError('');
     }
   }, [open]);
 
-  const filteredGallery = useMemo(() => {
+  const allGalleryItems = useMemo(() => {
     const q = imageFilter.trim().toLowerCase();
-    if (!q) return CUSTOM_GARMENT_GALLERY;
-    return CUSTOM_GARMENT_GALLERY.filter((g) => g.label.toLowerCase().includes(q));
-  }, [imageFilter]);
+    const combined = [
+      ...uploadedItems,
+      ...CUSTOM_GARMENT_GALLERY.map((g) => ({
+        id: g.id,
+        label: g.label,
+        photo: { sheet: g.sheet, index: g.index, label: g.label } as GarmentSpriteRef,
+      })),
+    ];
+    if (!q) return combined;
+    return combined.filter((g) => g.label.toLowerCase().includes(q));
+  }, [imageFilter, uploadedItems]);
+
+  const handleUploadImages = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    files.forEach((file, idx) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!dataUrl) return;
+        const cleanLabel = file.name.replace(/\.[^/.]+$/, '').slice(0, 36) || 'Custom Garment';
+        const id = `upload-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+        const newItem = {
+          id,
+          label: cleanLabel,
+          photo: {
+            sheet: 'base' as const,
+            index: 0,
+            label: cleanLabel,
+            customImageUrl: dataUrl,
+          },
+        };
+        setUploadedItems((prev) => [newItem, ...prev]);
+        setSelectedIds((prev) => [...prev.filter((x) => x !== 'base-0' || prev.length > 1), id]);
+        if (files.length === 1 && !name.trim()) {
+          setName(cleanLabel);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = '';
+  };
+
+  const handleToggleSelect = (item: { id: string; label: string; photo: GarmentSpriteRef }): void => {
+    setSelectedIds((prev) => {
+      const exists = prev.includes(item.id);
+      if (exists) {
+        if (prev.length === 1) return prev;
+        return prev.filter((x) => x !== item.id);
+      }
+      const next = [...prev, item.id];
+      if (next.length === 1 && !name.trim()) {
+        setName(item.label);
+      }
+      return next;
+    });
+  };
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
+    const trimmedPrice = price.trim();
+    const numPrice = trimmedPrice === '' ? 0 : Number(trimmedPrice);
+    if (!Number.isFinite(numPrice) || numPrice < 0 || numPrice > 999999) {
+      setError('Enter a valid price between 0 and 999,999 (or leave blank).');
+      return;
+    }
+    const pool = [
+      ...uploadedItems,
+      ...CUSTOM_GARMENT_GALLERY.map((g) => ({
+        id: g.id,
+        label: g.label,
+        photo: { sheet: g.sheet, index: g.index, label: g.label } as GarmentSpriteRef,
+      })),
+    ];
+    const chosen = selectedIds
+      .map((id) => pool.find((p) => p.id === id))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    if (chosen.length === 0) {
+      setError('Select at least one garment image.');
+      return;
+    }
+
     const trimmed = name.trim();
-    const numPrice = Number(price);
-    if (!trimmed || trimmed.length > 48) {
-      setError('Enter an item name (1–48 characters).');
+    if (chosen.length === 1) {
+      const finalName = trimmed || chosen[0].label;
+      if (!finalName || finalName.length > 48) {
+        setError('Enter an item name (1–48 characters).');
+        return;
+      }
+      if (onAddMany) {
+        onAddMany([{ name: finalName, price: roundAmount(numPrice), photo: chosen[0].photo, allServices: showInAllTabs }]);
+      } else {
+        onAdd(finalName, roundAmount(numPrice), chosen[0].photo, showInAllTabs);
+      }
+      onClose();
       return;
     }
-    if (!Number.isFinite(numPrice) || numPrice < 0.01 || numPrice > 999999) {
-      setError('Enter a valid price between 0.01 and 999,999.');
-      return;
+
+    const itemsToAdd = chosen.map((item) => ({
+      name: trimmed ? `${trimmed} - ${item.label}`.slice(0, 48) : item.label.slice(0, 48),
+      price: roundAmount(numPrice),
+      photo: item.photo,
+      allServices: showInAllTabs,
+    }));
+    if (onAddMany) {
+      onAddMany(itemsToAdd);
+    } else {
+      itemsToAdd.forEach((it) => onAdd(it.name, it.price, it.photo, it.allServices));
     }
-    onAdd(trimmed, roundAmount(numPrice), selectedPhoto);
     onClose();
   };
 
@@ -201,16 +301,17 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
         <DialogContent>
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
-              {getServiceTitle(serviceIndex)} · custom piece with garment image
+              {getServiceTitle(serviceIndex)} · custom piece with garment image (multi-select supported)
             </Typography>
             {error && <Alert severity="error">{error}</Alert>}
             <Grid container spacing={1.5}>
               <Grid size={{ xs: 12, sm: 7 }}>
                 <TextField
-                  label="Item name"
-                  required
+                  label={selectedIds.length > 1 ? 'Name prefix (optional)' : 'Item name'}
+                  required={selectedIds.length <= 1}
                   fullWidth
                   size="small"
+                  placeholder={selectedIds.length > 1 ? `${selectedIds.length} items selected (uses garment names)` : ''}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   slotProps={{ htmlInput: { maxLength: 48 } }}
@@ -218,14 +319,14 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
               </Grid>
               <Grid size={{ xs: 12, sm: 5 }}>
                 <TextField
-                  label={`Price per piece (${currencySymbol})`}
+                  label={`Price per piece (${currencySymbol}) (optional)`}
                   type="number"
-                  required
                   fullWidth
                   size="small"
+                  placeholder="0"
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
-                  slotProps={{ htmlInput: { min: 0.01, max: 999999, step: 0.01 } }}
+                  slotProps={{ htmlInput: { min: 0, max: 999999, step: 0.01 } }}
                 />
               </Grid>
             </Grid>
@@ -240,9 +341,32 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
                   alignItems: { xs: 'stretch', sm: 'center' },
                 }}
               >
-                <Typography variant="caption" fontWeight={700} color="text.secondary">
-                  SELECT GARMENT IMAGE ({filteredGallery.length} ITEMS)
-                </Typography>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Typography variant="caption" fontWeight={700} color="text.secondary">
+                    SELECT GARMENT IMAGE ({allGalleryItems.length}) · {selectedIds.length} SELECTED
+                  </Typography>
+                  <Button
+                    component="label"
+                    size="small"
+                    variant="outlined"
+                    startIcon={<AddPhotoAlternateOutlinedIcon fontSize="small" />}
+                    sx={{ borderRadius: 99, textTransform: 'none', fontWeight: 700, py: 0.25, px: 1.25 }}
+                  >
+                    Upload image
+                    <input hidden type="file" accept="image/*" multiple onChange={handleUploadImages} />
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      const visibleIds = allGalleryItems.map((i) => i.id);
+                      const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+                      setSelectedIds(allSelected ? [visibleIds[0] ?? 'base-0'] : Array.from(new Set([...selectedIds, ...visibleIds])));
+                    }}
+                    sx={{ textTransform: 'none', fontWeight: 700, py: 0.25, px: 1, minWidth: 0 }}
+                  >
+                    {allGalleryItems.length > 0 && allGalleryItems.every((i) => selectedIds.includes(i.id)) ? 'Clear' : 'Select all'}
+                  </Button>
+                </Stack>
                 <TextField
                   size="small"
                   placeholder="Filter images..."
@@ -260,9 +384,9 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
                     },
                   }}
                   sx={{
-                    width: { xs: '100%', sm: 210 },
+                    width: { xs: '100%', sm: 185 },
                     '& .MuiOutlinedInput-root': {
-                      height: 36,
+                      height: 34,
                       borderRadius: 1.5,
                       bgcolor: '#ffffff',
                     },
@@ -270,8 +394,8 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
                       border: 'none !important',
                       background: 'transparent !important',
                       boxShadow: 'none !important',
-                      height: '36px !important',
-                      minHeight: '36px !important',
+                      height: '34px !important',
+                      minHeight: '34px !important',
                       px: '0 !important',
                       fontSize: '0.84rem !important',
                     },
@@ -291,36 +415,46 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
                 }}
               >
                 <Grid container spacing={1.25}>
-                  {filteredGallery.map((item) => {
-                    const isSelected =
-                      selectedPhoto.sheet === item.sheet &&
-                      selectedPhoto.index === item.index;
+                  {allGalleryItems.map((item) => {
+                    const isSelected = selectedIds.includes(item.id);
                     return (
                       <Grid size={{ xs: 4, sm: 3 }} key={item.id}>
                         <Paper
                           variant="outlined"
-                          onClick={() => {
-                            setSelectedPhoto({
-                              sheet: item.sheet,
-                              index: item.index,
-                              label: item.label,
-                            });
-                            if (!name.trim()) {
-                              setName(item.label);
-                            }
-                          }}
+                          onClick={() => handleToggleSelect(item)}
                           sx={{
+                            position: 'relative',
                             cursor: 'pointer',
                             overflow: 'hidden',
                             borderRadius: 1.5,
                             borderColor: isSelected ? 'primary.main' : 'divider',
                             borderWidth: isSelected ? 2 : 1,
-                            bgcolor: 'background.paper',
+                            bgcolor: isSelected ? '#eef4ff' : 'background.paper',
                           }}
                         >
+                          <Checkbox
+                            size="small"
+                            checked={isSelected}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleSelect(item);
+                            }}
+                            slotProps={{ input: { 'aria-label': `Select ${item.label}` } }}
+                            sx={{
+                              position: 'absolute',
+                              top: 2,
+                              right: 2,
+                              p: 0.25,
+                              bgcolor: 'rgba(255,255,255,0.88)',
+                              borderRadius: 1,
+                              zIndex: 1,
+                              '&:hover': { bgcolor: '#ffffff' },
+                            }}
+                          />
                           <ItemPhoto
-                            sheet={item.sheet}
-                            itemIndex={item.index}
+                            sheet={item.photo.sheet}
+                            itemIndex={item.photo.index}
+                            customImageUrl={item.photo.customImageUrl}
                             height={64}
                           />
                           <Typography
@@ -343,13 +477,29 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
                   })}
                 </Grid>
               </Paper>
+
+              <FormControlLabel
+                sx={{ mt: 1 }}
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={showInAllTabs}
+                    onChange={(e) => setShowInAllTabs(e.target.checked)}
+                  />
+                }
+                label={
+                  <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                    Show added item(s) across all service & category tabs
+                  </Typography>
+                }
+              />
             </Box>
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="contained">
-            Add to order
+            {selectedIds.length > 1 ? `Add ${selectedIds.length} items to order` : 'Add to order'}
           </Button>
         </DialogActions>
       </Box>
@@ -372,6 +522,8 @@ export interface ChooseCustomerDialogProps {
     pickupTime?: string
   ) => void;
   onOpenAddCustomer: () => void;
+  onQuickAddCustomer?: (customer: PosCustomer) => { ok: boolean; error?: string };
+  onEditCustomer?: (customer: PosCustomer) => void;
 }
 
 export const ChooseCustomerDialog: React.FC<ChooseCustomerDialogProps> = ({
@@ -382,8 +534,14 @@ export const ChooseCustomerDialog: React.FC<ChooseCustomerDialogProps> = ({
   onClose,
   onSelectCustomer,
   onOpenAddCustomer,
+  onQuickAddCustomer,
+  onEditCustomer,
 }) => {
   const [query, setQuery] = useState('');
+  const [quickName, setQuickName] = useState('');
+  const [quickPhone, setQuickPhone] = useState('');
+  const [quickAddress, setQuickAddress] = useState('');
+  const [quickError, setQuickError] = useState('');
   const [pickingAddressFor, setPickingAddressFor] = useState<PosCustomer | null>(null);
   const [onCallStep, setOnCallStep] = useState(false);
   const [pickupDate, setPickupDate] = useState(initialPickupDate);
@@ -400,6 +558,10 @@ export const ChooseCustomerDialog: React.FC<ChooseCustomerDialogProps> = ({
   useEffect(() => {
     if (open) {
       setQuery('');
+      setQuickName('');
+      setQuickPhone('');
+      setQuickAddress('');
+      setQuickError('');
       setPickingAddressFor(null);
       setOnCallStep(false);
       setPickupDate(initialPickupDate || today);
@@ -567,6 +729,82 @@ export const ChooseCustomerDialog: React.FC<ChooseCustomerDialogProps> = ({
             >
               Add customer
             </Button>
+            {onQuickAddCustomer && (
+              <Box
+                component="form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmedName = quickName.trim();
+                  const trimmedPhone = quickPhone.trim();
+                  if (!trimmedName) {
+                    setQuickError('Enter customer name.');
+                    return;
+                  }
+                  if (trimmedPhone.length !== 10) {
+                    setQuickError('Enter a valid 10-digit phone number.');
+                    return;
+                  }
+                  const newCust: PosCustomer = {
+                    name: trimmedName,
+                    phone: trimmedPhone,
+                    customerType: 'Regular',
+                    address: quickAddress.trim() || undefined,
+                  };
+                  const res = onQuickAddCustomer(newCust);
+                  if (!res.ok) {
+                    setQuickError(res.error || 'Could not add customer.');
+                    return;
+                  }
+                  onSelectCustomer(newCust, 'Regular');
+                  onClose();
+                }}
+                sx={{ p: 1, borderRadius: 2, bgcolor: '#f8fafc', border: '1px solid #e2e8f0' }}
+              >
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: 'center' }}>
+                  <TextField
+                    size="small"
+                    fullWidth
+                    placeholder="Customer name"
+                    value={quickName}
+                    onChange={(e) => {
+                      setQuickName(e.target.value);
+                      setQuickError('');
+                    }}
+                  />
+                  <TextField
+                    size="small"
+                    fullWidth
+                    placeholder="10-digit phone"
+                    value={quickPhone}
+                    onChange={(e) => {
+                      setQuickPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      setQuickError('');
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    size="small"
+                    sx={{ px: 2.5, py: 0.85, textTransform: 'none', fontWeight: 700, flexShrink: 0 }}
+                  >
+                    Add
+                  </Button>
+                </Stack>
+                <TextField
+                  size="small"
+                  fullWidth
+                  placeholder="Address (optional)"
+                  value={quickAddress}
+                  onChange={(e) => setQuickAddress(e.target.value)}
+                  sx={{ mt: 1 }}
+                />
+                {quickError && (
+                  <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5, fontWeight: 600 }}>
+                    {quickError}
+                  </Typography>
+                )}
+              </Box>
+            )}
             <Grid container spacing={1}>
               <Grid size={{ xs: 6 }}>
                 <Button
@@ -627,8 +865,22 @@ export const ChooseCustomerDialog: React.FC<ChooseCustomerDialogProps> = ({
                         label={`${customer.additionalAddresses.length + (customer.address ? 1 : 0)} addrs`}
                         size="small"
                         variant="outlined"
+                        sx={{ mr: 0.75 }}
                       />
                     )}
+                  {onEditCustomer && (
+                    <IconButton
+                      size="small"
+                      aria-label={`Edit ${customer.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEditCustomer(customer);
+                      }}
+                      sx={{ color: 'primary.main', ml: 0.5 }}
+                    >
+                      <EditOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  )}
                 </ListItemButton>
               ))}
               {filtered.length === 0 && (
