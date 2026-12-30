@@ -669,7 +669,7 @@ test('Add Expense allows optional subcategory and renders fields in recommended 
   assert.doesNotMatch(addSection, /'Subcategory'\}\s*<span className="exp-req">/);
   assert.match(
     addSection,
-    /Expense Scope[\s\S]*?>Date\s*<span[\s\S]*?>Store\s*<span[\s\S]*?>Expense Category\s*<span[\s\S]*?'Subcategory'[\s\S]*?>Amount \([\s\S]*?>Mode of Payment\s*<span[\s\S]*?renderInlineStatusField\([\s\S]*?>Comments \/ Notes<[\s\S]*?>Attachment<[\s\S]*?\+ Add Expense/,
+    /Expense Scope[\s\S]*?>Date\s*<span[\s\S]*?>Store\s*<span[\s\S]*?>Expense Category\s*<span[\s\S]*?'Subcategory'[\s\S]*?>Amount \([\s\S]*?>Mode of Payment\s*<span[\s\S]*?renderInlineStatusField\([\s\S]*?>Attachment<[\s\S]*?>Comments \/ Notes<[\s\S]*?\+ Add Expense/,
   );
 });
 
@@ -807,14 +807,14 @@ test('Salary Advance computes monthly live Attendance LOP reference and renders 
   });
   assert.equal(noRateLop.displayText, '1 day / Rate N/A');
 
-  // Verify ExpensesPage renders read-only Employee LOP strictly for Salary Advance right before Amount
+  // Verify Edit modal renders read-only Employee LOP strictly for Salary Advance
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const pageSrc = fs.readFileSync(path.resolve(__dirname, '../features/expenses/ExpensesPage.tsx'), 'utf8');
   const addSectionMatch = pageSrc.match(/<section className="exp-add-card"[\s\S]*?<\/section>/);
   assert.ok(addSectionMatch, 'Add Expense section should exist');
-  assert.match(
+  assert.doesNotMatch(
     addSectionMatch[0],
-    /Employee \(Salary Advance\)[\s\S]*?\{inlineIsAdvance && \([\s\S]*?>Employee LOP<[\s\S]*?readOnly[\s\S]*?aria-readonly="true"[\s\S]*?\)\}[\s\S]*?>Amount \(/,
+    />Employee LOP</,
   );
   assert.match(
     pageSrc,

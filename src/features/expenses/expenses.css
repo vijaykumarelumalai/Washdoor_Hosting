@@ -170,7 +170,9 @@
 .exp-root .exp-add-grid > .exp-fld-8 { grid-column: span 8; }
 .exp-root .exp-add-grid > .exp-fld-9 { grid-column: span 9; }
 .exp-root .exp-add-grid > .exp-fld-10 { grid-column: span 10; }
+.exp-root .exp-add-grid > .exp-fld-12 { grid-column: span 12; }
 .exp-root .exp-add-grid > .exp-fld-14 { grid-column: span 14; }
+.exp-root .exp-add-grid > .exp-fld-18 { grid-column: span 18; }
 .exp-root .exp-add-grid > .exp-add-submit-wrap { grid-column: span 5; }
 .exp-root .exp-add-grid > .exp-add-submit-wrap.exp-span-4 { grid-column: span 4; }
 .exp-root .exp-add-grid > .exp-add-submit-wrap.exp-span-5 { grid-column: span 5; }
@@ -815,5 +817,532 @@
   }
   .exp-root .exp-report-actions-row {
     justify-content: flex-start;
+  }
+}
+
+/* Static 5-Step Employee Advance Workflow in Daily Expense Register */
+.exp-root .exp-adv-workflow {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 26%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 45%, var(--card));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exp-root .exp-adv-wf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exp-root .exp-adv-wf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.exp-root .exp-adv-wf-sub {
+  font-size: 12px;
+  color: var(--mut);
+  font-weight: 500;
+}
+
+.exp-root .exp-adv-warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.exp-root .exp-adv-pending-strip {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .exp-root .exp-adv-pending-strip {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .exp-root .exp-adv-warn {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.exp-root .exp-adv-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.exp-root .exp-adv-step {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.exp-root .exp-adv-step-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--brand);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 2px;
+}
+
+.exp-root .exp-adv-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--mut);
+}
+
+.exp-root .exp-adv-kv strong {
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 150px;
+}
+
+.exp-root .exp-adv-kv.is-total {
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.exp-root .exp-adv-kv.is-total strong {
+  color: var(--brand);
+  font-size: 13px;
+}
+
+@media (max-width: 1200px) {
+  .exp-root .exp-adv-steps-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .exp-root .exp-adv-steps-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.exp-root .exp-adv-controls-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.exp-root .exp-adv-repay-inline {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.exp-root .exp-adv-mini-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mut);
+}
+
+.exp-root .exp-adv-mini-fld input,
+.exp-root .exp-adv-mini-fld select {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.exp-root .exp-adv-history-wrap {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.exp-root .exp-adv-history-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.exp-root .exp-adv-history-empty {
+  font-size: 12px;
+  color: var(--mut);
+}
+
+.exp-root .exp-adv-history-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.exp-root .exp-adv-history-tbl th,
+.exp-root .exp-adv-history-tbl td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.exp-root .exp-adv-history-tbl th {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--mut);
+  font-weight: 700;
+}
+
+.exp-root .exp-adv-repay-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.exp-root .exp-adv-repay-foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.exp-root .exp-search-sm {
+  height: 34px;
+  min-width: 210px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.exp-root .exp-select-sm {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.exp-root .exp-adv-toolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exp-root .exp-repay-submit-btn {
+  height: 38px;
+  padding: 0 22px;
+  border-radius: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.exp-root .exp-adv-confirm-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand-soft) 60%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--brand) 25%, var(--line));
+  margin-bottom: 12px;
+}
+
+.exp-root .exp-adv-confirm-emp {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.exp-root .exp-adv-confirm-sub {
+  font-size: 12px;
+  color: var(--mut);
+  margin-top: 2px;
+}
+
+.exp-root .exp-adv-confirm-amt {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--brand);
+  white-space: nowrap;
+}
+
+.exp-root .exp-adv-confirm-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.exp-root .exp-adv-confirm-kpi {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.exp-root .exp-adv-confirm-kpi span {
+  font-size: 11px;
+  color: var(--mut);
+  font-weight: 600;
+}
+
+.exp-root .exp-adv-confirm-kpi strong {
+  font-size: 13.5px;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.exp-root .exp-adv-confirm-kpi.is-highlight {
+  border-color: color-mix(in srgb, var(--brand) 40%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 45%, var(--card));
+}
+
+.exp-root .exp-adv-confirm-kpi.is-highlight strong {
+  color: var(--brand);
+}
+
+.exp-root .exp-adv-confirm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+
+.exp-root .exp-adv-cat-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, transparent);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.exp-root .exp-dash-quick-links {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.exp-root .exp-dash-adv-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--brand) 24%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 45%, var(--card));
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.exp-root .exp-dash-adv-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.exp-root .exp-dash-adv-left strong {
+  color: var(--ink);
+}
+
+.exp-root .exp-closing-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.exp-root .exp-closing-kpi {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.exp-root .exp-closing-kpi span {
+  font-size: 11.5px;
+  color: var(--mut);
+  font-weight: 600;
+}
+
+.exp-root .exp-closing-kpi strong {
+  font-size: 15px;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.exp-root .exp-closing-kpi strong.is-bad {
+  color: #dc2626;
+}
+
+.exp-root .exp-closing-kpi strong.is-ok {
+  color: #16a34a;
+}
+
+.exp-root .exp-closing-kpi.is-net {
+  border-color: color-mix(in srgb, var(--brand) 38%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 50%, var(--card));
+}
+
+.exp-root .exp-closing-kpi.is-net strong {
+  color: var(--brand);
+}
+
+@media (max-width: 900px) {
+  .exp-root .exp-closing-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .exp-root .exp-closing-kpis {
+    grid-template-columns: 1fr;
+  }
+}
+
+.exp-root .exp-sum-store-cell strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.exp-root .exp-sum-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.exp-root .exp-sum-num.is-zero {
+  color: var(--mut);
+  font-weight: 400;
+}
+
+.exp-root .exp-sum-num.is-adv {
+  color: var(--brand);
+}
+
+/* Daily Expense Register compact action buttons */
+.exp-root .exp-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.exp-root .exp-actions .mini {
+  height: 27px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 7px;
+}
+
+.exp-root .exp-static-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  color: #b45309;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+:is(.dark, .dark-theme, [data-theme='dark'], [data-mode='dark']) .exp-root .exp-static-mode-pill {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.18);
+}
+
+.exp-root .exp-adv-confirm-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .exp-root .exp-adv-controls-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .exp-root .exp-adv-repay-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .exp-root .exp-adv-controls-row,
+  .exp-root .exp-adv-repay-inline,
+  .exp-root .exp-adv-repay-grid {
+    grid-template-columns: 1fr;
   }
 }

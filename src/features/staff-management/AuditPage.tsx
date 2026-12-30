@@ -13,6 +13,7 @@ import { CLASSIFICATION_META, readExportHistory } from './staffReportExporter';
 import StaffSelect from './StaffSelect';
 import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
+import { loadStaticAdvanceStore } from '../expenses/employeeAdvanceStatic';
 
 const AUDIT_CACHE_TTL_MS = 30_000;
 let cachedAuditList: AuditEntry[] | null = null;
@@ -172,6 +173,21 @@ export default function AuditPage({ attDb }: { attDb?: AttendanceDb } = {}): Rea
         action: 'Export',
         target: `${exp.reportTitle} (${exp.format.toUpperCase()})`,
         detail: `${CLASSIFICATION_META[exp.classification].label} · ${exp.recordCount} row(s) · ${exp.filterSummary}`,
+      });
+    }
+
+    const staticAdvanceLogs = loadStaticAdvanceStore().auditLogs;
+    for (const sLog of staticAdvanceLogs) {
+      merged.push({
+        id: `adv_${sLog.id}`,
+        at: sLog.at,
+        who: sLog.actor || 'Owner / Admin',
+        module: 'Payroll',
+        action: sLog.action === 'Synced' || sLog.action === 'Repayment' ? 'Payroll' : 'Salary',
+        target: sLog.target,
+        detail: [sLog.details, sLog.notes, sLog.attachmentName ? `Attachment: ${sLog.attachmentName}` : '']
+          .filter(Boolean)
+          .join(' · '),
       });
     }
 

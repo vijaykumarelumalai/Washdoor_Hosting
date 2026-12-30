@@ -48,6 +48,22 @@ import {
 } from '../../services/expenseApiService';
 import '../staff-management/attendance/attendance.css';
 import './expenses.css';
+import {
+  STATIC_ADVANCE_EMPLOYEES,
+  STATIC_ACCOUNT_BASELINE,
+  computeEmployeeAdvanceSummary,
+  loadStaticAdvanceStore,
+  resetStaticAdvanceStore,
+  saveStaticAdvanceStore,
+  type AdvanceApprovalStatus,
+  type AdvancePaymentStatus,
+  type AdvanceRecoveryStatus,
+  type AdvanceRecoveryType,
+  type StaticAdvanceAuditEntry,
+  type StaticAdvanceDeductionSchedule,
+  type StaticAdvanceRecord,
+  type StaticAdvanceRepayment,
+} from './employeeAdvanceStatic';
 import { Badge, Card, Icon, Stat, Tbl } from '../staff-management/attendance/attendanceUi';
 import { useTableColumns } from '../staff-management/attendance/attendanceColumns';
 import type { ExpenseTab } from './expense.types';
@@ -119,6 +135,7 @@ const TABS: {
 }[] = [
   { key: 'dashboard', label: 'Expense Dashboard', icon: 'dashboard', desc: 'Expense summary, cash movement and store-wise visibility.' },
   { key: 'register', label: 'Daily Expense Register', icon: 'register', desc: 'Record, filter and manage daily business/store expenses.' },
+  { key: 'advances', label: 'Employee Advances', icon: 'branches', desc: 'Static employee advance ledger, repayments and recovery tracking.' },
   { key: 'categories', label: 'Category & Subcategory', icon: 'settings', desc: 'Administrative category and subcategory management.' },
   { key: 'closing', label: 'Daily Account Closing', icon: 'lock', desc: 'Date/store-wise lock, unlock, audit and daily cash position.' },
   { key: 'reports', label: 'Expense Reports', icon: 'reports', desc: 'Store and consolidated expense reports with CSV & print exports.' },
@@ -127,7 +144,7 @@ const TABS: {
 
 const GROUPS: { label: string; keys: ExpenseTab[] }[] = [
   { label: 'OVERVIEW', keys: ['dashboard'] },
-  { label: 'EXPENSE OPERATIONS', keys: ['register', 'categories', 'closing'] },
+  { label: 'EXPENSE OPERATIONS', keys: ['register', 'advances', 'categories', 'closing'] },
   { label: 'INSIGHTS', keys: ['reports', 'activity'] },
 ];
 
@@ -540,6 +557,53 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
   const [inlineSubmitting, setInlineSubmitting] = useState(false);
   const inlineFileRef = useRef<HTMLInputElement | null>(null);
 
+  // Static Employee Salary Advance workflow state (persisted in localStorage)
+  const initialStaticSnapshot = useMemo(() => loadStaticAdvanceStore(), []);
+  const [staticAdvances, setStaticAdvances] = useState<StaticAdvanceRecord[]>(() => initialStaticSnapshot.advances);
+  const [staticRepayments, setStaticRepayments] = useState<StaticAdvanceRepayment[]>(() => initialStaticSnapshot.repayments);
+  const [staticDeductions, setStaticDeductions] = useState<StaticAdvanceDeductionSchedule[]>(() => initialStaticSnapshot.deductions);
+  const [staticAuditLogs, setStaticAuditLogs] = useState<StaticAdvanceAuditEntry[]>(() => initialStaticSnapshot.auditLogs);
+  const [staticExpenses, setStaticExpenses] = useState<ExpenseDto[]>(() => initialStaticSnapshot.staticExpenses);
+  const [viewingExpense, setViewingExpense] = useState<ApiExpenseRecord | null>(null);
+
+  useEffect(() => {
+    saveStaticAdvanceStore({
+      advances: staticAdvances,
+      repayments: staticRepayments,
+      deductions: staticDeductions,
+      auditLogs: staticAuditLogs,
+      staticExpenses,
+    });
+  }, [staticAdvances, staticRepayments, staticDeductions, staticAuditLogs, staticExpenses]);
+  const inlineAdvPaymentStatus: AdvancePaymentStatus = 'Paid';
+  const inlineAdvApprovalStatus: AdvanceApprovalStatus = 'Approved';
+  const inlineAdvApprovedBy = 'Owner / Admin';
+  const [inlineAdvRecoveryType, setInlineAdvRecoveryType] = useState<AdvanceRecoveryType>('Monthly Salary Deduction');
+  const [inlineAdvAdjustmentMonth, setInlineAdvAdjustmentMonth] = useState(() => todayStr().slice(0, 7));
+  const [inlineAdvReturnDate, setInlineAdvReturnDate] = useState('');
+  const [inlineAdvMonthlyRecovery, setInlineAdvMonthlyRecovery] = useState('');
+  const [inlineAdvConfirmOpen, setInlineAdvConfirmOpen] = useState(false);
+
+  // Advance Repayment Management state
+  const [repEmpId, setRepEmpId] = useState(STATIC_ADVANCE_EMPLOYEES[0].id);
+  const [repAmount, setRepAmount] = useState('');
+  const [repDate, setRepDate] = useState(() => todayStr());
+  const [repMethod, setRepMethod] = useState<'Cash' | 'UPI' | 'Bank Transfer' | 'Payroll Recovery'>('Cash');
+  const [repMonth, setRepMonth] = useState(() => todayStr().slice(0, 7));
+  const [repRef, setRepRef] = useState('');
+  const [repNotes, setRepNotes] = useState('');
+  const [repErr, setRepErr] = useState('');
+  const [repConfirmOpen, setRepConfirmOpen] = useState(false);
+  const [advSearch, setAdvSearch] = useState('');
+  const [advStatusFilter, setAdvStatusFilter] = useState<'ALL' | AdvanceRecoveryStatus>('ALL');
+
+  // Employee Advance Report filter state
+  const [advRepEmpId, setAdvRepEmpId] = useState('');
+  const [advRepFrom, setAdvRepFrom] = useState('2026-12-01');
+  const [advRepTo, setAdvRepTo] = useState(() => todayStr());
+  const [advRepStore, setAdvRepStore] = useState('');
+  const [advRepRecoveryStatus, setAdvRepRecoveryStatus] = useState<'ALL' | AdvanceRecoveryStatus>('ALL');
+
   // Register filters & table state
   const [regSearch, setRegSearch] = useState('');
   const [colFilters, setColFilters] = useState<RegisterColumnFilters>({});
@@ -680,8 +744,23 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
         setSubcategories(subcategoriesRes);
       }
       setPaymentMethods(methodsRes.length > 0 ? methodsRes : DEFAULT_PAYMENT_METHODS);
-      setAllEmployees(employeesRes);
-      setRawExpenses(expensesRes);
+      const mergedEmployees = [...employeesRes];
+      const seenEmpIds = new Set(employeesRes.map(e => e.id));
+      for (const se of STATIC_ADVANCE_EMPLOYEES) {
+        if (!seenEmpIds.has(se.id)) {
+          mergedEmployees.push({
+            id: se.id,
+            code: se.code,
+            name: se.name,
+            branchId: se.branchId,
+            status: se.status,
+          });
+        }
+      }
+      setAllEmployees(mergedEmployees);
+      const localPersisted = loadStaticAdvanceStore().staticExpenses;
+      const apiIds = new Set(expensesRes.map(e => e.id));
+      setRawExpenses([...localPersisted.filter(e => !apiIds.has(e.id)), ...expensesRes]);
       const nextAttachments: Record<string, ExpenseAttachmentMeta> = {};
       for (const att of attachmentsRes) {
         nextAttachments[att.expenseId] = attachmentDtoToMeta(att);
@@ -963,11 +1042,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     ['Store / Business', 'Category', 'Subcategory', 'Expense Amount (\u20B9)', 'Total Expenses', 'Cash Out', 'Bank / UPI Out', 'Salary Advance'],
     { required: ['Store / Business', 'Total Expenses'], adaptivePopover: true },
   );
-  const dashRecentCols = useTableColumns(
-    'expenses_dash_recent',
-    ['Date', 'Store', 'Category', 'Subcategory', 'Amount', 'Paid Via', 'Status'],
-    { required: ['Date', 'Category', 'Amount', 'Status'], adaptivePopover: true },
-  );
   const registerCols = useTableColumns(
     'expenses_register',
     ['Date', 'Store', 'Scope', 'Category', 'Subcategory', 'Comments', 'Paid Via', 'Amount', 'Proof / Bill Attachment', 'Status', 'Actions'],
@@ -1007,7 +1081,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
   );
 
   const dashSumFilterState = useColumnFilterState(DASH_SUMMARY_FILTERABLE_COLUMNS, () => setDashStorePage(1));
-  const dashRecFilterState = useColumnFilterState(FILTERABLE_COLUMNS);
   const reportFilterState = useColumnFilterState(FILTERABLE_COLUMNS);
 
   // Attachment preview helpers
@@ -1253,6 +1326,245 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     }
   };
 
+  const handleStaticAdvanceSubmit = (): void => {
+    setInlineErr('');
+    const parsedAmt = Number(inlineAmount);
+    if (!inlineEmployeeId) {
+      setInlineErr('Please select an employee for the advance.');
+      setInlineAdvConfirmOpen(false);
+      return;
+    }
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      setInlineErr('Enter a valid advance amount greater than 0.');
+      setInlineAdvConfirmOpen(false);
+      return;
+    }
+    const trimmedRef = inlinePaymentAccount.trim();
+    if (
+      trimmedRef &&
+      staticAdvances.some(a => a.paymentReference.toLowerCase() === trimmedRef.toLowerCase())
+    ) {
+      setInlineErr(`Duplicate payment reference "${trimmedRef}". Please enter a unique reference.`);
+      setInlineAdvConfirmOpen(false);
+      return;
+    }
+
+    const staticEmp = STATIC_ADVANCE_EMPLOYEES.find(e => e.id === inlineEmployeeId);
+    const apiEmp = allEmployees.find(e => e.id === inlineEmployeeId);
+    const empName = staticEmp?.name ?? apiEmp?.name ?? 'Employee';
+    const empCode = staticEmp?.code ?? apiEmp?.code ?? inlineEmployeeId.slice(0, 8);
+    const storeName =
+      inlineScope === 'Business'
+        ? 'Business / Owner'
+        : storesById.get(inlineStore)?.name ?? staticEmp?.branchName ?? 'Store';
+
+    const newRecord: StaticAdvanceRecord = {
+      id: `ADV-${new Date().getFullYear()}-${String(staticAdvances.length + 1).padStart(3, '0')}`,
+      employeeId: inlineEmployeeId,
+      employeeName: empName,
+      employeeCode: empCode,
+      date: inlineDate,
+      scope: inlineScope,
+      storeId: inlineScope === 'Business' ? BUSINESS_SCOPE_ID : inlineStore,
+      storeName,
+      categoryName: inlineSelectedCat?.name ?? 'Salary Management Advance',
+      amount: parsedAmt,
+      recoveredAmount: 0,
+      paymentMethod:
+        inlinePaidVia === 'UPI' || inlinePaidVia === 'Bank Transfer' ? inlinePaidVia : 'Cash',
+      paymentReference: trimmedRef || `REF-${Date.now().toString().slice(-6)}`,
+      ownerAccount:
+        inlineScope === 'Business'
+          ? trimmedRef || 'Owner Primary Bank'
+          : `${storeName} Cash / Drawer`,
+      paymentStatus: inlineAdvPaymentStatus,
+      recoveryStatus: 'Unrecovered',
+      approvalStatus: inlineAdvApprovalStatus,
+      approvedBy: inlineAdvApprovedBy.trim() || 'Owner / Admin',
+      recoveryType: inlineAdvRecoveryType,
+      adjustmentMonth: inlineAdvAdjustmentMonth || inlineDate.slice(0, 7),
+      customReturnDate: inlineAdvReturnDate || undefined,
+      monthlyRecoveryAmount:
+        Number(inlineAdvMonthlyRecovery) > 0
+          ? Number(inlineAdvMonthlyRecovery)
+          : staticEmp?.monthlyRecoveryDefault ?? Math.min(parsedAmt, 2500),
+      reason: inlineComments.trim() || 'Employee salary advance',
+      attachmentName: inlineAttachment?.name,
+    };
+
+    setStaticAdvances(prev => [newRecord, ...prev]);
+
+    // Also add to static Daily Expense Register list (frontend-only) and ensure employee name resolves
+    if (staticEmp) {
+      setAllEmployees(prev =>
+        prev.some(e => e.id === staticEmp.id)
+          ? prev
+          : [
+              ...prev,
+              {
+                id: staticEmp.id,
+                code: staticEmp.code,
+                name: staticEmp.name,
+                branchId: staticEmp.branchId,
+                status: staticEmp.status,
+              },
+            ],
+      );
+    }
+    const staticExpenseDto: ExpenseDto = {
+      id: newRecord.id,
+      expenseDate: newRecord.date,
+      scope: newRecord.scope,
+      branchId: newRecord.scope === 'Business' ? null : newRecord.storeId || null,
+      categoryId: inlineCategory,
+      subcategoryId: null,
+      employeeId: newRecord.employeeId,
+      paidVia: newRecord.paymentMethod,
+      paymentAccount: newRecord.paymentReference,
+      amount: newRecord.amount,
+      comments: `${newRecord.reason} (${newRecord.paymentStatus} · ${newRecord.recoveryStatus})`,
+      status: inlineStatus,
+      locked: false,
+      payrollPending: newRecord.paymentStatus !== 'Unpaid',
+      payrollSyncStatus: newRecord.paymentStatus === 'Paid' ? 'Pending Sync' : newRecord.paymentStatus,
+      version: 1,
+    };
+    setRawExpenses(prev => [staticExpenseDto, ...prev]);
+    setStaticExpenses(prev => [staticExpenseDto, ...prev]);
+    setStaticAuditLogs(prev => [
+      {
+        id: `AUD-${Date.now()}`,
+        at: new Date().toISOString(),
+        actor: newRecord.approvedBy || 'Owner / Admin',
+        action: 'Created',
+        target: `${newRecord.id} · ${empName} (${empCode})`,
+        details: `Issued ${formatInrMoney(parsedAmt)} advance via ${newRecord.paymentMethod} (${newRecord.recoveryType})`,
+        notes: newRecord.reason,
+        attachmentName: newRecord.attachmentName,
+      },
+      ...prev,
+    ]);
+
+    setInlineAdvConfirmOpen(false);
+    setInlineAmount('');
+    setInlineComments('');
+    setInlinePaymentAccount('');
+    setInlineEmployeeId('');
+    setInlineAttachment(null);
+    if (inlineFileRef.current) inlineFileRef.current.value = '';
+    setToast(`Employee advance ${newRecord.id} (${formatInrMoney(parsedAmt)}) recorded for ${empName}.`);
+  };
+
+  const handleRecordRepayment = (): void => {
+    setRepErr('');
+    const empFromStatic = STATIC_ADVANCE_EMPLOYEES.find(e => e.id === repEmpId);
+    const empFromAdv = staticAdvances.find(a => a.employeeId === repEmpId);
+    const emp = empFromStatic
+      ? { id: empFromStatic.id, name: empFromStatic.name, code: empFromStatic.code }
+      : empFromAdv
+        ? { id: empFromAdv.employeeId, name: empFromAdv.employeeName, code: empFromAdv.employeeCode }
+        : null;
+    if (!emp) {
+      setRepErr('Select an employee.');
+      setRepConfirmOpen(false);
+      return;
+    }
+    const summary = computeEmployeeAdvanceSummary(emp.id, staticAdvances, staticRepayments);
+    const amt = Number(repAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setRepErr('Enter a valid repayment amount greater than 0.');
+      setRepConfirmOpen(false);
+      return;
+    }
+    if (amt > summary.previousOutstanding) {
+      setRepErr(
+        `Repayment amount (${formatInrMoney(amt)}) cannot exceed outstanding balance (${formatInrMoney(summary.previousOutstanding)}).`,
+      );
+      setRepConfirmOpen(false);
+      return;
+    }
+    const trimmedRef = repRef.trim();
+    if (
+      trimmedRef &&
+      staticRepayments.some(r => r.reference.toLowerCase() === trimmedRef.toLowerCase())
+    ) {
+      setRepErr(`Duplicate repayment reference "${trimmedRef}".`);
+      setRepConfirmOpen(false);
+      return;
+    }
+
+    const newRepayment: StaticAdvanceRepayment = {
+      id: `REP-${new Date().getFullYear()}-${String(staticRepayments.length + 1).padStart(3, '0')}`,
+      employeeId: emp.id,
+      employeeName: emp.name,
+      employeeCode: emp.code,
+      amount: amt,
+      date: repDate,
+      method: repMethod,
+      adjustmentMonth: repMonth,
+      reference: trimmedRef || `RCPT-${Date.now().toString().slice(-6)}`,
+      notes: repNotes.trim() || undefined,
+    };
+
+    // Apply repayment FIFO against employee's unrecovered/partially recovered advances
+    let remainingToApply = amt;
+    setStaticAdvances(prev =>
+      prev.map(adv => {
+        if (
+          adv.employeeId !== emp.id ||
+          adv.approvalStatus === 'Rejected' ||
+          adv.paymentStatus === 'Unpaid' ||
+          remainingToApply <= 0
+        ) {
+          return adv;
+        }
+        const pending = Math.max(0, adv.amount - adv.recoveredAmount);
+        if (pending <= 0) return adv;
+        const applied = Math.min(pending, remainingToApply);
+        remainingToApply -= applied;
+        const nextRecovered = adv.recoveredAmount + applied;
+        const nextStatus: AdvanceRecoveryStatus =
+          nextRecovered >= adv.amount ? 'Fully Recovered' : nextRecovered > 0 ? 'Partially Recovered' : 'Unrecovered';
+        return { ...adv, recoveredAmount: nextRecovered, recoveryStatus: nextStatus };
+      }),
+    );
+
+    setStaticRepayments(prev => [newRepayment, ...prev]);
+    setStaticDeductions(prev => {
+      let rem = amt;
+      return prev.map(d => {
+        if (d.employeeId !== emp.id || d.pendingAmount <= 0 || rem <= 0) return d;
+        const applied = Math.min(d.pendingAmount, rem);
+        rem -= applied;
+        const nextPaid = d.paidAmount + applied;
+        const nextPending = Math.max(0, d.totalAdvanceAmount - nextPaid);
+        return {
+          ...d,
+          paidAmount: nextPaid,
+          pendingAmount: nextPending,
+          status: nextPending === 0 ? 'Closed' : 'Partially Paid',
+        };
+      });
+    });
+    setStaticAuditLogs(prev => [
+      {
+        id: `AUD-${Date.now()}`,
+        at: new Date().toISOString(),
+        actor: 'Owner / Admin',
+        action: 'Repayment',
+        target: `${newRepayment.id} · ${emp.name} (${emp.code})`,
+        details: `Recorded repayment of ${formatInrMoney(amt)} via ${repMethod} (${repMonth})`,
+        notes: repNotes.trim() || undefined,
+      },
+      ...prev,
+    ]);
+    setRepAmount('');
+    setRepRef('');
+    setRepNotes('');
+    setRepConfirmOpen(false);
+    setToast(`Repayment ${newRepayment.id} (${formatInrMoney(amt)}) recorded for ${emp.name}.`);
+  };
+
   // Edit modal open / reload / save
   const populateEditModal = (record: ApiExpenseRecord): void => {
     setEditing(record);
@@ -1353,6 +1665,60 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       return;
     }
 
+    if (editing.id.startsWith('ADV-')) {
+      const updater = (r: ExpenseDto): ExpenseDto =>
+        r.id === editing.id
+          ? {
+              ...r,
+              expenseDate: built.payload!.expenseDate,
+              scope: built.payload!.scope,
+              branchId: built.payload!.branchId,
+              categoryId: built.payload!.categoryId,
+              subcategoryId: built.payload!.subcategoryId,
+              employeeId: built.payload!.employeeId,
+              paidVia: built.payload!.paidVia,
+              paymentAccount: built.payload!.paymentAccount,
+              amount: built.payload!.amount,
+              comments: built.payload!.comments,
+              status: built.payload!.status,
+              version: r.version + 1,
+            }
+          : r;
+      setRawExpenses(prev => prev.map(updater));
+      setStaticExpenses(prev => prev.map(updater));
+      setStaticAdvances(prev =>
+        prev.map(a =>
+          a.id === editing.id
+            ? {
+                ...a,
+                date: built.payload!.expenseDate,
+                scope: built.payload!.scope,
+                storeId: built.payload!.branchId ?? BUSINESS_SCOPE_ID,
+                amount: built.payload!.amount,
+                paymentReference: built.payload!.paymentAccount ?? a.paymentReference,
+                reason: built.payload!.comments,
+              }
+            : a,
+        ),
+      );
+      setStaticAuditLogs(prev => [
+        {
+          id: `AUD-${Date.now()}`,
+          at: new Date().toISOString(),
+          actor: 'Owner / Admin',
+          action: 'Updated',
+          target: `${editing.id} · ${editing.employeeName || editing.categoryName}`,
+          details: `Updated advance amount to ${formatInrMoney(built.payload!.amount)} (${built.payload!.paidVia})`,
+          notes: built.payload!.comments,
+        },
+        ...prev,
+      ]);
+      setEditing(null);
+      setEditForm(null);
+      setToast('Advance record updated.');
+      return;
+    }
+
     setEditSaving(true);
     try {
       await updateExpense(editing.id, built.payload);
@@ -1433,6 +1799,28 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       setDeleteErr('You do not have permission to delete expenses.');
       return;
     }
+    if (deleteTarget.id.startsWith('ADV-')) {
+      setRawExpenses(prev => prev.filter(r => r.id !== deleteTarget.id));
+      setStaticExpenses(prev => prev.filter(r => r.id !== deleteTarget.id));
+      setStaticAdvances(prev => prev.filter(a => a.id !== deleteTarget.id));
+      setStaticDeductions(prev => prev.filter(d => d.advanceId !== deleteTarget.id));
+      setStaticAuditLogs(prev => [
+        {
+          id: `AUD-${Date.now()}`,
+          at: new Date().toISOString(),
+          actor: 'Owner / Admin',
+          action: 'Deleted',
+          target: `${deleteTarget.id} · ${deleteTarget.employeeName || deleteTarget.categoryName}`,
+          details: `Deleted advance (${formatInrMoney(deleteTarget.amount)})`,
+          notes: deleteReason.trim() || undefined,
+        },
+        ...prev,
+      ]);
+      setDeleteTarget(null);
+      setDeleteReason('');
+      setToast('Advance record deleted.');
+      return;
+    }
     setDeleteSubmitting(true);
     try {
       await deleteExpense(deleteTarget.id, deleteReason);
@@ -1453,6 +1841,56 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
 
   // Payroll Sync handlers
   const handleSinglePayrollSync = async (expense: ApiExpenseRecord): Promise<void> => {
+    if (expense.id.startsWith('ADV-')) {
+      const adv = staticAdvances.find(a => a.id === expense.id);
+      const syncUpdater = (r: ExpenseDto): ExpenseDto =>
+        r.id === expense.id ? { ...r, payrollSyncStatus: 'Synced', payrollPending: false } : r;
+      setRawExpenses(prev => prev.map(syncUpdater));
+      setStaticExpenses(prev => prev.map(syncUpdater));
+      setStaticAdvances(prev =>
+        prev.map(a => (a.id === expense.id ? { ...a, syncedToPayroll: true } : a)),
+      );
+      if (adv) {
+        setStaticDeductions(prev => {
+          const exists = prev.some(d => d.advanceId === adv.id);
+          if (exists) return prev;
+          const pending = Math.max(0, adv.amount - adv.recoveredAmount);
+          return [
+            {
+              id: `DED-${Date.now().toString().slice(-6)}`,
+              advanceId: adv.id,
+              employeeId: adv.employeeId,
+              employeeName: adv.employeeName,
+              employeeCode: adv.employeeCode,
+              adjustmentMonth: adv.adjustmentMonth,
+              totalAdvanceAmount: adv.amount,
+              installmentAmount: adv.monthlyRecoveryAmount,
+              paidAmount: adv.recoveredAmount,
+              pendingAmount: pending,
+              recoveryType: adv.recoveryType,
+              expectedReturnDate: adv.customReturnDate,
+              status: pending === 0 ? 'Closed' : adv.recoveredAmount > 0 ? 'Partially Paid' : 'Yet to Pay',
+              syncedAt: new Date().toISOString(),
+            },
+            ...prev,
+          ];
+        });
+      }
+      setStaticAuditLogs(prev => [
+        {
+          id: `AUD-${Date.now()}`,
+          at: new Date().toISOString(),
+          actor: 'Owner / Admin',
+          action: 'Synced',
+          target: `${expense.id} · ${expense.employeeName || 'Employee'}`,
+          details: `Synced ${formatInrMoney(expense.amount)} advance deduction to Payroll`,
+          notes: expense.comments || undefined,
+        },
+        ...prev,
+      ]);
+      setToast('Payroll sync updated: Synced to Salary Calculation (Static)');
+      return;
+    }
     if (!perms.canUpdate) {
       setToast('Update permission required to sync payroll advances.');
       return;
@@ -2143,33 +2581,78 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     const sumStart = (sumPage - 1) * sumPageSize;
     const sumPaged = filteredSummaryRows.slice(sumStart, sumStart + sumPageSize);
     const sumCols: { key: string; render: (r: DashSummaryRow) => ReactNode }[] = [
-      { key: 'Store / Business', render: r => r.storeName },
-      { key: 'Category', render: r => r.category },
-      { key: 'Subcategory', render: r => r.subcategory },
-      { key: 'Expense Amount (\u20B9)', render: r => formatInrMoney(r.expenseAmount) },
-      { key: 'Total Expenses', render: r => (r.isFirstForStore ? formatInrMoney(r.total) : '-') },
-      { key: 'Cash Out', render: r => (r.isFirstForStore ? formatInrMoney(r.cashOut) : '-') },
-      { key: 'Bank / UPI Out', render: r => (r.isFirstForStore ? formatInrMoney(r.bankOut) : '-') },
-      { key: 'Salary Advance', render: r => (r.isFirstForStore ? formatInrMoney(r.salaryAdvance) : '-') },
+      {
+        key: 'Store / Business',
+        render: r => (
+          <span className="exp-sum-store-cell">
+            <strong>{r.storeName}</strong>
+          </span>
+        ),
+      },
+      {
+        key: 'Category',
+        render: r =>
+          r.category.toLowerCase().includes('advance') ? (
+            <span className="exp-adv-cat-tag">{r.category}</span>
+          ) : (
+            <span className={r.category === '-' ? 'exp-muted' : ''}>{r.category}</span>
+          ),
+      },
+      { key: 'Subcategory', render: r => <span className={r.subcategory === '-' ? 'exp-muted' : ''}>{r.subcategory}</span> },
+      {
+        key: 'Expense Amount (\u20B9)',
+        render: r => (
+          <span className={`exp-sum-num${r.expenseAmount === 0 ? ' is-zero' : ''}`}>
+            {formatInrMoney(r.expenseAmount)}
+          </span>
+        ),
+      },
+      {
+        key: 'Total Expenses',
+        render: r =>
+          r.isFirstForStore ? (
+            <strong className={`exp-sum-num${r.total === 0 ? ' is-zero' : ''}`}>
+              {formatInrMoney(r.total)}
+            </strong>
+          ) : (
+            <span className="exp-muted">—</span>
+          ),
+      },
+      {
+        key: 'Cash Out',
+        render: r =>
+          r.isFirstForStore ? (
+            <span className={`exp-sum-num${r.cashOut === 0 ? ' is-zero' : ''}`}>
+              {formatInrMoney(r.cashOut)}
+            </span>
+          ) : (
+            <span className="exp-muted">—</span>
+          ),
+      },
+      {
+        key: 'Bank / UPI Out',
+        render: r =>
+          r.isFirstForStore ? (
+            <span className={`exp-sum-num${r.bankOut === 0 ? ' is-zero' : ''}`}>
+              {formatInrMoney(r.bankOut)}
+            </span>
+          ) : (
+            <span className="exp-muted">—</span>
+          ),
+      },
+      {
+        key: 'Salary Advance',
+        render: r =>
+          r.isFirstForStore ? (
+            <strong className={`exp-sum-num${r.salaryAdvance > 0 ? ' is-adv' : ' is-zero'}`}>
+              {formatInrMoney(r.salaryAdvance)}
+            </strong>
+          ) : (
+            <span className="exp-muted">—</span>
+          ),
+      },
     ];
     const visibleSumCols = dashStoreCols.visibleIndices.map(i => sumCols[i]).filter(Boolean);
-
-    const dashRecentMatched = mappedDashboardExpenses.filter(e => {
-      for (const [col, spec] of dashRecFilterState.activeEntries) {
-        if (!matchesRegisterColumnFilter(col, spec, e)) return false;
-      }
-      return true;
-    });
-    const dashRecentPaged = dashRecentMatched.slice(0, 8);
-
-    const recentDropdownOptions: Partial<Record<RegisterColumnKey, string[]>> = {
-      Store: uniqSort(['Business / Owner', ...mappedDashboardExpenses.map(e => e.storeName)]),
-      Scope: ['Store', 'Business'],
-      Category: uniqSort(mappedDashboardExpenses.map(e => e.categoryName)),
-      Subcategory: uniqSort(mappedDashboardExpenses.map(e => e.subcategoryName || '-')),
-      'Paid Via': uniqSort([...paymentMethods, ...mappedDashboardExpenses.map(e => e.paidVia)]),
-      Status: ['Submitted', 'Draft', 'Locked'],
-    };
 
     return (
       <>
@@ -2338,74 +2821,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
           )}
         </Card>
 
-        <Card
-          title="Recent Expenses"
-          icon={<Icon name="activity" size={18} />}
-          right={
-            <div className="att-inline">
-              {dashRecFilterState.hasActive && (
-                <button type="button" className="exp-clear-all-btn" onClick={dashRecFilterState.clearAll}>
-                  <Icon name="reset" size={13} />
-                  <span>Clear All Filters ({dashRecFilterState.activeEntries.length})</span>
-                </button>
-              )}
-              <span className="exp-count-pill">{dashRecentMatched.length} records</span>
-              {dashRecentCols.control}
-              <button type="button" className="mini" onClick={() => setTab('register')}>
-                Open Register
-              </button>
-            </div>
-          }
-        >
-          {mappedDashboardExpenses.length === 0 ? (
-            <p className="att-empty">No expenses found for the selected date range.</p>
-          ) : dashRecentPaged.length === 0 ? (
-            <div className="att-tbl-wrap exp-register-tbl">
-              <div className="att-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      {dashRecentCols.visibleHead.map((label, colIdx) => (
-                        <th key={`${label}-${colIdx}`}>
-                          {dashRecFilterState.renderHead(label, label === 'Amount' ? 'Amount (\u20B9)' : label)}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td colSpan={dashRecentCols.visibleHead.length} className="exp-table-empty-cell">
-                        <span>No recent expenses match the active filters.</span>
-                        <button type="button" className="exp-cf-link" onClick={dashRecFilterState.clearAll}>
-                          Clear All Filters
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : (
-            <Tbl
-              className="exp-register-tbl"
-              renderHead={label => dashRecFilterState.renderHead(label, label === 'Amount' ? 'Amount (\u20B9)' : label)}
-              head={dashRecentCols.visibleHead}
-              rows={dashRecentCols.filterRows(
-                dashRecentPaged.map(e => [
-                  formatExpenseDate(e.date),
-                  e.storeName,
-                  e.categoryName,
-                  e.subcategoryName || '-',
-                  formatInrMoney(e.amount),
-                  e.paidVia,
-                  <Badge t={e.locked ? 'Locked' : e.status} />,
-                ] as ReactNode[]),
-              )}
-              empty="No recent expenses match the active filters."
-            />
-          )}
-        </Card>
-
         {dashSumFilterState.openFilter && tab === 'dashboard' && (
           <ColumnFilterPopover
             key={`dash-sum-${dashSumFilterState.openFilter.col}`}
@@ -2419,20 +2834,6 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             onClose={dashSumFilterState.close}
           />
         )}
-
-        {dashRecFilterState.openFilter && tab === 'dashboard' && (
-          <ColumnFilterPopover
-            key={`dash-rec-${dashRecFilterState.openFilter.col}`}
-            col={dashRecFilterState.openFilter.col}
-            meta={FILTERABLE_COLUMNS[dashRecFilterState.openFilter.col]}
-            anchorEl={dashRecFilterState.openFilter.anchorEl}
-            initialSpec={dashRecFilterState.filters[dashRecFilterState.openFilter.col]}
-            options={recentDropdownOptions[dashRecFilterState.openFilter.col]}
-            onApply={dashRecFilterState.apply}
-            onClear={dashRecFilterState.clear}
-            onClose={dashRecFilterState.close}
-          />
-        )}
       </>
     );
   };
@@ -2443,7 +2844,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
     const activeSubcatsForInline = subcategories.filter(
       s => s.categoryId === inlineCategory && s.active,
     );
-    const employeeChoicesForInline =
+    const apiEmployeeChoices =
       inlineScope === 'Store' && inlineBranchEmployees !== null
         ? inlineBranchEmployees
         : allEmployees.filter(
@@ -2453,6 +2854,22 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               !e.branchId ||
               e.branchId === inlineStore,
           );
+    const employeeChoicesForInline: AdvanceEmployeeDto[] = (() => {
+      const seen = new Set(apiEmployeeChoices.map(e => e.id));
+      const merged = [...apiEmployeeChoices];
+      for (const se of STATIC_ADVANCE_EMPLOYEES) {
+        if (!seen.has(se.id)) {
+          merged.push({
+            id: se.id,
+            code: se.code,
+            name: se.name,
+            branchId: se.branchId,
+            status: se.status,
+          });
+        }
+      }
+      return merged;
+    })();
 
     const colClassName = (_colIdx: number, label: string): string => {
       const m: Record<string, string> = {
@@ -2660,30 +3077,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                {inlineIsAdvance && (
-                  <label className="exp-add-fld exp-fld-5">
-                    <span className="exp-add-lbl">Employee LOP</span>
-                    <div
-                      className="exp-ctrl-wrap exp-ctrl-readonly"
-                      title={inlineLop.titleText}
-                    >
-                      <span className="exp-ctrl-ico" aria-hidden="true">
-                        <Icon name="lock" size={15} />
-                      </span>
-                      <input
-                        type="text"
-                        readOnly
-                        aria-readonly="true"
-                        tabIndex={-1}
-                        className="exp-readonly-input"
-                        value={inlineLop.displayText}
-                        aria-label="Employee LOP reference"
-                      />
-                    </div>
-                  </label>
-                )}
-
-                <label className={`exp-add-fld ${inlineIsAdvance ? 'exp-fld-4' : 'exp-fld-6'}`}>
+                <label className={`exp-add-fld exp-fld-6`}>
                   <span className="exp-add-lbl">Amount ({'\u20B9'}) <span className="exp-req">*</span></span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico exp-rupee-ico" aria-hidden="true">{'\u20B9'}</span>
@@ -2698,7 +3092,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                <label className={`exp-add-fld ${inlineIsAdvance ? 'exp-fld-5' : 'exp-fld-6'}`}>
+                <label className="exp-add-fld exp-fld-6">
                   <span className="exp-add-lbl">Mode of Payment <span className="exp-req">*</span></span>
                   <div className="exp-ctrl-wrap">
                     <span className="exp-ctrl-ico" aria-hidden="true">
@@ -2712,25 +3106,87 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </div>
                 </label>
 
-                {renderInlineStatusField(inlineIsAdvance ? 'exp-fld-4' : 'exp-fld-6')}
+                {renderInlineStatusField('exp-fld-6')}
 
-                <label className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-8' : 'exp-fld-10'}`}>
-                  <span className="exp-add-lbl">Comments / Notes</span>
-                  <div className="exp-ctrl-wrap">
-                    <span className="exp-ctrl-ico" aria-hidden="true">
-                      <Icon name="edit" size={15} />
-                    </span>
-                    <input
-                      type="text"
-                      value={inlineComments}
-                      maxLength={500}
-                      placeholder="Enter expense comments (optional)"
-                      onChange={e => setInlineComments(e.target.value)}
-                    />
-                  </div>
-                </label>
+                {inlineIsAdvance && (
+                  <>
+                    <label className="exp-add-fld exp-fld-6">
+                      <span className="exp-add-lbl">Deduction / Repayment Type <span className="exp-req">*</span></span>
+                      <div className="exp-ctrl-wrap">
+                        <span className="exp-ctrl-ico" aria-hidden="true">
+                          <Icon name="settings" size={15} />
+                        </span>
+                        <select
+                          value={inlineAdvRecoveryType}
+                          onChange={e => {
+                            setInlineAdvRecoveryType(e.target.value as AdvanceRecoveryType);
+                            setInlineErr('');
+                          }}
+                        >
+                          <option value="Monthly Salary Deduction">Monthly Salary Deduction</option>
+                          <option value="Custom Return Date">Custom Return Date</option>
+                          <option value="Manual Repayment">Manual Repayment</option>
+                        </select>
+                      </div>
+                    </label>
 
-                <div className={`exp-add-fld ${inlineScope === 'Business' ? 'exp-fld-7' : 'exp-fld-9'}`}>
+                    {inlineAdvRecoveryType === 'Monthly Salary Deduction' ? (
+                      <>
+                        <label className="exp-add-fld exp-fld-6">
+                          <span className="exp-add-lbl">Monthly Deduction ({'\u20B9'}) <span className="exp-req">*</span></span>
+                          <div className="exp-ctrl-wrap">
+                            <span className="exp-ctrl-ico exp-rupee-ico" aria-hidden="true">{'\u20B9'}</span>
+                            <input
+                              type="number"
+                              min="1"
+                              placeholder={String(
+                                STATIC_ADVANCE_EMPLOYEES.find(e => e.id === inlineEmployeeId)?.monthlyRecoveryDefault ?? 2500,
+                              )}
+                              value={inlineAdvMonthlyRecovery}
+                              onChange={e => {
+                                setInlineAdvMonthlyRecovery(e.target.value);
+                                setInlineErr('');
+                              }}
+                            />
+                          </div>
+                        </label>
+                        <label className="exp-add-fld exp-fld-6">
+                          <span className="exp-add-lbl">Salary Adjustment Month <span className="exp-req">*</span></span>
+                          <div className="exp-ctrl-wrap exp-date-ctrl">
+                            <input
+                              type="month"
+                              value={inlineAdvAdjustmentMonth}
+                              onChange={e => {
+                                setInlineAdvAdjustmentMonth(e.target.value);
+                                setInlineErr('');
+                              }}
+                            />
+                          </div>
+                        </label>
+                      </>
+                    ) : (
+                      <label className="exp-add-fld exp-fld-6">
+                        <span className="exp-add-lbl">
+                          Expected Return Date
+                          {inlineAdvRecoveryType === 'Custom Return Date' && <span className="exp-req"> *</span>}
+                        </span>
+                        <div className="exp-ctrl-wrap exp-date-ctrl">
+                          <input
+                            type="date"
+                            min={inlineDate}
+                            value={inlineAdvReturnDate}
+                            onChange={e => {
+                              setInlineAdvReturnDate(e.target.value);
+                              setInlineErr('');
+                            }}
+                          />
+                        </div>
+                      </label>
+                    )}
+                  </>
+                )}
+
+                <div className={`exp-add-fld ${inlineIsAdvance ? 'exp-fld-6' : inlineScope === 'Business' ? 'exp-fld-7' : 'exp-fld-9'}`}>
                   <span className="exp-add-lbl">Attachment</span>
                   <input
                     ref={inlineFileRef}
@@ -2794,9 +3250,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   )}
                 </div>
 
-                {inlineScope === 'Business' && (
-                  <label className="exp-add-fld exp-fld-5">
-                    <span className="exp-add-lbl">Owner Payment Account</span>
+                {(inlineScope === 'Business' || inlineIsAdvance) && (
+                  <label className={`exp-add-fld ${inlineIsAdvance ? 'exp-fld-6' : 'exp-fld-5'}`}>
+                    <span className="exp-add-lbl">
+                      {inlineScope === 'Business' ? 'Owner Payment Account' : 'Payment Account / Ref'}
+                    </span>
                     <div className="exp-ctrl-wrap">
                       <span className="exp-ctrl-ico" aria-hidden="true">
                         <Icon name="reports" size={15} />
@@ -2804,7 +3262,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                       <input
                         type="text"
                         maxLength={120}
-                        placeholder="Account reference (optional)"
+                        placeholder={
+                          inlineScope === 'Business'
+                            ? 'Owner account / payment ref'
+                            : 'Payment reference (optional)'
+                        }
                         value={inlinePaymentAccount}
                         onChange={e => setInlinePaymentAccount(e.target.value)}
                       />
@@ -2812,22 +3274,167 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   </label>
                 )}
 
-                <div className={`exp-add-fld exp-add-submit-wrap ${inlineScope === 'Business' ? 'exp-span-4' : 'exp-span-5'}`}>
+                <label
+                  className={`exp-add-fld ${
+                    inlineIsAdvance
+                      ? inlineAdvRecoveryType === 'Monthly Salary Deduction'
+                        ? 'exp-fld-12'
+                        : 'exp-fld-18'
+                      : inlineScope === 'Business'
+                        ? 'exp-fld-8'
+                        : 'exp-fld-10'
+                  }`}
+                >
+                  <span className="exp-add-lbl">Comments / Notes</span>
+                  <div className="exp-ctrl-wrap">
+                    <span className="exp-ctrl-ico" aria-hidden="true">
+                      <Icon name="edit" size={15} />
+                    </span>
+                    <input
+                      type="text"
+                      value={inlineComments}
+                      maxLength={500}
+                      placeholder="Enter expense comments (optional)"
+                      onChange={e => setInlineComments(e.target.value)}
+                    />
+                  </div>
+                </label>
+
+                <div className={`exp-add-fld exp-add-submit-wrap ${inlineIsAdvance ? 'exp-span-6' : inlineScope === 'Business' ? 'exp-span-4' : 'exp-span-5'}`}>
                   <span className="exp-add-lbl exp-add-lbl-spacer" aria-hidden="true">&nbsp;</span>
                   <button
                     type="button"
                     className="exp-add-btn"
                     disabled={inlineSubmitting}
-                    onClick={() => void handleInlineCreate()}
+                    onClick={() => {
+                      if (inlineIsAdvance) {
+                        setInlineErr('');
+                        if (inlineScope === 'Store' && !inlineStore) {
+                          setInlineErr('Please select a store for Store Expense advance.');
+                          return;
+                        }
+                        if (!inlineDate) {
+                          setInlineErr('Please select the advance date.');
+                          return;
+                        }
+                        if (!inlineEmployeeId) {
+                          setInlineErr('Please select an employee for the advance.');
+                          return;
+                        }
+                        const parsedAmt = Number(inlineAmount);
+                        if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+                          setInlineErr('Enter a valid advance amount greater than 0.');
+                          return;
+                        }
+                        if (inlineAdvRecoveryType === 'Monthly Salary Deduction') {
+                          const monthlyVal = inlineAdvMonthlyRecovery.trim();
+                          if (monthlyVal !== '') {
+                            const parsedMonthly = Number(monthlyVal);
+                            if (!Number.isFinite(parsedMonthly) || parsedMonthly <= 0) {
+                              setInlineErr('Monthly deduction amount must be greater than 0.');
+                              return;
+                            }
+                            if (parsedMonthly > parsedAmt) {
+                              setInlineErr('Monthly deduction cannot exceed the advance amount.');
+                              return;
+                            }
+                          }
+                          if (!inlineAdvAdjustmentMonth) {
+                            setInlineErr('Please select the salary adjustment month.');
+                            return;
+                          }
+                        } else if (inlineAdvRecoveryType === 'Custom Return Date') {
+                          if (!inlineAdvReturnDate) {
+                            setInlineErr('Please select an Expected Return Date.');
+                            return;
+                          }
+                          if (inlineAdvReturnDate < inlineDate) {
+                            setInlineErr('Expected Return Date cannot be earlier than the advance date.');
+                            return;
+                          }
+                        } else if (inlineAdvReturnDate && inlineAdvReturnDate < inlineDate) {
+                          setInlineErr('Expected Return Date cannot be earlier than the advance date.');
+                          return;
+                        }
+                        if (inlineAttachment) {
+                          const fileErr = validateAttachmentFile(inlineAttachment);
+                          if (fileErr) {
+                            setInlineErr(fileErr);
+                            return;
+                          }
+                        }
+                        const trimmedRef = inlinePaymentAccount.trim();
+                        if (
+                          trimmedRef &&
+                          staticAdvances.some(a => a.paymentReference.toLowerCase() === trimmedRef.toLowerCase())
+                        ) {
+                          setInlineErr(`Duplicate payment reference "${trimmedRef}". Please enter a unique reference.`);
+                          return;
+                        }
+                        setInlineAdvConfirmOpen(true);
+                      } else {
+                        void handleInlineCreate();
+                      }
+                    }}
                   >
                     {inlineSubmitting
                       ? uploadProgress?.target === 'inline'
                         ? `Uploading (${uploadProgress.percent}%)...`
                         : 'Saving...'
-                      : '+ Add Expense'}
+                      : inlineIsAdvance
+                        ? 'Record Advance'
+                        : '+ Add Expense'}
                   </button>
                 </div>
               </div>
+              {inlineIsAdvance && (() => {
+                const selectedEmp = employeeChoicesForInline.find(e => e.id === inlineEmployeeId) ?? null;
+                const staticEmpMeta = STATIC_ADVANCE_EMPLOYEES.find(e => e.id === inlineEmployeeId) ?? null;
+                const staticSummary = selectedEmp
+                  ? computeEmployeeAdvanceSummary(selectedEmp.id, staticAdvances, staticRepayments)
+                  : {
+                      totalAdvanceReceived: 0,
+                      totalRepaid: 0,
+                      previousOutstanding: 0,
+                      pendingDeductionsCount: 0,
+                      pendingDeductionsAmount: 0,
+                      recoveryStatus: 'Fully Recovered' as AdvanceRecoveryStatus,
+                    };
+                const parsedNewAdv = Number(inlineAmount);
+                const newAdvAmt = Number.isFinite(parsedNewAdv) && parsedNewAdv > 0 ? parsedNewAdv : 0;
+                const newOutstanding = staticSummary.previousOutstanding + newAdvAmt;
+                const estSalary = staticEmpMeta
+                  ? formatInrMoney(staticEmpMeta.monthlySalary)
+                  : selectedEmp && inlineLop.summary?.perDayRate
+                    ? formatInrMoney(Math.round(inlineLop.summary.perDayRate * 26))
+                    : selectedEmp
+                      ? '₹18,000'
+                      : '—';
+                const repaymentSummaryText =
+                  inlineAdvRecoveryType === 'Monthly Salary Deduction'
+                    ? `${formatInrMoney(Number(inlineAdvMonthlyRecovery) > 0 ? Number(inlineAdvMonthlyRecovery) : staticEmpMeta?.monthlyRecoveryDefault ?? 2500)}/mo from ${inlineAdvAdjustmentMonth}`
+                    : inlineAdvReturnDate
+                      ? `Return by ${formatExpenseDate(inlineAdvReturnDate)}`
+                      : 'Return date flexible';
+
+                return selectedEmp ? (
+                  <div
+                    className={staticSummary.previousOutstanding > 0 ? 'exp-adv-warn' : 'exp-adv-pending-strip'}
+                    role="status"
+                    aria-label="Selected employee advance summary"
+                  >
+                    <Icon name="overtime" size={15} />
+                    <span>
+                      <strong>{selectedEmp.name} ({selectedEmp.code || selectedEmp.id.slice(0, 8)})</strong>
+                      {' · '}Salary: {estSalary}
+                      {' · '}Prev. Outstanding: {formatInrMoney(staticSummary.previousOutstanding)}
+                      {' · '}New Advance: {formatInrMoney(newAdvAmt)}
+                      {' · '}<strong>New Outstanding: {formatInrMoney(newOutstanding)}</strong>
+                      {' · '}{inlineAdvRecoveryType}: {repaymentSummaryText}
+                    </span>
+                  </div>
+                ) : null;
+              })()}
               {inlineErr && <p className="exp-err" role="alert">{inlineErr}</p>}
             </div>
           </section>
@@ -2972,7 +3579,11 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                     formatExpenseDate(e.date),
                     e.storeName,
                     e.scope,
-                    e.categoryName,
+                    e.advance ? (
+                      <span className="exp-adv-cat-tag">{e.categoryName}</span>
+                    ) : (
+                      e.categoryName
+                    ),
                     e.subcategoryName || '-',
                     <span className="exp-comments" title={e.comments || ''}>{e.comments || '-'}</span>,
                     e.paidVia + (e.paymentAccount ? ` / ${e.paymentAccount}` : ''),
@@ -3063,6 +3674,14 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                       <button
                         type="button"
                         className="mini"
+                        title="View expense details"
+                        onClick={() => setViewingExpense(e)}
+                      >
+                        View
+                      </button>
+                      <button
+                        type="button"
+                        className="mini"
                         disabled={!perms.canUpdate || e.locked}
                         title={e.locked ? 'Daily closing is locked' : !perms.canUpdate ? 'Update permission required' : 'Edit expense'}
                         onClick={() => void openEditModal(e)}
@@ -3114,6 +3733,397 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             onClose={() => setOpenColFilter(null)}
           />
         )}
+      </>
+    );
+  };
+
+  /* ---------- RENDER: Employee Advances & Repayments (Static) ---------- */
+  const renderAdvances = (): ReactNode => {
+    const repaymentEmployeeOptions = (() => {
+      const map = new Map<string, { id: string; name: string; code: string }>();
+      for (const se of STATIC_ADVANCE_EMPLOYEES) {
+        map.set(se.id, { id: se.id, name: se.name, code: se.code });
+      }
+      for (const adv of staticAdvances) {
+        if (!map.has(adv.employeeId)) {
+          map.set(adv.employeeId, {
+            id: adv.employeeId,
+            name: adv.employeeName,
+            code: adv.employeeCode,
+          });
+        }
+      }
+      return Array.from(map.values());
+    })();
+    const selectedRepEmp = repaymentEmployeeOptions.find(e => e.id === repEmpId) ?? repaymentEmployeeOptions[0];
+    const selectedRepSummary = computeEmployeeAdvanceSummary(selectedRepEmp.id, staticAdvances, staticRepayments);
+
+    const filteredAdvRows = staticAdvances.filter(a => {
+      if (advStatusFilter !== 'ALL' && a.recoveryStatus !== advStatusFilter) return false;
+      if (advSearch.trim()) {
+        const q = advSearch.trim().toLowerCase();
+        const hay = `${a.id} ${a.employeeName} ${a.employeeCode} ${a.storeName} ${a.paymentMethod} ${a.paymentReference}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const handleExportStaticAdvancesCsv = (): void => {
+      const headers = [
+        'Advance ID', 'Date', 'Scope', 'Store', 'Employee', 'Employee ID',
+        'Advance Amount', 'Recovered', 'Remaining', 'Payment Method', 'Payment Status',
+        'Recovery Status', 'Approval Status', 'Reference',
+      ];
+      const lines = [
+        headers.join(','),
+        ...filteredAdvRows.map(a =>
+          [
+            a.id,
+            a.date,
+            a.scope,
+            `"${a.storeName}"`,
+            `"${a.employeeName}"`,
+            a.employeeCode,
+            a.amount,
+            a.recoveredAmount,
+            Math.max(0, a.amount - a.recoveredAmount),
+            a.paymentMethod,
+            a.paymentStatus,
+            a.recoveryStatus,
+            a.approvalStatus,
+            a.paymentReference,
+          ].join(','),
+        ),
+      ];
+      triggerBlobDownload(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }), `employee-advances-${todayStr()}.csv`);
+    };
+
+    const totalAdvOutflow = staticAdvances
+      .filter(a => a.approvalStatus !== 'Rejected' && a.paymentStatus !== 'Unpaid')
+      .reduce((s, a) => s + a.amount, 0);
+    const totalAdvRecovered = staticRepayments.reduce((s, r) => s + r.amount, 0);
+    const totalAdvPending = Math.max(0, totalAdvOutflow - totalAdvRecovered);
+
+    return (
+      <>
+        <div className="att-stats exp-stats">
+          <Stat label="Total Advances Paid" value={formatInrMoney(totalAdvOutflow)} tone="info" icon={<Icon name="register" size={18} />} />
+          <Stat label="Total Recovered" value={formatInrMoney(totalAdvRecovered)} tone="ok" icon={<Icon name="check" size={18} />} />
+          <Stat label="Outstanding Balance" value={formatInrMoney(totalAdvPending)} tone={totalAdvPending > 0 ? 'warn' : 'ok'} icon={<Icon name="overtime" size={18} />} />
+          <Stat label="Employees Tracked" value={repaymentEmployeeOptions.length} icon={<Icon name="branches" size={18} />} />
+        </div>
+
+        <Card
+          title="Record Advance Repayment"
+          icon={<Icon name="check" size={18} />}
+          right={
+            <div className="att-inline">
+              <span className="exp-static-mode-pill">Local Static Mode</span>
+              <button
+                type="button"
+                className="mini"
+                title="Reset static demo advances, repayments, deductions, and audit logs"
+                onClick={() => {
+                  const defaults = resetStaticAdvanceStore();
+                  setStaticAdvances(defaults.advances);
+                  setStaticRepayments(defaults.repayments);
+                  setStaticDeductions(defaults.deductions);
+                  setStaticAuditLogs(defaults.auditLogs);
+                  setStaticExpenses([]);
+                  setRawExpenses(prev => prev.filter(r => !r.id.startsWith('ADV-')));
+                  setRepAmount('');
+                  setRepRef('');
+                  setRepNotes('');
+                  setRepErr('');
+                  setToast('Static demo advance data reset to defaults.');
+                }}
+              >
+                <Icon name="reset" size={13} />
+                <span>Reset Demo Data</span>
+              </button>
+            </div>
+          }
+        >
+          <div className="exp-adv-repay-grid">
+            <label className="exp-adv-mini-fld">
+              <span>Employee *</span>
+              <select
+                value={repEmpId}
+                onChange={e => {
+                  setRepEmpId(e.target.value);
+                  setRepErr('');
+                }}
+              >
+                {repaymentEmployeeOptions.map(emp => {
+                  const s = computeEmployeeAdvanceSummary(emp.id, staticAdvances, staticRepayments);
+                  return (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.name} ({emp.code}) — Out: {formatInrMoney(s.previousOutstanding)}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+
+            <label className="exp-adv-mini-fld">
+              <span>Current Outstanding</span>
+              <input
+                type="text"
+                readOnly
+                value={formatInrMoney(selectedRepSummary.previousOutstanding)}
+                className="exp-readonly-input"
+              />
+            </label>
+
+            <label className="exp-adv-mini-fld">
+              <span>Repayment Amount (₹) *</span>
+              <input
+                type="number"
+                min="1"
+                max={selectedRepSummary.previousOutstanding || undefined}
+                placeholder="Enter amount"
+                value={repAmount}
+                onChange={e => {
+                  setRepAmount(e.target.value);
+                  setRepErr('');
+                }}
+              />
+            </label>
+
+            <label className="exp-adv-mini-fld">
+              <span>Repayment Date *</span>
+              <input
+                type="date"
+                value={repDate}
+                max={todayStr()}
+                onChange={e => setRepDate(e.target.value)}
+              />
+            </label>
+
+            <label className="exp-adv-mini-fld">
+              <span>Repayment Method *</span>
+              <select
+                value={repMethod}
+                onChange={e => setRepMethod(e.target.value as 'Cash' | 'UPI' | 'Bank Transfer' | 'Payroll Recovery')}
+              >
+                <option value="Cash">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Payroll Recovery">Payroll Recovery</option>
+              </select>
+            </label>
+
+            <label className="exp-adv-mini-fld">
+              <span>Payroll Adjustment Month</span>
+              <input type="month" value={repMonth} onChange={e => setRepMonth(e.target.value)} />
+            </label>
+
+            <label className="exp-adv-mini-fld">
+              <span>Transaction Reference</span>
+              <input
+                type="text"
+                placeholder="e.g. RCPT-412 / PAY-JAN"
+                value={repRef}
+                onChange={e => setRepRef(e.target.value)}
+              />
+            </label>
+
+            <label className="exp-adv-mini-fld">
+              <span>Notes</span>
+              <input
+                type="text"
+                placeholder="Optional repayment note"
+                value={repNotes}
+                onChange={e => setRepNotes(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="exp-adv-repay-foot">
+            <span className="exp-muted">
+              Balance after repayment:{' '}
+              <strong>
+                {formatInrMoney(
+                  Math.max(0, selectedRepSummary.previousOutstanding - (Number(repAmount) > 0 ? Number(repAmount) : 0)),
+                )}
+              </strong>
+            </span>
+            <button
+              type="button"
+              className="primary exp-repay-submit-btn"
+              onClick={() => {
+                setRepErr('');
+                const amt = Number(repAmount);
+                if (!Number.isFinite(amt) || amt <= 0) {
+                  setRepErr('Enter a valid repayment amount greater than 0.');
+                  return;
+                }
+                if (amt > selectedRepSummary.previousOutstanding) {
+                  setRepErr(
+                    `Repayment (${formatInrMoney(amt)}) cannot exceed outstanding balance (${formatInrMoney(selectedRepSummary.previousOutstanding)}).`,
+                  );
+                  return;
+                }
+                setRepConfirmOpen(true);
+              }}
+            >
+              Record Repayment
+            </button>
+          </div>
+          {repErr && <p className="exp-err" role="alert">{repErr}</p>}
+        </Card>
+
+        <Card
+          title="Employee Advance Ledger"
+          icon={<Icon name="register" size={18} />}
+          right={
+            <div className="att-inline exp-adv-toolbar">
+              <span className="exp-count-pill">{filteredAdvRows.length} advances</span>
+              <input
+                type="search"
+                className="exp-search-sm"
+                placeholder="Search employee, ID, ref..."
+                value={advSearch}
+                onChange={e => setAdvSearch(e.target.value)}
+              />
+              <select
+                className="exp-select-sm"
+                aria-label="Filter recovery status"
+                value={advStatusFilter}
+                onChange={e => setAdvStatusFilter(e.target.value as 'ALL' | AdvanceRecoveryStatus)}
+              >
+                <option value="ALL">All Recovery Statuses</option>
+                <option value="Unrecovered">Unrecovered</option>
+                <option value="Partially Recovered">Partially Recovered</option>
+                <option value="Fully Recovered">Fully Recovered</option>
+              </select>
+              <button type="button" className="mini" onClick={handleExportStaticAdvancesCsv}>
+                <Icon name="download" size={14} />
+                <span>CSV Export</span>
+              </button>
+            </div>
+          }
+        >
+          <Tbl
+            head={[
+              'Date', 'ID', 'Store / Scope', 'Employee', 'Amount', 'Recovered',
+              'Balance', 'Paid Via', 'Payment Status', 'Recovery Status', 'Proof',
+            ]}
+            rows={filteredAdvRows.map(a => [
+              formatExpenseDate(a.date),
+              a.id,
+              a.storeName,
+              `${a.employeeName} (${a.employeeCode})`,
+              formatInrMoney(a.amount),
+              formatInrMoney(a.recoveredAmount),
+              formatInrMoney(Math.max(0, a.amount - a.recoveredAmount)),
+              `${a.paymentMethod} (${a.paymentReference})`,
+              <span className={`att-badge ${a.paymentStatus === 'Paid' ? 't-present' : a.paymentStatus === 'Partially Paid' ? 't-pending' : 't-absent'}`}>
+                {a.paymentStatus}
+              </span>,
+              <span className={`att-badge ${a.recoveryStatus === 'Fully Recovered' ? 't-present' : a.recoveryStatus === 'Partially Recovered' ? 't-pending' : 't-absent'}`}>
+                {a.recoveryStatus}
+              </span>,
+              a.attachmentName ?? '—',
+            ])}
+            defaultPageSize={10}
+            empty="No advance records match your filter."
+          />
+        </Card>
+
+        <Card
+          title="Advance Deductions & Schedule (Payroll Sync)"
+          icon={<Icon name="overtime" size={18} />}
+          right={<span className="exp-count-pill">{staticDeductions.length} schedules</span>}
+        >
+          <Tbl
+            head={[
+              'Deduction ID', 'Advance ID', 'Employee', 'Month / Return Date',
+              'Total Advance', 'Monthly Deduction', 'Paid', 'Pending', 'Status', 'Action',
+            ]}
+            rows={staticDeductions.map(d => [
+              d.id,
+              d.advanceId,
+              `${d.employeeName} (${d.employeeCode})`,
+              d.expectedReturnDate
+                ? `Return: ${formatExpenseDate(d.expectedReturnDate)}`
+                : d.adjustmentMonth,
+              formatInrMoney(d.totalAdvanceAmount),
+              formatInrMoney(d.installmentAmount),
+              formatInrMoney(d.paidAmount),
+              formatInrMoney(d.pendingAmount),
+              <span
+                className={`att-badge ${
+                  d.status === 'Closed' ? 't-present' : d.status === 'Partially Paid' ? 't-pending' : 't-absent'
+                }`}
+              >
+                {d.status}
+              </span>,
+              d.status !== 'Closed' ? (
+                <button
+                  type="button"
+                  className="mini"
+                  onClick={() => {
+                    setStaticDeductions(prev =>
+                      prev.map(x =>
+                        x.id === d.id
+                          ? { ...x, paidAmount: x.totalAdvanceAmount, pendingAmount: 0, status: 'Closed' }
+                          : x,
+                      ),
+                    );
+                    setStaticAdvances(prev =>
+                      prev.map(a =>
+                        a.id === d.advanceId
+                          ? { ...a, recoveredAmount: a.amount, recoveryStatus: 'Fully Recovered' }
+                          : a,
+                      ),
+                    );
+                    setStaticAuditLogs(prev => [
+                      {
+                        id: `AUD-${Date.now()}`,
+                        at: new Date().toISOString(),
+                        actor: 'Owner / Admin',
+                        action: 'Closed',
+                        target: `${d.advanceId} · ${d.employeeName} (${d.employeeCode})`,
+                        details: `Closed advance deduction schedule (${formatInrMoney(d.totalAdvanceAmount)})`,
+                      },
+                      ...prev,
+                    ]);
+                    setToast(`Advance ${d.advanceId} marked as Closed.`);
+                  }}
+                >
+                  Close Advance
+                </button>
+              ) : (
+                <span className="exp-muted">Settled</span>
+              ),
+            ])}
+            defaultPageSize={10}
+            empty="No advance deductions synced to Payroll yet. Click Sync on a Salary Advance row in Daily Expense Register."
+          />
+        </Card>
+
+        <Card
+          title="Repayment & Recovery History"
+          icon={<Icon name="activity" size={18} />}
+          right={<span className="exp-count-pill">{staticRepayments.length} repayments</span>}
+        >
+          <Tbl
+            head={['Date', 'Repayment ID', 'Employee', 'Amount', 'Method', 'Adjustment Month', 'Reference', 'Notes']}
+            rows={staticRepayments.map(r => [
+              formatExpenseDate(r.date),
+              r.id,
+              `${r.employeeName} (${r.employeeCode})`,
+              formatInrMoney(r.amount),
+              r.method,
+              r.adjustmentMonth,
+              r.reference,
+              r.notes ?? '—',
+            ])}
+            defaultPageSize={10}
+            empty="No repayments recorded."
+          />
+        </Card>
       </>
     );
   };
@@ -3508,6 +4518,21 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               {closingLoading ? 'Loading...' : 'Refresh'}
             </button>
           </div>
+          <div className="att-inline">
+            <span className="exp-code-pill">{targetName}</span>
+            <span className={`att-badge ${isFinalized ? 't-present' : isDayLocked ? 't-absent' : 't-pending'}`}>
+              {isFinalized ? 'Finalized' : isDayLocked ? 'Locked' : 'Open'}
+            </span>
+            {closingDate !== todayStr() && (
+              <button
+                type="button"
+                className="mini"
+                onClick={() => setClosingDate(todayStr())}
+              >
+                Today
+              </button>
+            )}
+          </div>
           {/* <div className="att-inline">
             {perms.canUpdate && (
               <button
@@ -3558,6 +4583,13 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             sub={`${closingSummary?.count ?? dayStats.count} entries (${targetName})`}
           />
           <Stat
+            label="Salary Advance Paid"
+            value={formatInrMoney(dayStats.salaryAdvance)}
+            icon={<Icon name="branches" size={18} />}
+            tone="info"
+            sub="Day advance outflow (tracked separately)"
+          />
+          <Stat
             label="Cash Outflow"
             value={formatInrMoney(cashOut)}
             icon={<Icon name="reports" size={18} />}
@@ -3569,6 +4601,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             value={formatInrMoney(netCashMovement)}
             icon={<Icon name="check" size={18} />}
             tone={netCashMovement >= 0 ? 'ok' : 'bad'}
+            sub={`Collection ${formatInrMoney(collection)} − Cash ${formatInrMoney(cashOut)}`}
           />
         </div>
 
@@ -3677,6 +4710,105 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             empty="No finalized periods recorded."
           />
         </Card> */}
+
+        {(() => {
+          const dateAdvancesPaid = staticAdvances.filter(
+            a => a.date === closingDate && a.approvalStatus !== 'Rejected' && a.paymentStatus !== 'Unpaid',
+          );
+          const advancesPaid = dateAdvancesPaid.reduce((s, a) => s + a.amount, 0);
+
+          const dateRepayments = staticRepayments.filter(r => r.date === closingDate);
+          const directCashRepayments = dateRepayments
+            .filter(r => r.method === 'Cash')
+            .reduce((s, r) => s + r.amount, 0);
+          const directBankUpiRepayments = dateRepayments
+            .filter(r => r.method === 'UPI' || r.method === 'Bank Transfer')
+            .reduce((s, r) => s + r.amount, 0);
+          const payrollDeductionRecoveries = dateRepayments
+            .filter(r => r.method === 'Payroll Recovery')
+            .reduce((s, r) => s + r.amount, 0);
+          const totalDirectRepayments = directCashRepayments + directBankUpiRepayments;
+
+          const closingBal =
+            STATIC_ACCOUNT_BASELINE.openingBalance +
+            STATIC_ACCOUNT_BASELINE.totalIncome +
+            totalDirectRepayments -
+            STATIC_ACCOUNT_BASELINE.normalExpenses -
+            advancesPaid -
+            STATIC_ACCOUNT_BASELINE.salaryPayments;
+
+          return (
+            <Card
+              title={`Daily Account & Advance Closing Summary (${formatExpenseDate(closingDate)})`}
+              icon={<Icon name="dashboard" size={18} />}
+              right={
+                <button type="button" className="mini" onClick={() => setTab('advances')}>
+                  Open Employee Advances →
+                </button>
+              }
+            >
+              <div className="exp-closing-kpis">
+                <div className="exp-closing-kpi">
+                  <span>Advances Paid</span>
+                  <strong className="is-bad">{formatInrMoney(advancesPaid)}</strong>
+                </div>
+                <div className="exp-closing-kpi">
+                  <span>Direct Repayments</span>
+                  <strong className="is-ok">{formatInrMoney(totalDirectRepayments)}</strong>
+                </div>
+                <div className="exp-closing-kpi">
+                  <span>Payroll Deductions</span>
+                  <strong>{formatInrMoney(payrollDeductionRecoveries)}</strong>
+                </div>
+                <div className="exp-closing-kpi is-net">
+                  <span>Calculated Closing Balance</span>
+                  <strong>{formatInrMoney(closingBal)}</strong>
+                </div>
+              </div>
+              <Tbl
+                head={['Account Line Item', 'Flow / Type', 'Amount']}
+                rows={[
+                  ['Opening Balance', <span className="att-badge">Baseline</span>, formatInrMoney(STATIC_ACCOUNT_BASELINE.openingBalance)],
+                  ['Total Income', <span className="att-badge t-present">Inflow (+)</span>, formatInrMoney(STATIC_ACCOUNT_BASELINE.totalIncome)],
+                  ['Normal Operating Expenses', <span className="att-badge t-absent">Outflow (-)</span>, formatInrMoney(STATIC_ACCOUNT_BASELINE.normalExpenses)],
+                  ['Employee Advances Paid (Actual Outflow)', <span className="att-badge t-absent">Outflow (-)</span>, formatInrMoney(advancesPaid)],
+                  ['Direct Employee Repayments — Cash (via Admin)', <span className="att-badge t-present">Inflow (+)</span>, formatInrMoney(directCashRepayments)],
+                  ['Direct Employee Repayments — UPI / Bank (via Admin)', <span className="att-badge t-present">Inflow (+)</span>, formatInrMoney(directBankUpiRepayments)],
+                  ['Payroll Salary Deduction Recoveries', <span className="att-badge t-pending">Salary Deduction (No double-count)</span>, formatInrMoney(payrollDeductionRecoveries)],
+                  ['Salary Payments', <span className="att-badge t-absent">Outflow (-)</span>, formatInrMoney(STATIC_ACCOUNT_BASELINE.salaryPayments)],
+                  [<strong>Calculated Closing Balance</strong>, <span className="att-badge t-present">Net Cash &amp; Bank</span>, <strong>{formatInrMoney(closingBal)}</strong>],
+                ]}
+              />
+              {(dateAdvancesPaid.length > 0 || dateRepayments.length > 0) && (
+                <div style={{ marginTop: 14 }}>
+                  <Tbl
+                    head={['Type', 'ID', 'Employee', 'Method / Mode', 'Reference', 'Amount']}
+                    rows={[
+                      ...dateAdvancesPaid.map(a => [
+                        <span className="att-badge t-absent">Advance Paid (-)</span>,
+                        a.id,
+                        `${a.employeeName} (${a.employeeCode})`,
+                        a.paymentMethod,
+                        a.paymentReference,
+                        formatInrMoney(a.amount),
+                      ]),
+                      ...dateRepayments.map(r => [
+                        <span className={`att-badge ${r.method === 'Payroll Recovery' ? 't-pending' : 't-present'}`}>
+                          {r.method === 'Payroll Recovery' ? 'Salary Deduction' : 'Direct Repayment (+)'}
+                        </span>,
+                        r.id,
+                        `${r.employeeName} (${r.employeeCode})`,
+                        r.method,
+                        r.reference,
+                        formatInrMoney(r.amount),
+                      ]),
+                    ]}
+                  />
+                </div>
+              )}
+            </Card>
+          );
+        })()}
       </>
     );
   };
@@ -4144,6 +5276,126 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             onClose={reportFilterState.close}
           />
         )}
+
+        {(() => {
+          const empReportRows = STATIC_ADVANCE_EMPLOYEES.filter(emp => {
+            if (advRepEmpId && emp.id !== advRepEmpId) return false;
+            if (advRepStore && emp.branchId !== advRepStore) return false;
+            const summary = computeEmployeeAdvanceSummary(emp.id, staticAdvances, staticRepayments);
+            if (advRepRecoveryStatus !== 'ALL' && summary.recoveryStatus !== advRepRecoveryStatus) return false;
+            return true;
+          }).map(emp => {
+            const filteredAdvs = staticAdvances.filter(
+              a =>
+                a.employeeId === emp.id &&
+                (!advRepFrom || a.date >= advRepFrom) &&
+                (!advRepTo || a.date <= advRepTo),
+            );
+            const filteredReps = staticRepayments.filter(
+              r =>
+                r.employeeId === emp.id &&
+                (!advRepFrom || r.date >= advRepFrom) &&
+                (!advRepTo || r.date <= advRepTo),
+            );
+            const summary = computeEmployeeAdvanceSummary(emp.id, filteredAdvs, filteredReps);
+            return { emp, summary };
+          });
+
+          const exportAdvanceReportCsv = (): void => {
+            const head = ['Employee ID', 'Employee Name', 'Store', 'Total Advance', 'Total Recovered', 'Outstanding', 'Monthly Recovery', 'Pending Recovery', 'Recovery Status'];
+            const lines = [
+              head.join(','),
+              ...empReportRows.map(({ emp, summary }) =>
+                [
+                  emp.code,
+                  `"${emp.name}"`,
+                  `"${emp.branchName}"`,
+                  summary.totalAdvanceReceived,
+                  summary.totalRepaid,
+                  summary.previousOutstanding,
+                  emp.monthlyRecoveryDefault,
+                  summary.pendingDeductionsAmount,
+                  summary.recoveryStatus,
+                ].join(','),
+              ),
+            ];
+            triggerBlobDownload(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }), `employee-advance-report-${todayStr()}.csv`);
+          };
+
+          return (
+            <Card
+              title="Employee Advance Report (Static)"
+              icon={<Icon name="reports" size={18} />}
+              right={
+                <button type="button" className="mini" onClick={exportAdvanceReportCsv}>
+                  <Icon name="download" size={14} />
+                  <span>Export Advance CSV</span>
+                </button>
+              }
+            >
+              <div className="exp-adv-controls-row" style={{ marginBottom: 12 }}>
+                <label className="exp-adv-mini-fld">
+                  <span>Employee</span>
+                  <select value={advRepEmpId} onChange={e => setAdvRepEmpId(e.target.value)}>
+                    <option value="">All employees</option>
+                    {STATIC_ADVANCE_EMPLOYEES.map(emp => (
+                      <option key={emp.id} value={emp.id}>{emp.name} ({emp.code})</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="exp-adv-mini-fld">
+                  <span>From Date</span>
+                  <input type="date" value={advRepFrom} onChange={e => setAdvRepFrom(e.target.value)} />
+                </label>
+                <label className="exp-adv-mini-fld">
+                  <span>To Date</span>
+                  <input type="date" value={advRepTo} max={todayStr()} onChange={e => setAdvRepTo(e.target.value)} />
+                </label>
+                <label className="exp-adv-mini-fld">
+                  <span>Store</span>
+                  <select value={advRepStore} onChange={e => setAdvRepStore(e.target.value)}>
+                    <option value="">All stores</option>
+                    <option value="main_branch">Main Branch</option>
+                    <option value="ranipet">Ranipet</option>
+                    <option value="velachery">Velachery</option>
+                  </select>
+                </label>
+                <label className="exp-adv-mini-fld">
+                  <span>Recovery Status</span>
+                  <select
+                    value={advRepRecoveryStatus}
+                    onChange={e => setAdvRepRecoveryStatus(e.target.value as 'ALL' | AdvanceRecoveryStatus)}
+                  >
+                    <option value="ALL">All</option>
+                    <option value="Unrecovered">Unrecovered</option>
+                    <option value="Partially Recovered">Partially Recovered</option>
+                    <option value="Fully Recovered">Fully Recovered</option>
+                  </select>
+                </label>
+              </div>
+              <Tbl
+                head={[
+                  'Employee', 'Store', 'Total Advance Received', 'Total Recovered',
+                  'Outstanding Balance', 'Monthly Recovery', 'Pending Recovery', 'Recovery Status',
+                ]}
+                rows={empReportRows.map(({ emp, summary }) => [
+                  `${emp.name} (${emp.code})`,
+                  emp.branchName,
+                  formatInrMoney(summary.totalAdvanceReceived),
+                  formatInrMoney(summary.totalRepaid),
+                  formatInrMoney(summary.previousOutstanding),
+                  formatInrMoney(emp.monthlyRecoveryDefault),
+                  formatInrMoney(summary.pendingDeductionsAmount),
+                  <span className={`att-badge ${summary.recoveryStatus === 'Fully Recovered' ? 't-present' : summary.recoveryStatus === 'Partially Recovered' ? 't-pending' : 't-absent'}`}>
+                    {summary.recoveryStatus}
+                  </span>,
+                ])}
+                defaultPageSize={10}
+                empty="No employee advance records match the selected filters."
+              />
+            </Card>
+          );
+        })()}
       </>
     );
   };
@@ -4464,6 +5716,38 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
             onClose={() => setOpenActColFilter(null)}
           />
         )}
+
+        <Card title="Salary Advance & Repayment Audit Log (Static)" icon={<Icon name="activity" size={18} />}>
+          <Tbl
+            head={['Timestamp', 'Actor', 'Action', 'Target', 'Details', 'Notes / Attachment']}
+            rows={staticAuditLogs.map(log => [
+              new Date(log.at).toLocaleString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+              log.actor,
+              <span
+                className={`att-badge ${
+                  log.action === 'Created' || log.action === 'Synced' || log.action === 'Closed'
+                    ? 't-present'
+                    : log.action === 'Deleted'
+                      ? 't-absent'
+                      : 't-pending'
+                }`}
+              >
+                {log.action}
+              </span>,
+              log.target,
+              log.details,
+              [log.notes, log.attachmentName ? `Attachment: ${log.attachmentName}` : ''].filter(Boolean).join(' · ') || '—',
+            ])}
+            defaultPageSize={10}
+            empty="No advance audit events recorded yet."
+          />
+        </Card>
       </>
     );
   };
@@ -4475,7 +5759,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       s => s.categoryId === editForm.categoryId && (s.active || s.id === editing.subcategoryId),
     );
     const categoriesForEdit = categories.filter(c => c.active || c.id === editing.categoryId);
-    const employeeChoicesForEdit =
+    const apiEditEmployees =
       editForm.scope === 'Store' && editBranchEmployees !== null
         ? editBranchEmployees
         : allEmployees.filter(
@@ -4485,6 +5769,38 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               !e.branchId ||
               e.branchId === editForm.branchId,
           );
+    const employeeChoicesForEdit: AdvanceEmployeeDto[] = (() => {
+      const seen = new Set(apiEditEmployees.map(e => e.id));
+      const merged = [...apiEditEmployees];
+      for (const se of STATIC_ADVANCE_EMPLOYEES) {
+        if (!seen.has(se.id)) {
+          merged.push({
+            id: se.id,
+            code: se.code,
+            name: se.name,
+            branchId: se.branchId,
+            status: se.status,
+          });
+        }
+      }
+      return merged;
+    })();
+    const editSelectedEmp = editIsAdvance
+      ? employeeChoicesForEdit.find(e => e.id === editForm.employeeId) ?? null
+      : null;
+    const editStaticEmpMeta = editSelectedEmp
+      ? STATIC_ADVANCE_EMPLOYEES.find(e => e.id === editSelectedEmp.id) ?? null
+      : null;
+    const editAdvanceSummary = editSelectedEmp
+      ? computeEmployeeAdvanceSummary(editSelectedEmp.id, staticAdvances, staticRepayments)
+      : null;
+    const editParsedAmt = Number(editForm.amount);
+    const editNewAdvAmt = Number.isFinite(editParsedAmt) && editParsedAmt > 0 ? editParsedAmt : 0;
+    const editEstSalary = editStaticEmpMeta
+      ? formatInrMoney(editStaticEmpMeta.monthlySalary)
+      : editSelectedEmp
+        ? '₹18,000'
+        : '—';
 
     return (
       <div className="exp-modal-bg" role="dialog" aria-modal="true" aria-label="Edit Expense">
@@ -4628,16 +5944,16 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                   ))}
                 </select>
               </Field>
-              {editForm.scope === 'Business' && (
-                <Field label="Owner payment account">
+              {(editForm.scope === 'Business' || editIsAdvance) && (
+                <Field label={editForm.scope === 'Business' ? 'Owner Payment Account' : 'Payment Account / Ref'}>
                   <input
                     value={editForm.paymentAccount}
                     onChange={e => setEditForm({ ...editForm, paymentAccount: e.target.value })}
-                    placeholder="Account reference"
+                    placeholder={editForm.scope === 'Business' ? 'Account reference' : 'Payment reference (optional)'}
                   />
                 </Field>
               )}
-              <Field label="Amount (\u20B9)">
+              <Field label="Amount (₹)">
                 <input
                   type="number"
                   min="0.01"
@@ -4664,6 +5980,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                 <input
                   ref={editFileRef}
                   type="file"
+                  className="exp-file-hidden"
                   accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                   disabled={editAttachmentLoading}
                   onChange={e => {
@@ -4672,11 +5989,70 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
                     void handleEditAttachmentUpload(file);
                   }}
                 />
-                <span className="exp-muted">PDF, JPG, JPEG or PNG up to 5 MB.</span>
+                <div className="exp-ctrl-wrap exp-file-wrap">
+                  <span className="exp-ctrl-ico" aria-hidden="true">
+                    <Icon name="download" size={15} />
+                  </span>
+                  <button
+                    type="button"
+                    className="exp-file-btn"
+                    disabled={editAttachmentLoading}
+                    onClick={() => editFileRef.current?.click()}
+                  >
+                    {editing.attachment?.knownPresent ? 'Replace File' : 'Choose File'}
+                  </button>
+                  <span
+                    className="exp-file-name"
+                    title={
+                      editing.attachment?.knownPresent && editing.attachment.name
+                        ? editing.attachment.name
+                        : 'No file chosen'
+                    }
+                  >
+                    {editing.attachment?.knownPresent && editing.attachment.name
+                      ? editing.attachment.name
+                      : 'No file chosen'}
+                  </span>
+                  {editing.attachment?.knownPresent && (
+                    <div className="exp-file-actions">
+                      <button
+                        type="button"
+                        className="exp-file-mini"
+                        title="View attachment"
+                        aria-label="View attachment"
+                        disabled={editAttachmentLoading}
+                        onClick={() => void handleViewOrDownloadAttachment(editing, 'view')}
+                      >
+                        <Icon name="eye" size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="exp-file-mini"
+                        title="Download attachment"
+                        aria-label="Download attachment"
+                        disabled={editAttachmentLoading}
+                        onClick={() => void handleViewOrDownloadAttachment(editing, 'download')}
+                      >
+                        <Icon name="download" size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="exp-file-mini"
+                        title="Remove attachment"
+                        aria-label="Remove attachment"
+                        disabled={editAttachmentLoading}
+                        onClick={() => void handleEditAttachmentRemove()}
+                      >
+                        <Icon name="close" size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <span className="exp-file-hint">PDF, JPG, JPEG or PNG (Max 5 MB)</span>
               </Field>
               <Field label="Comments" wide>
                 <textarea
-                  rows={3}
+                  rows={2}
                   maxLength={500}
                   value={editForm.comments}
                   onChange={e => setEditForm({ ...editForm, comments: e.target.value })}
@@ -4684,55 +6060,23 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
               </Field>
             </div>
 
-            <div className="exp-attach">
-              <span className="exp-attach-name">
-                {editing.attachment?.knownPresent && editing.attachment.name
-                  ? editing.attachment.name
-                  : 'No attachment uploaded'}
-              </span>
-              {editing.attachment?.knownPresent && (
-                <>
-                  <button
-                    type="button"
-                    className="mini"
-                    disabled={editAttachmentLoading}
-                    onClick={() => void handleViewOrDownloadAttachment(editing, 'view')}
-                  >
-                    View
-                  </button>
-                  <button
-                    type="button"
-                    className="mini"
-                    disabled={editAttachmentLoading}
-                    onClick={() => void handleViewOrDownloadAttachment(editing, 'download')}
-                  >
-                    Download
-                  </button>
-                  <button
-                    type="button"
-                    className="mini"
-                    disabled={editAttachmentLoading}
-                    onClick={() => void handleEditAttachmentRemove()}
-                  >
-                    Remove
-                  </button>
-                </>
-              )}
-              <label className="mini">
-                {editing.attachment?.knownPresent ? 'Replace File' : 'Upload File'}
-                <input
-                  type="file"
-                  hidden
-                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                  disabled={editAttachmentLoading}
-                  onChange={ev => {
-                    const file = ev.target.files?.[0];
-                    ev.target.value = '';
-                    void handleEditAttachmentUpload(file);
-                  }}
-                />
-              </label>
-            </div>
+            {editIsAdvance && editSelectedEmp && editAdvanceSummary && (
+              <div
+                className={editAdvanceSummary.previousOutstanding > 0 ? 'exp-adv-warn' : 'exp-adv-pending-strip'}
+                style={{ marginTop: 12 }}
+                role="status"
+                aria-label="Selected employee advance summary"
+              >
+                <Icon name="overtime" size={15} />
+                <span>
+                  <strong>{editSelectedEmp.name} ({editSelectedEmp.code || editSelectedEmp.id.slice(0, 8)})</strong>
+                  {' · '}Salary: {editEstSalary}
+                  {' · '}Prev. Outstanding: {formatInrMoney(editAdvanceSummary.previousOutstanding)}
+                  {' · '}Edited Advance: {formatInrMoney(editNewAdvAmt)}
+                  {' · '}<strong>Total Outstanding: {formatInrMoney(editAdvanceSummary.previousOutstanding + editNewAdvAmt)}</strong>
+                </span>
+              </div>
+            )}
             {uploadProgress?.target === 'edit' && (
               <div className="exp-upload-progress" role="status">
                 <div className="exp-upload-bar"><span style={{ width: `${uploadProgress.percent}%` }} /></div>
@@ -4877,6 +6221,7 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
           <>
             {tab === 'dashboard' && renderDashboard()}
             {tab === 'register' && renderRegister()}
+            {tab === 'advances' && renderAdvances()}
             {tab === 'categories' && renderCategories()}
             {tab === 'closing' && renderClosing()}
             {tab === 'reports' && renderReports()}
@@ -4886,6 +6231,188 @@ function ExpenseWorkspace({ perms }: { perms: ExpensePermissions }): ReactNode {
       </main>
 
       {renderEditModal()}
+
+      {viewingExpense && (() => {
+        const advMeta = staticAdvances.find(a => a.id === viewingExpense.id) ?? null;
+        return (
+          <div className="exp-modal-bg" role="dialog" aria-modal="true" aria-label="View Expense Details">
+            <div className="exp-modal small">
+              <div className="exp-modal-head">
+                <div>
+                  <h3>{viewingExpense.advance ? 'Salary Advance Details' : 'Expense Details'}</h3>
+                  <p className="exp-muted">
+                    {viewingExpense.id} · {formatExpenseDate(viewingExpense.date)}
+                  </p>
+                </div>
+                <button type="button" className="iconbtn" onClick={() => setViewingExpense(null)} aria-label="Close">
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+              <div className="exp-modal-body">
+                <div className="exp-adv-confirm-hero">
+                  <div>
+                    <div className="exp-adv-confirm-emp">
+                      {viewingExpense.advance
+                        ? viewingExpense.employeeName || viewingExpense.subcategoryName || 'Employee'
+                        : viewingExpense.categoryName}
+                    </div>
+                    <div className="exp-adv-confirm-sub">
+                      {viewingExpense.scope} · {viewingExpense.storeName}
+                    </div>
+                  </div>
+                  <div className="exp-adv-confirm-amt">{formatInrMoney(viewingExpense.amount)}</div>
+                </div>
+                <div className="exp-adv-confirm-list">
+                  <div><span>Category</span><strong>{viewingExpense.categoryName}</strong></div>
+                  <div><span>Payment Mode</span><strong>{viewingExpense.paidVia}</strong></div>
+                  <div><span>Account / Ref</span><strong>{viewingExpense.paymentAccount || '—'}</strong></div>
+                  <div><span>Status</span><strong>{viewingExpense.locked ? 'Locked' : viewingExpense.status}</strong></div>
+                  {viewingExpense.advance && (
+                    <div><span>Payroll Sync</span><strong>{viewingExpense.payrollSyncStatus || 'Pending Sync'}</strong></div>
+                  )}
+                  {advMeta && (
+                    <>
+                      <div><span>Deduction / Repayment</span><strong>{advMeta.recoveryType}</strong></div>
+                      <div>
+                        <span>{advMeta.customReturnDate ? 'Expected Return Date' : 'Adjustment Month'}</span>
+                        <strong>{advMeta.customReturnDate ? formatExpenseDate(advMeta.customReturnDate) : advMeta.adjustmentMonth}</strong>
+                      </div>
+                      <div><span>Recovery Status</span><strong>{advMeta.recoveryStatus}</strong></div>
+                    </>
+                  )}
+                  <div><span>Notes / Comments</span><strong>{viewingExpense.comments || '—'}</strong></div>
+                  <div><span>Attachment</span><strong>{viewingExpense.attachment?.name || advMeta?.attachmentName || 'No attachment'}</strong></div>
+                </div>
+              </div>
+              <div className="exp-modal-foot">
+                <button type="button" className="primary" onClick={() => setViewingExpense(null)}>Close</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {inlineAdvConfirmOpen && (() => {
+        const emp =
+          STATIC_ADVANCE_EMPLOYEES.find(e => e.id === inlineEmployeeId) ??
+          allEmployees.find(e => e.id === inlineEmployeeId);
+        const staticEmpMeta = STATIC_ADVANCE_EMPLOYEES.find(e => e.id === inlineEmployeeId) ?? null;
+        const amt = Number(inlineAmount) || 0;
+        const summary = emp
+          ? computeEmployeeAdvanceSummary(emp.id, staticAdvances, staticRepayments)
+          : { previousOutstanding: 0 };
+        const storeLabel =
+          inlineScope === 'Business'
+            ? 'Business / Owner Expense'
+            : `Store · ${storesById.get(inlineStore)?.name ?? 'Selected Store'}`;
+        const repaymentDetail =
+          inlineAdvRecoveryType === 'Monthly Salary Deduction'
+            ? `${formatInrMoney(Number(inlineAdvMonthlyRecovery) > 0 ? Number(inlineAdvMonthlyRecovery) : staticEmpMeta?.monthlyRecoveryDefault ?? 2500)}/mo (${inlineAdvAdjustmentMonth})`
+            : inlineAdvReturnDate
+              ? `Return by ${formatExpenseDate(inlineAdvReturnDate)}`
+              : 'Flexible return date';
+        return (
+          <div className="exp-modal-bg" role="dialog" aria-modal="true" aria-label="Confirm Employee Advance">
+            <div className="exp-modal small">
+              <div className="exp-modal-head">
+                <div>
+                  <h3>Confirm Employee Advance</h3>
+                  <p className="exp-muted">Review payment and balance details before saving.</p>
+                </div>
+                <button type="button" className="iconbtn" onClick={() => setInlineAdvConfirmOpen(false)} aria-label="Close">
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+              <div className="exp-modal-body">
+                <div className="exp-adv-confirm-hero">
+                  <div>
+                    <div className="exp-adv-confirm-emp">
+                      {emp ? `${emp.name}${emp.code ? ` (${emp.code})` : ''}` : inlineEmployeeId}
+                    </div>
+                    <div className="exp-adv-confirm-sub">{storeLabel} · {formatExpenseDate(inlineDate)}</div>
+                  </div>
+                  <div className="exp-adv-confirm-amt">{formatInrMoney(amt)}</div>
+                </div>
+
+                <div className="exp-adv-confirm-kpis">
+                  <div className="exp-adv-confirm-kpi">
+                    <span>Prev. Outstanding</span>
+                    <strong>{formatInrMoney(summary.previousOutstanding)}</strong>
+                  </div>
+                  <div className="exp-adv-confirm-kpi">
+                    <span>+ New Advance</span>
+                    <strong>{formatInrMoney(amt)}</strong>
+                  </div>
+                  <div className="exp-adv-confirm-kpi is-highlight">
+                    <span>New Outstanding</span>
+                    <strong>{formatInrMoney(summary.previousOutstanding + amt)}</strong>
+                  </div>
+                </div>
+
+                <div className="exp-adv-confirm-list">
+                  <div><span>Payment Mode</span><strong>{inlinePaidVia}</strong></div>
+                  <div><span>Account / Reference</span><strong>{inlinePaymentAccount.trim() || 'Auto / Optional'}</strong></div>
+                  <div><span>Repayment Plan</span><strong>{inlineAdvRecoveryType} · {repaymentDetail}</strong></div>
+                  {inlineAttachment && <div><span>Attachment</span><strong>{inlineAttachment.name}</strong></div>}
+                  {inlineComments.trim() && <div><span>Comments</span><strong>{inlineComments.trim()}</strong></div>}
+                </div>
+              </div>
+              <div className="exp-modal-foot">
+                <button type="button" className="mini" onClick={() => setInlineAdvConfirmOpen(false)}>Cancel</button>
+                <button type="button" className="primary" onClick={handleStaticAdvanceSubmit}>Confirm &amp; Save Advance</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {repConfirmOpen && (() => {
+        const empFromStatic = STATIC_ADVANCE_EMPLOYEES.find(e => e.id === repEmpId);
+        const empFromAdv = staticAdvances.find(a => a.employeeId === repEmpId);
+        const emp = empFromStatic
+          ? { id: empFromStatic.id, name: empFromStatic.name, code: empFromStatic.code }
+          : empFromAdv
+            ? { id: empFromAdv.employeeId, name: empFromAdv.employeeName, code: empFromAdv.employeeCode }
+            : undefined;
+        const amt = Number(repAmount) || 0;
+        const summary = emp
+          ? computeEmployeeAdvanceSummary(emp.id, staticAdvances, staticRepayments)
+          : { previousOutstanding: 0 };
+        return (
+          <div className="exp-modal-bg" role="dialog" aria-modal="true" aria-label="Confirm Advance Repayment">
+            <div className="exp-modal small">
+              <div className="exp-modal-head">
+                <div>
+                  <h3>Confirm Advance Repayment</h3>
+                  <p className="exp-muted">Verify repayment details before updating outstanding balance.</p>
+                </div>
+                <button type="button" className="iconbtn" onClick={() => setRepConfirmOpen(false)} aria-label="Close">
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+              <div className="exp-modal-body">
+                <div className="exp-adv-confirm-hero">
+                  <div>
+                    <div className="exp-adv-confirm-emp">{emp ? `${emp.name} (${emp.code})` : repEmpId}</div>
+                    <div className="exp-adv-confirm-sub">{repMethod} · {formatExpenseDate(repDate)}</div>
+                  </div>
+                  <div className="exp-adv-confirm-amt">{formatInrMoney(amt)}</div>
+                </div>
+                <div className="exp-adv-confirm-list">
+                  <div><span>Previous Outstanding</span><strong>{formatInrMoney(summary.previousOutstanding)}</strong></div>
+                  <div><span>Repayment Amount</span><strong>{formatInrMoney(amt)}</strong></div>
+                  <div><span>Adjustment Month</span><strong>{repMonth}</strong></div>
+                  <div><span>Remaining Balance</span><strong>{formatInrMoney(Math.max(0, summary.previousOutstanding - amt))}</strong></div>
+                </div>
+              </div>
+              <div className="exp-modal-foot">
+                <button type="button" className="mini" onClick={() => setRepConfirmOpen(false)}>Cancel</button>
+                <button type="button" className="primary" onClick={handleRecordRepayment}>Confirm Repayment</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {deleteTarget && (
         <div className="exp-modal-bg" role="dialog" aria-modal="true" aria-label="Delete Expense">

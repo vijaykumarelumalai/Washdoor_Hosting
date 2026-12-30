@@ -135,7 +135,7 @@ export interface ExpenseActor {
   assignedStoreIds: string[]; // empty => all (owner)
 }
 
-export type ExpenseTab = 'dashboard' | 'register' | 'categories' | 'closing' | 'reports' | 'activity';
+export type ExpenseTab = 'dashboard' | 'register' | 'advances' | 'categories' | 'closing' | 'reports' | 'activity';
 
 export interface TableColumn<T> {
   key: string;

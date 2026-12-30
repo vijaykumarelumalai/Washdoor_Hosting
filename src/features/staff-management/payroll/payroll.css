@@ -4168,3 +4168,112 @@ html body .pay .pay-stat .body > small {
     grid-template-columns: 1fr;
   }
 }
+
+/* Polished StaffSelect & filter toolbar alignment in standalone Payroll view */
+.pay .pay-filters {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.pay .pay-filters .staff-select-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: auto;
+  min-width: 148px;
+  height: 36px;
+  padding: 0 11px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pay .pay-filters .staff-select-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
+  background: var(--soft);
+}
+
+.pay .pay-filters .staff-select-btn.is-open,
+.pay .pay-filters .staff-select-btn:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent);
+}
+
+.pay .pay-filters .staff-select-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pay .pay-filters .staff-select-val-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pay .pay-filters .staff-select-opt-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.pay .pay-filters .staff-select-opt-badge.is-info {
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  color: var(--brand);
+}
+
+.pay .pay-filters .staff-select-opt-badge.is-ok {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+.pay .pay-filters .staff-select-chev {
+  flex: none;
+  color: var(--mut);
+  transition: transform 0.15s ease;
+}
+
+.pay .pay-filters .staff-select-btn.is-open .staff-select-chev {
+  transform: rotate(180deg);
+  color: var(--brand);
+}
+
+.pay .pay-filters-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pay .pay-filters .staff-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pay .pay-filters .staff-count-pill strong {
+  color: var(--ink);
+}
