@@ -50,7 +50,7 @@ test('staffApiAdapter rejects legacy branch IDs and displays real store branch n
 });
 
 test('employee create prevents duplicate on partial post-create API failure', () => {
-  const hook = read('src/hooks/staff/useStaffHydration.ts');
+  const hook = read('src/features/staff-management/hooks/useStaffHydration.ts');
   const page = read('src/features/staff-management/EmployeesPage.tsx');
 
   // create calls employee create once, then runs profile/docs; on failure it reloads and throws a non-duplicate message.
@@ -175,7 +175,7 @@ test('branch creation sends required stateCode, shares store state across entry 
 
 test('Staff Audit History maps backend Added/Modified/SoftDeleted/PermanentDeleted events without mock localStorage data', async t => {
   const { mapStaffAuditDtoToEntry, normalizeStaffAuditAction } = await import('../features/staff-management/auditStore.ts');
-  const { listAllStaffAuditLogs } = await import('../services/employeeService.ts');
+  const { listAllStaffAuditLogs } = await import('../features/staff-management/services/employeeService.ts');
   const { apiClient } = await import('../services/api/apiClient.ts');
 
   assert.equal(normalizeStaffAuditAction('Added'), 'Added');
@@ -256,7 +256,7 @@ test('Staff Audit History maps backend Added/Modified/SoftDeleted/PermanentDelet
 });
 
 test('Staff loading deduplicates concurrent fetches, caches across tab switches, and handles initial loading cleanly', async () => {
-  const { createSharedListCache } = await import('../hooks/staff/staffHookUtils.ts');
+  const { createSharedListCache } = await import('../features/staff-management/hooks/staffHookUtils.ts');
   const cache = createSharedListCache<string>();
 
   let fetchCalls = 0;
@@ -283,7 +283,7 @@ test('Staff loading deduplicates concurrent fetches, caches across tab switches,
   cache.clear();
   assert.equal(cache.get(), null);
 
-  const hydrationSrc = read('src/hooks/staff/useStaffHydration.ts');
+  const hydrationSrc = read('src/features/staff-management/hooks/useStaffHydration.ts');
   assert.match(hydrationSrc, /documentsFor\(employee\.id\)\.catch\(\(\) => \[\]\)/);
   assert.match(hydrationSrc, /inFlightHydration/);
   assert.match(hydrationSrc, /sharedHydrationCache/);
@@ -298,7 +298,7 @@ test('Staff loading deduplicates concurrent fetches, caches across tab switches,
   assert.match(orgPageSrc, /staff-org-tabs/);
   assert.match(orgPageSrc, /Full Profile/);
 
-  const adminSrc = read('src/features/attendance/AttendanceAdminViews.tsx');
+  const adminSrc = read('src/features/staff-management/attendance/AttendanceAdminViews.tsx');
   assert.match(adminSrc, /Attendance date for branch summary/);
   assert.match(adminSrc, /staff-branch-toolbar/);
   assert.match(adminSrc, /handleDateChange/);

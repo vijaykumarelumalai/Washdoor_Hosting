@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
-import { dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
-import { Branches } from '../attendance/AttendanceAdminViews';
-import type { ActFn, AttendanceDb, ViewProps } from '../attendance/attendance.types';
+import { Badge, Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
+import { dayStatus, todayStr, useAttendanceDb } from './attendance/attendanceEngine';
+import { Branches } from './attendance/AttendanceAdminViews';
+import type { ActFn, AttendanceDb, ViewProps } from './attendance/attendance.types';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
@@ -15,7 +15,7 @@ import type { CrmLevel } from './orgStore';
 import type { StaffMember } from './staff.types';
 import { staffBranchLabel } from './staffApiAdapter';
 import { StoreRefreshError } from '@/services/storeService';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
 
 type Kind = 'departments' | 'roles' | 'branches';
 type OrgTab = Kind | 'branch_mgmt';

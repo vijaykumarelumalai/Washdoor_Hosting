@@ -4405,3 +4405,95 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Compact single-line Audit History filter bar */
+.att.staff-root .staff-filter-bar.staff-audit-filter-bar {
+  padding: 9px 14px;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-filter-top {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-filter-controls {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-filter-controls .att-fld {
+  flex: 0 1 175px;
+  min-width: 130px;
+  max-width: 190px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-filter-controls .att-fld.staff-audit-search-fld {
+  flex: 0 1 250px;
+  min-width: 180px;
+  max-width: 280px;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-filter-controls .att-fld > span {
+  flex: none;
+  margin: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.att.staff-root.staff-root.staff-root .staff-audit-filter-bar .staff-search-wrap input {
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 10px 0 28px !important;
+  border-radius: 7px !important;
+  font-size: 12.5px !important;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-search-wrap svg {
+  left: 9px;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-filter-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-count-pill {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.att.staff-root .staff-audit-filter-bar .staff-filter-actions .mini {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+@media (max-width: 1024px) {
+  .att.staff-root .staff-audit-filter-bar .staff-filter-top,
+  .att.staff-root .staff-audit-filter-bar .staff-filter-controls,
+  .att.staff-root .staff-audit-filter-bar .staff-filter-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 640px) {
+  .att.staff-root .staff-audit-filter-bar .staff-filter-controls .att-fld,
+  .att.staff-root .staff-audit-filter-bar .staff-filter-controls .att-fld.staff-audit-search-fld {
+    flex: 1 1 100%;
+    max-width: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+}

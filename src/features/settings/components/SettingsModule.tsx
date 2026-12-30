@@ -14,7 +14,7 @@ import {
 import { useLanguage } from '@/context/LanguageContext';
 import { validateBusinessProfile } from '@/utils/validation';
 import TemplateManagementSection from './TemplateManagementSection';
-import { StaffMasterManager } from '@/features/staff';
+import { StaffMasterManager } from '@/features/staff-management/staff';
 import '@/styles/Settings.css';
 
 function formatBrandTimestamp(value) {

@@ -1,4 +1,4 @@
-import { useStaffHydration } from '../../hooks/staff/useStaffHydration';
+import { useStaffHydration } from './hooks/useStaffHydration';
 import type { SalaryType, StaffMember } from './staff.types';
 
 export const SALARY_UNIT: Record<SalaryType, string> = {

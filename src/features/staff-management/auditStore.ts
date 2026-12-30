@@ -1,4 +1,4 @@
-import type { StaffAuditDto } from '@/types/employee.types';
+import type { StaffAuditDto } from '@/features/staff-management/types/employee.types';
 
 export type AuditModule = 'Staff & HR' | 'Attendance' | 'Payroll' | 'Reports';
 

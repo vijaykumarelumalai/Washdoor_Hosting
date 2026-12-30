@@ -11,16 +11,16 @@ import {
   summary,
   todayStr,
   useAttendanceDb,
-} from '../attendance/attendanceEngine';
-import { useTableColumns } from '../attendance/attendanceColumns';
-import { Card, Icon, Tbl } from '../attendance/attendanceUi';
+} from './attendance/attendanceEngine';
+import { useTableColumns } from './attendance/attendanceColumns';
+import { Card, Icon, Tbl } from './attendance/attendanceUi';
 import DocumentsPage from './DocumentsPage';
 import StaffDatePicker from './StaffDatePicker';
 import StaffSelect from './StaffSelect';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useStaffPrefs } from './staffPrefs';
-import { fetchPayrollStateFromApi, type HydratedPayrollState } from '../../services/payrollHydrationService';
-import { calcRow } from '../payroll/payrollCalc';
+import { fetchPayrollStateFromApi, type HydratedPayrollState } from './services/payrollHydrationService';
+import { calcRow } from './payroll/payrollCalc';
 import type { StaffMember, StaffStatus } from './staff.types';
 import {
   appendExportHistory,

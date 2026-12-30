@@ -1,26 +1,26 @@
-import { branchName } from '../attendance/attendanceEngine';
-import type { AttendanceDb } from '../attendance/attendance.types';
+import { branchName } from './attendance/attendanceEngine';
+import type { AttendanceDb } from './attendance/attendance.types';
 import type { StaffDocument, StaffMember } from './staff.types';
 import type { StoreOption } from '@/services/storeService';
-import type { CreateEmployeeRequest, EmployeeDto, UpdateEmployeeRequest } from '@/types/employee.types';
-import type { DepartmentDto } from '@/types/department.types';
-import type { StaffDesignationDto } from '@/types/staffDesignation.types';
+import type { CreateEmployeeRequest, EmployeeDto, UpdateEmployeeRequest } from '@/features/staff-management/types/employee.types';
+import type { DepartmentDto } from '@/features/staff-management/types/department.types';
+import type { StaffDesignationDto } from '@/features/staff-management/types/staffDesignation.types';
 import type {
   EmployeeCompensationProfileDto,
   UpdateCompensationRequest,
-} from '@/types/employeeCompensation.types';
+} from '@/features/staff-management/types/employeeCompensation.types';
 import type {
   EmployeeEsiProfileDto,
   EmployeePfProfileDto,
   UpdateEsiProfileRequest,
   UpdatePfProfileRequest,
-} from '@/types/employeeStatutory.types';
+} from '@/features/staff-management/types/employeeStatutory.types';
 import type {
   CreateEmployeeDocumentRequest,
   EmployeeDocumentDto,
-} from '@/types/employeeDocument.types';
-import type { CreateSalaryRevisionRequest } from '@/types/employeeSalaryRevision.types';
-import type { CreatePerformanceReviewRequest } from '@/types/employeePerformance.types';
+} from '@/features/staff-management/types/employeeDocument.types';
+import type { CreateSalaryRevisionRequest } from '@/features/staff-management/types/employeeSalaryRevision.types';
+import type { CreatePerformanceReviewRequest } from '@/features/staff-management/types/employeePerformance.types';
 
 export interface StaffHydration {
   departments: DepartmentDto[];

@@ -7,7 +7,7 @@ import { normalizeOrdersV2Status } from '@/utils/ordersV2Helpers';
 import ClothIllustration from '@/components/ClothIllustration';
 import { GarmentInspectionSection } from '@/features/garment-inspection';
 import ServiceTypeSelect from '@/components/ServiceTypeSelect';
-import { StaffSearchDropdown } from '@/features/staff';
+import { StaffSearchDropdown } from '@/features/staff-management/staff';
 import { formatServiceBreakdown } from '@/config/businessRules';
 import {
   updateOrderInSupabase,

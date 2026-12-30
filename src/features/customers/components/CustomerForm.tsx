@@ -5,7 +5,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { validateCustomer } from '@/utils/validation';
 import { ClothSelectionCart } from '@/features/garment-inspection';
 import { useServiceTypes } from '@/components/ServiceTypeSelect';
-import { StaffSearchDropdown } from '@/features/staff';
+import { StaffSearchDropdown } from '@/features/staff-management/staff';
 import { fetchActiveStaffMaster, fetchActivePickupDeliveryMaster } from '@/services/customerService';
 import { validateOnCallSchedule } from '@/utils/onCallScheduling';
 

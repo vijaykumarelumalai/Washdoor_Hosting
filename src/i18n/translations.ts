@@ -1,6 +1,6 @@
 // src/i18n/translations.js
 // Washdoor Multi-Language Localization Dictionary
-import { STAFF_TRANSLATIONS } from './staffTranslations.ts';
+import { STAFF_TRANSLATIONS } from '../features/staff-management/i18n/staffTranslations.ts';
 
 export const SAMPLE_LANGUAGES = [
   { code: 'en', name: 'English', native: 'English' },

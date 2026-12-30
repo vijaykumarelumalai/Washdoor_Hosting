@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
-import { useAttendanceDb } from '../attendance/attendanceEngine';
+import { useAttendanceDb } from './attendance/attendanceEngine';
 import { nextStaffCode, useStaff } from './staffStore';
 import EmployeeForm from './EmployeeForm';
 import EmployeeViewProfile from './EmployeeViewProfile';
@@ -12,7 +12,7 @@ import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import { useOrg } from './orgStore';
 import { staffBranchLabel } from './staffApiAdapter';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
 import type { StaffFormData } from './EmployeeForm';
 import type { SalaryType, StaffMember, StaffStatus } from './staff.types';
 

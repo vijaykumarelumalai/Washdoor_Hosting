@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
-import { listAllStaffAuditLogs } from '@/services/employeeService';
-import { fetchPayrollStateFromApi, type HydratedPayrollState } from '@/services/payrollHydrationService';
-import type { StaffAuditDto } from '@/types/employee.types';
-import type { AttendanceDb } from '../attendance/attendance.types';
-import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
+import { listAllStaffAuditLogs } from '@/features/staff-management/services/employeeService';
+import { fetchPayrollStateFromApi, type HydratedPayrollState } from '@/features/staff-management/services/payrollHydrationService';
+import type { StaffAuditDto } from '@/features/staff-management/types/employee.types';
+import type { AttendanceDb } from './attendance/attendance.types';
+import { Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
 import { mapStaffAuditDtoToEntry, type AuditEntry, type AuditModule } from './auditStore';
 import { CLASSIFICATION_META, readExportHistory } from './staffReportExporter';
@@ -242,12 +242,12 @@ export default function AuditPage({ attDb }: { attDb?: AttendanceDb } = {}): Rea
         />
       </div>
 
-      <div className="staff-filter-bar">
-        <div className="staff-filter-row">
+      <div className="staff-filter-bar staff-audit-filter-bar">
+        <div className="staff-filter-top">
           <div className="staff-filter-controls">
-            <Fld label={t('staff_search', 'Search')} wide>
+            <div className="att-fld staff-audit-search-fld">
               <div className="staff-search-wrap">
-                <Icon name="search" size={14} />
+                <Icon name="search" size={13} />
                 <input
                   type="search"
                   value={q}
@@ -256,25 +256,27 @@ export default function AuditPage({ attDb }: { attDb?: AttendanceDb } = {}): Rea
                   aria-label="Search audit events"
                 />
               </div>
-            </Fld>
-            <Fld label="Module">
+            </div>
+            <div className="att-fld">
               <StaffSelect
+                size="sm"
                 value={modFilter}
                 onChange={v => setModFilter(v as '' | AuditModule)}
                 placeholder="All modules"
                 options={MODULES}
                 aria-label="Filter by module"
               />
-            </Fld>
-            <Fld label={t('staff_action', 'Action')}>
+            </div>
+            <div className="att-fld">
               <StaffSelect
+                size="sm"
                 value={act}
                 onChange={setAct}
                 placeholder={t('staff_aud_all_actions', 'All actions')}
                 options={actions}
                 aria-label="Filter by action"
               />
-            </Fld>
+            </div>
           </div>
           <div className="staff-filter-actions">
             <span className="staff-count-pill">{t('staff_showing', 'Showing')}<strong>{shown.length}</strong>{t('staff_of', 'of')}<strong>{list.length}</strong></span>

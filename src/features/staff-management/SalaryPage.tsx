@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
 import StaffExportBar from './StaffExportBar';
 import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
 import StaffSelect from './StaffSelect';
@@ -17,12 +17,12 @@ import {
   validateUpiAddress,
 } from './staffValidation';
 import type { SalaryType, StaffMember } from './staff.types';
-import { useEmployeeSalaryRevisions } from '@/hooks/staff/useEmployeeSalaryRevisions';
-import { useSalaryPreview } from '@/hooks/staff/useSalaryPreview';
-import { useStatutoryRules } from '@/hooks/staff/useStatutoryRules';
+import { useEmployeeSalaryRevisions } from '@/features/staff-management/hooks/useEmployeeSalaryRevisions';
+import { useSalaryPreview } from '@/features/staff-management/hooks/useSalaryPreview';
+import { useStatutoryRules } from '@/features/staff-management/hooks/useStatutoryRules';
 import { toSalaryRevisionRequest } from './staffApiAdapter';
-import { getPayRuleDefaults } from '@/services/payrollApiService';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { getPayRuleDefaults } from '@/features/staff-management/services/payrollApiService';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
 
 interface Revision { name: string; oldText: string; newText: string; at: string }
 interface Draft {

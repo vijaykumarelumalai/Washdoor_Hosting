@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { IconName } from '../attendance/attendance.types';
-import { useAttendanceDb } from '../attendance/attendanceEngine';
-import { Icon } from '../attendance/attendanceUi';
-import { Daily, Shifts } from '../attendance/AttendanceOpsViews';
-import { Branches, Holidays } from '../attendance/AttendanceAdminViews';
-import { DailyRegister } from '../attendance/AttendanceDailyRegister';
+import type { IconName } from './attendance/attendance.types';
+import { useAttendanceDb } from './attendance/attendanceEngine';
+import { Icon } from './attendance/attendanceUi';
+import { Daily, Shifts } from './attendance/AttendanceOpsViews';
+import { Branches, Holidays } from './attendance/AttendanceAdminViews';
+import { DailyRegister } from './attendance/AttendanceDailyRegister';
 import StaffDashboard from './StaffDashboard';
 import EmployeesPage from './EmployeesPage';
 import OrganizationPage from './OrganizationPage';
@@ -13,9 +13,9 @@ import PerformancePage from './PerformancePage';
 import SalaryPage from './SalaryPage';
 import ReportsPage from './ReportsPage';
 import AuditPage from './AuditPage';
-import PayrollPage from '../payroll/PayrollPage';
+import PayrollPage from './payroll/PayrollPage';
 import { StaffPrefsProvider, useStaffPrefs } from './staffPrefs';
-import '../attendance/attendance.css';
+import './attendance/attendance.css';
 import './staff.css';
 
 export type StaffTab =

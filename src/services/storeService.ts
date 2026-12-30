@@ -1,6 +1,6 @@
 import { apiClient } from './api/apiClient.ts';
 import { apiObject } from './api/apiResponse.ts';
-import { staffApiPath } from '../app/config/staffApiConfig.ts';
+import { staffApiPath } from '../features/staff-management/config/staffApiConfig.ts';
 import { toPageQuery } from '../types/api.types.ts';
 
 export interface StoreOption {

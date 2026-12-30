@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { todayStr } from '../attendance/attendanceEngine';
-import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { todayStr } from './attendance/attendanceEngine';
+import { Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
 import { useStaff } from './staffStore';
 import { downloadFile, uploadFile } from '@/services/fileService';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
 import { showMessage } from './confirmDialog';

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
-import type { AttendanceDb } from '../attendance/attendance.types';
-import { branchName, dayStatus, shiftOf, todayStr } from '../attendance/attendanceEngine';
-import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
-import { useTableColumns } from '../attendance/attendanceColumns';
+import type { AttendanceDb } from './attendance/attendance.types';
+import { branchName, dayStatus, shiftOf, todayStr } from './attendance/attendanceEngine';
+import { Badge, Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
+import { useTableColumns } from './attendance/attendanceColumns';
 import StaffExportBar from './StaffExportBar';
 import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
@@ -12,9 +12,9 @@ import {
   createPerformanceReview,
   listAllPerformanceReviews,
   updatePerformanceReview,
-} from '@/services/employeePerformanceService';
+} from '@/features/staff-management/services/employeePerformanceService';
 import { staffBranchLabel, toPerformanceRequest } from './staffApiAdapter';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
 import StaffSelect from './StaffSelect';
 import StaffDatePicker from './StaffDatePicker';
 import { matchesSearch } from './tableSearch';

@@ -4,8 +4,8 @@ import {
   getAttendanceDashboard,
   updateMonthLock,
   type DashboardSummaryDto,
-} from '@/services/attendanceApiService';
-import type { AttendanceDb, ViewProps } from '../attendance/attendance.types';
+} from '@/features/staff-management/services/attendanceApiService';
+import type { AttendanceDb, ViewProps } from './attendance/attendance.types';
 import {
   DAYS,
   addDays,
@@ -18,9 +18,9 @@ import {
   range,
   shiftOf,
   todayStr,
-} from '../attendance/attendanceEngine';
-import { Badge, Card, Fld, Icon, LockedBanner, ProgressRing, Stat, Tbl } from '../attendance/attendanceUi';
-import { useTableColumns } from '../attendance/attendanceColumns';
+} from './attendance/attendanceEngine';
+import { Badge, Card, Fld, Icon, LockedBanner, ProgressRing, Stat, Tbl } from './attendance/attendanceUi';
+import { useTableColumns } from './attendance/attendanceColumns';
 import { useStaff } from './staffStore';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';

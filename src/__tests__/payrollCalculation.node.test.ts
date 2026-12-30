@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import type { EProfile, PayrollEmployee } from '../features/payroll/payroll.types.ts';
+import type { EProfile, PayrollEmployee } from '../features/staff-management/payroll/payroll.types.ts';
 
 const {
   autoComputeAbsent,
@@ -14,14 +14,14 @@ const {
   getStatutoryPct,
   hasAttendanceForPeriod,
   syncWorkFromAttendance,
-} = await import('../features/payroll/payrollCalc.ts');
-const { seed: seedAttendance } = await import('../features/attendance/attendanceEngine.ts');
+} = await import('../features/staff-management/payroll/payrollCalc.ts');
+const { seed: seedAttendance } = await import('../features/staff-management/attendance/attendanceEngine.ts');
 const {
   createEmptyPayrollState,
   extractPayrollError,
   mapMonthlyRegisterRow,
   mapPayslipToRow,
-} = await import('../services/payrollHydrationService.ts');
+} = await import('../features/staff-management/services/payrollHydrationService.ts');
 
 const root = process.cwd();
 
@@ -373,11 +373,11 @@ test('Payroll hydration and master data service enforce 26-day default divisor a
 });
 
 test('Payroll module source guards prevent Escape blur commit bug, duplicate IDs, and mobile layout regressions', () => {
-  const payrollPageSrc = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'PayrollPage.tsx'), 'utf8');
-  const financeTabsSrc = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'PayrollFinanceTabs.tsx'), 'utf8');
-  const masterSrc = fs.readFileSync(path.join(root, 'src', 'services', 'hrMasterDataService.ts'), 'utf8');
-  const payrollCss = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'payroll.css'), 'utf8');
-  const financeCss = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'payrollFinance.css'), 'utf8');
+  const payrollPageSrc = fs.readFileSync(path.join(root, 'src', 'features', 'staff-management', 'payroll', 'PayrollPage.tsx'), 'utf8');
+  const financeTabsSrc = fs.readFileSync(path.join(root, 'src', 'features', 'staff-management', 'payroll', 'PayrollFinanceTabs.tsx'), 'utf8');
+  const masterSrc = fs.readFileSync(path.join(root, 'src', 'features', 'staff-management', 'services', 'hrMasterDataService.ts'), 'utf8');
+  const payrollCss = fs.readFileSync(path.join(root, 'src', 'features', 'staff-management', 'payroll', 'payroll.css'), 'utf8');
+  const financeCss = fs.readFileSync(path.join(root, 'src', 'features', 'staff-management', 'payroll', 'payrollFinance.css'), 'utf8');
 
   // hrMasterDataService fallback divisor 26
   assert.match(masterSrc, /divisor:\s*comp\?\.workingDaysDivisor\s*\?\?\s*26/);
@@ -424,7 +424,7 @@ test('Payroll module source guards prevent Escape blur commit bug, duplicate IDs
   assert.match(payrollPageSrc, /className="pay-ro is-amt"/);
   assert.match(payrollPageSrc, /Manual base override is active/);
   assert.match(payrollPageSrc, /\{!embedded && \(\s*<header className="pay-head">/);
-  const hydrationSrc = fs.readFileSync(path.join(root, 'src', 'services', 'payrollHydrationService.ts'), 'utf8');
+  const hydrationSrc = fs.readFileSync(path.join(root, 'src', 'features', 'staff-management', 'services', 'payrollHydrationService.ts'), 'utf8');
   assert.match(hydrationSrc, /hasNonMonthlyPaidDays/);
   assert.match(hydrationSrc, /hasWeeklyDivisorMismatch/);
   assert.match(hydrationSrc, /hasMonthlyDivisorMismatch/);

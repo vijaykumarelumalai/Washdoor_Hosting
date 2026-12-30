@@ -1,6 +1,6 @@
 import { getStoredSettings } from '../../config/businessRules';
-import { loadAttendanceDbFromStorage } from '../attendance/attendanceEngine';
-import type { PayrollDb, PayrollEmployee } from '../payroll/payroll.types';
+import { loadAttendanceDbFromStorage } from '../staff-management/attendance/attendanceEngine';
+import type { PayrollDb, PayrollEmployee } from '../staff-management/payroll/payroll.types';
 import type { ExpenseActor } from './expense.types';
 import { validDate } from './expenseEngine';
 
