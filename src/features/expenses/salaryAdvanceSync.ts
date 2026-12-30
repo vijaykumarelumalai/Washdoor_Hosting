@@ -1,6 +1,6 @@
 import type { ExpenseDb, ExpenseRecord, SalaryAdvanceSyncStatus } from './expense.types';
 import { isAdvance, loadDb, saveDb } from './expenseEngine';
-import type { Adj, PayrollDb, Period } from '../payroll/payroll.types';
+import type { Adj, PayrollDb, Period } from '../staff-management/payroll/payroll.types';
 
 export const EXPENSES_STORAGE = 'washdoor_expenses_preview_v2';
 export const PAYROLL_STORAGE = 'washdoor_payroll_v1';

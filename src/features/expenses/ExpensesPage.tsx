@@ -46,10 +46,10 @@ import {
   type ExpenseRequestStatusDto,
   type ExpenseSubcategoryDto,
 } from '../../services/expenseApiService';
-import '../attendance/attendance.css';
+import '../staff-management/attendance/attendance.css';
 import './expenses.css';
-import { Badge, Card, Icon, Stat, Tbl } from '../attendance/attendanceUi';
-import { useTableColumns } from '../attendance/attendanceColumns';
+import { Badge, Card, Icon, Stat, Tbl } from '../staff-management/attendance/attendanceUi';
+import { useTableColumns } from '../staff-management/attendance/attendanceColumns';
 import type { ExpenseTab } from './expense.types';
 import {
   ACTIVITY_FILTERABLE_COLUMNS,
@@ -77,10 +77,10 @@ import {
   type LeaveRequestDto,
   type LeaveTypeDto,
   type MonthMatrixDto,
-} from '../../services/attendanceApiService';
-import { getCompensation } from '../../services/employeeCompensationService';
-import { getPayRuleDefaults, type PayRuleDefaults } from '../../services/payrollApiService';
-import type { EmployeeCompensationProfileDto } from '../../types/employeeCompensation.types';
+} from '../staff-management/services/attendanceApiService';
+import { getCompensation } from '../staff-management/services/employeeCompensationService';
+import { getPayRuleDefaults, type PayRuleDefaults } from '../staff-management/services/payrollApiService';
+import type { EmployeeCompensationProfileDto } from '../staff-management/types/employeeCompensation.types';
 import {
   attachmentDtoToMeta,
   buildExpenseRequest,

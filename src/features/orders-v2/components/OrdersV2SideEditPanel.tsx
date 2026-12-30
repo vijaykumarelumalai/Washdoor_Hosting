@@ -12,7 +12,7 @@ import { sanitizeAddress } from '@/utils/normalizeOrder';
 import ClothIllustration from '@/components/ClothIllustration';
 import { GarmentInspectionSection } from '@/features/garment-inspection';
 import ServiceTypeSelect, { useServiceTypes } from '@/components/ServiceTypeSelect';
-import { StaffSearchDropdown } from '@/features/staff';
+import { StaffSearchDropdown } from '@/features/staff-management/staff';
 import OrdersV2AdvancedCustomerDetails, {
   INITIAL_ADVANCED_FIELDS,
   INITIAL_ADVANCED_SECTIONS,

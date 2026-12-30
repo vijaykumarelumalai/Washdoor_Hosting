@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Icon } from '../attendance/attendanceUi';
+import { Icon } from './attendance/attendanceUi';
 import { SALARY_UNIT } from './staffStore';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffMember, StaffStatus } from './staff.types';

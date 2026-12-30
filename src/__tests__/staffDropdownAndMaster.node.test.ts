@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const dropdownPath = path.resolve(__dirname, '../features/staff/components/StaffSearchDropdown.tsx');
+const dropdownPath = path.resolve(__dirname, '../features/staff-management/staff/components/StaffSearchDropdown.tsx');
 const customerFormPath = path.resolve(__dirname, '../features/customers/components/CustomerForm.tsx');
 const createOrderModalPath = path.resolve(__dirname, '../features/orders/components/CreateOrderModal.tsx');
 const servicePath = path.resolve(__dirname, '../services/customerService.ts');
@@ -76,7 +76,7 @@ test('CustomerForm and CreateOrderModal wire StaffSearchDropdown and store uniqu
   const modal = fs.readFileSync(createOrderModalPath, 'utf8');
   const css = fs.readFileSync(cssPath, 'utf8');
 
-  assert.match(form, /import \{ StaffSearchDropdown \} from '@\/features\/staff'/);
+  assert.match(form, /import \{ StaffSearchDropdown \} from '@\/features\/staff-management\/staff'/);
   assert.match(form, /fetchActiveStaffMaster/);
   assert.match(form, /fetchActivePickupDeliveryMaster/);
   assert.match(form, /<label htmlFor="attendStaffName">Attend Staff Name<\/label>/);
@@ -93,7 +93,7 @@ test('CustomerForm and CreateOrderModal wire StaffSearchDropdown and store uniqu
 });
 
 test('SettingsModule integrates StaffMasterManager for creating and managing Staff and Pickup/Delivery masters in UI', () => {
-  const managerPath = path.resolve(__dirname, '../features/staff/components/StaffMasterManager.tsx');
+  const managerPath = path.resolve(__dirname, '../features/staff-management/staff/components/StaffMasterManager.tsx');
   const settingsPath = path.resolve(__dirname, '../features/settings/components/SettingsModule.tsx');
   assert.ok(fs.existsSync(managerPath), 'StaffMasterManager.jsx must exist');
 
@@ -101,7 +101,7 @@ test('SettingsModule integrates StaffMasterManager for creating and managing Sta
   const settings = fs.readFileSync(settingsPath, 'utf8');
   const service = fs.readFileSync(servicePath, 'utf8');
 
-  assert.match(settings, /import \{ StaffMasterManager \} from '@\/features\/staff'/);
+  assert.match(settings, /import \{ StaffMasterManager \} from '@\/features\/staff-management\/staff'/);
   assert.match(settings, /staff_master/);
   assert.match(settings, /<StaffMasterManager/);
 
@@ -117,7 +117,7 @@ test('SettingsModule integrates StaffMasterManager for creating and managing Sta
 
 test('DriverAssignModal loads live ACTIVE pickup/delivery records and StaffMasterManager enforces 10-digit phone', () => {
   const driverModalPath = path.resolve(__dirname, '../components/DriverAssignModal.tsx');
-  const managerPath = path.resolve(__dirname, '../features/staff/components/StaffMasterManager.tsx');
+  const managerPath = path.resolve(__dirname, '../features/staff-management/staff/components/StaffMasterManager.tsx');
   const driverModal = fs.readFileSync(driverModalPath, 'utf8');
   const manager = fs.readFileSync(managerPath, 'utf8');
   const service = fs.readFileSync(servicePath, 'utf8');

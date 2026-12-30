@@ -1,9 +1,9 @@
 import { apiClient, apiRequestBlob } from './api/apiClient';
 import { apiObject } from './api/apiResponse';
-import { staffApiPath } from '../app/config/staffApiConfig';
+import { staffApiPath } from '../features/staff-management/config/staffApiConfig';
 import { toPageQuery } from '../types/api.types';
 import type { PagedRequest } from '../types/api.types';
-import type { FileDto } from '../types/employeeDocument.types';
+import type { FileDto } from '../features/staff-management/types/employeeDocument.types';
 
 export interface FilePage {
   items: FileDto[];

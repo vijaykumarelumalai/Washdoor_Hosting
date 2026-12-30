@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
-import { useDepartments } from '../../hooks/staff/useDepartments';
-import { useStaffDesignations } from '../../hooks/staff/useStaffDesignations';
+import { useDepartments } from './hooks/useDepartments';
+import { useStaffDesignations } from './hooks/useStaffDesignations';
 import {
   createStore as createStoreApi,
   deleteStore as deleteStoreApi,

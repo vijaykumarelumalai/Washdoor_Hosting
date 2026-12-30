@@ -2,11 +2,11 @@
 import type { ReactNode } from 'react';
 import { MAX_DOC_BYTES } from './docUtils';
 import { uploadFile } from '@/services/fileService';
-import { getPayRuleDefaults } from '@/services/payrollApiService';
+import { getPayRuleDefaults } from '@/features/staff-management/services/payrollApiService';
 import { StoreRefreshError } from '@/services/storeService';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
-import { Fld, Icon } from '../attendance/attendanceUi';
-import { useAttendanceDb } from '../attendance/attendanceEngine';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
+import { Fld, Icon } from './attendance/attendanceUi';
+import { useAttendanceDb } from './attendance/attendanceEngine';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
 import { showMessage } from './confirmDialog';

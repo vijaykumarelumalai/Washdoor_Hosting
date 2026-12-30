@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { todayStr } from '../attendance/attendanceEngine';
-import { Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
+import { todayStr } from './attendance/attendanceEngine';
+import { Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
 import { useStaff } from './staffStore';
 import { downloadFile, uploadFile } from '@/services/fileService';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
 import { showMessage } from './confirmDialog';
@@ -51,7 +51,7 @@ function statusOf(doc: StaffDocument | undefined, today: string): string {
 }
 
 export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) => void }): ReactNode {
-  const { staff, loading, error, updateStaff } = useStaff();
+  const { staff, loading, error, reload, updateStaff } = useStaff();
   const { stores } = useOrg();
   const { t } = useStaffPrefs();
   const today = todayStr();
@@ -154,14 +154,23 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
   const isImage = previewSource.startsWith('image/');
   const isPdf = previewSource === 'application/pdf';
 
+  const isInitialLoading = loading && staff.length === 0;
+
   return (
     <>
-      {error && !loading && <div className="staff-err" role="alert">{error}</div>}
+      {error && !loading && (
+        <div className="staff-err" role="alert">
+          <span>{error}</span>
+          <button type="button" className="mini" onClick={() => { void reload(); }}>
+            {t('staff_refresh', 'Refresh')}
+          </button>
+        </div>
+      )}
       <div className="att-stats">
-        <Stat label={t('staff_doc_uploaded', 'Files uploaded')} value={count('Uploaded')} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label={t('staff_doc_record_only', 'Record only')} value={count('Record only')} tone="info" sub={t('staff_doc_file_name_only', 'File name only')} icon={<Icon name="regularize" size={18} />} />
-        <Stat label={t('staff_doc_missing_req', 'Missing required')} value={missCount} tone={missCount ? 'bad' : 'ok'} icon={<Icon name="close" size={18} />} />
-        <Stat label={t('staff_doc_exp_count', 'Expiring / expired')} value={expCount} tone={count('Expired') ? 'bad' : expCount ? 'warn' : 'ok'} icon={<Icon name="shifts" size={18} />} />
+        <Stat label={t('staff_doc_uploaded', 'Files uploaded')} value={isInitialLoading ? '...' : count('Uploaded')} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_doc_record_only', 'Record only')} value={isInitialLoading ? '...' : count('Record only')} tone="info" sub={t('staff_doc_file_name_only', 'File name only')} icon={<Icon name="regularize" size={18} />} />
+        <Stat label={t('staff_doc_missing_req', 'Missing required')} value={isInitialLoading ? '...' : missCount} tone={missCount ? 'bad' : 'ok'} icon={<Icon name="close" size={18} />} />
+        <Stat label={t('staff_doc_exp_count', 'Expiring / expired')} value={isInitialLoading ? '...' : expCount} tone={count('Expired') ? 'bad' : expCount ? 'warn' : 'ok'} icon={<Icon name="shifts" size={18} />} />
       </div>
 
       <div className="staff-filter-bar">
@@ -239,7 +248,7 @@ export default function DocumentsPage({ onNotify }: { onNotify?: (msg: string) =
             t('staff_col_action', 'Action'),
           ]}
           defaultPageSize={10}
-          empty={t('staff_no_docs', 'No documents found.')}
+          empty={isInitialLoading ? 'Loading documents...' : t('staff_no_docs', 'No documents found.')}
           rows={shown.map(r => [
             <div className="staff-emp" key={`${r.s.id}-${r.type}`}>
               <span className="staff-avatar">{initials(r.s.name)}</span>

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Tbl } from '@/features/attendance/attendanceUi';
-import type { TblProps } from '@/features/attendance/attendance.types';
+import { Tbl } from '@/features/staff-management/attendance/attendanceUi';
+import type { TblProps } from '@/features/staff-management/attendance/attendance.types';
 
 const CSS = `
 .att.staff-root .staff-split > .att-card > .staff-split-body:has(.staff-tbl) {

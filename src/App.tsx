@@ -10,7 +10,7 @@ import DashboardModule from './features/dashboard';
 import AuditLogModule from './features/audit-logs';
 import SettingsModule from './features/settings';
 import ReportsModule from './features/reports';
-import { PayrollPage } from './features/payroll';
+import { PayrollPage } from './features/staff-management/payroll';
 import { ExpensesPage } from './features/expenses';
 import { StaffManagementPage } from './features/staff-management';
 import type { StaffTab } from './features/staff-management';

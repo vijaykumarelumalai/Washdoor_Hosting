@@ -15,14 +15,14 @@ const {
   normalizeIsoDate,
   parseWeeklyOffSetting,
   resolveEmployeeNamesInText,
-} = await import('../services/attendanceApiService.ts');
+} = await import('../features/staff-management/services/attendanceApiService.ts');
 
 const {
   createEmptyPayrollState,
   extractPayrollError,
   mapMonthlyRegisterRow,
   mapPayslipToRow,
-} = await import('../services/payrollHydrationService.ts');
+} = await import('../features/staff-management/services/payrollHydrationService.ts');
 
 const root = process.cwd();
 
@@ -193,15 +193,15 @@ test('payrollHydrationService maps backend Payslip, MonthlyRegister, and 409 Con
 
 test('Attendance and Payroll integration excludes duplicate master APIs and localStorage/Supabase fallbacks', () => {
   const checkedFiles = [
-    'src/services/attendanceApiService.ts',
-    'src/services/payrollApiService.ts',
-    'src/services/payrollHydrationService.ts',
-    'src/services/hrMasterDataService.ts',
-    'src/features/attendance/AttendancePage.tsx',
-    'src/features/attendance/AttendanceOpsViews.tsx',
-    'src/features/attendance/AttendanceDailyRegister.tsx',
-    'src/features/attendance/AttendanceAdminViews.tsx',
-    'src/features/payroll/PayrollPage.tsx',
+    'src/features/staff-management/services/attendanceApiService.ts',
+    'src/features/staff-management/services/payrollApiService.ts',
+    'src/features/staff-management/services/payrollHydrationService.ts',
+    'src/features/staff-management/services/hrMasterDataService.ts',
+    'src/features/staff-management/attendance/AttendancePage.tsx',
+    'src/features/staff-management/attendance/AttendanceOpsViews.tsx',
+    'src/features/staff-management/attendance/AttendanceDailyRegister.tsx',
+    'src/features/staff-management/attendance/AttendanceAdminViews.tsx',
+    'src/features/staff-management/payroll/PayrollPage.tsx',
   ];
 
   for (const rel of checkedFiles) {
@@ -212,12 +212,16 @@ test('Attendance and Payroll integration excludes duplicate master APIs and loca
     assert.doesNotMatch(src, /hrAttendancePayrollService/, `${rel} must not import Supabase attendance/payroll sync`);
   }
 
-  const adminSrc = fs.readFileSync(path.join(root, 'src/features/attendance/AttendanceAdminViews.tsx'), 'utf8');
+  const adminSrc = fs.readFileSync(path.join(root, 'src/features/staff-management/attendance/AttendanceAdminViews.tsx'), 'utf8');
   assert.doesNotMatch(adminSrc, /title="Add branch"/, 'Attendance must not allow duplicate branch creation');
   assert.doesNotMatch(adminSrc, /Transfer Employee/, 'Attendance must not duplicate branch transfer workflow');
   assert.doesNotMatch(adminSrc, /Reset sample data/, 'Attendance settings must not reset live data to sample seed');
 
-  const payrollSrc = fs.readFileSync(path.join(root, 'src/features/payroll/PayrollPage.tsx'), 'utf8');
+  const payrollSrc = fs.readFileSync(path.join(root, 'src/features/staff-management/payroll/PayrollPage.tsx'), 'utf8');
   assert.doesNotMatch(payrollSrc, /readStaffLite/, 'Payroll must read employees from Staff Management API');
   assert.doesNotMatch(payrollSrc, /function seed\(/, 'Payroll runtime must not embed demo seed fallback');
+  const payrollHydrationSrc = fs.readFileSync(path.join(root, 'src/features/staff-management/services/payrollHydrationService.ts'), 'utf8');
+  assert.match(payrollSrc, /getCachedPayrollState/, 'PayrollPage should read cached hydrated state across tab switches');
+  assert.match(payrollHydrationSrc, /cachedPayrollState/, 'payrollHydrationService should cache hydrated state');
+  assert.match(payrollHydrationSrc, /inFlightPayrollLoads/, 'payrollHydrationService should coalesce concurrent fetches');
 });

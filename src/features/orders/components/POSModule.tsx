@@ -13,7 +13,7 @@ import ThermalReceiptModal from '@/features/thermal-receipt';
 import ScheduleDeliveryModal from '@/components/ScheduleDeliveryModal';
 import DriverAssignModal from '@/components/DriverAssignModal';
 import ServiceTypeSelect from '@/components/ServiceTypeSelect';
-import { StaffSearchDropdown } from '@/features/staff';
+import { StaffSearchDropdown } from '@/features/staff-management/staff';
 import { formatServiceBreakdown } from '@/config/businessRules';
 import {
   getProducts,

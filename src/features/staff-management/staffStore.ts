@@ -1,4 +1,4 @@
-import { useStaffHydration } from '../../hooks/staff/useStaffHydration';
+import { useStaffHydration } from './hooks/useStaffHydration';
 import type { SalaryType, StaffMember } from './staff.types';
 
 export const SALARY_UNIT: Record<SalaryType, string> = {
@@ -29,6 +29,7 @@ export function useStaff(): {
   staff: StaffMember[];
   loading: boolean;
   error: string;
+  reload: () => Promise<void>;
   addStaff: (s: Omit<StaffMember, 'id'>) => Promise<StaffMember>;
   updateStaff: (id: string, changes: Partial<StaffMember>) => Promise<StaffMember>;
   removeStaff: (id: string) => Promise<void>;
@@ -39,6 +40,7 @@ export function useStaff(): {
     staff: hydration.staff,
     loading: hydration.loading,
     error: hydration.error,
+    reload: hydration.reload,
     addStaff: hydration.createStaff,
     updateStaff: hydration.updateStaff,
     removeStaff: hydration.removeStaff,

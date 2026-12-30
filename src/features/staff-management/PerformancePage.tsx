@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
-import type { AttendanceDb } from '../attendance/attendance.types';
-import { branchName, dayStatus, shiftOf, todayStr } from '../attendance/attendanceEngine';
-import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
-import { useTableColumns } from '../attendance/attendanceColumns';
+import type { AttendanceDb } from './attendance/attendance.types';
+import { branchName, dayStatus, shiftOf, todayStr } from './attendance/attendanceEngine';
+import { Badge, Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
+import { useTableColumns } from './attendance/attendanceColumns';
 import StaffExportBar from './StaffExportBar';
 import { SALARY_UNIT, monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
@@ -12,10 +12,11 @@ import {
   createPerformanceReview,
   listAllPerformanceReviews,
   updatePerformanceReview,
-} from '@/services/employeePerformanceService';
+} from '@/features/staff-management/services/employeePerformanceService';
 import { staffBranchLabel, toPerformanceRequest } from './staffApiAdapter';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
 import StaffSelect from './StaffSelect';
+import StaffDatePicker from './StaffDatePicker';
 import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
 import type { StaffMember } from './staff.types';
@@ -36,6 +37,13 @@ interface AttSummary {
   leave: number;
 }
 
+const PERF_CACHE_TTL_MS = 30_000;
+let cachedPerfReviews: Review[] | null = null;
+let cachedPerfKey = '';
+let cachedPerfAt = 0;
+let inflightPerfPromise: Promise<Review[]> | null = null;
+let inflightPerfKey = '';
+
 const PRESENT = ['Present', 'Late', 'Worked on Holiday'];
 
 const score = (r: Review): number => (r.quality + r.punctuality + r.feedback + r.onTime / 20) / 4;
@@ -54,7 +62,7 @@ export default function PerformancePage({
   onNotify?: (msg: string) => void;
 }): ReactNode {
   const { isAuthenticated, loading: authLoading } = useAuth();
-  const { staff, loading, error } = useStaff();
+  const { staff, loading, error, reload } = useStaff();
   const { stores } = useOrg();
   const { formatMoney, t } = useStaffPrefs();
   const today = todayStr();
@@ -62,7 +70,8 @@ export default function PerformancePage({
   const [q, setQ] = useState('');
   const [branchFilter, setBranchFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviews, setReviews] = useState<Review[]>(() => cachedPerfReviews ?? []);
+  const [loadingReviews, setLoadingReviews] = useState<boolean>(() => !cachedPerfReviews);
   const [loadError, setLoadError] = useState('');
   const [formFor, setFormFor] = useState('');
   const [d, setD] = useState<Draft | null>(null);
@@ -83,24 +92,53 @@ export default function PerformancePage({
     let cancelled = false;
     async function loadReviews(): Promise<void> {
       if (authLoading || !isAuthenticated || loading) return;
-      try {
-        const list = await listAllPerformanceReviews(staff.map(member => member.id));
+      const ids = staff.map(member => member.id);
+      const idsKey = ids.join(',');
+      if (cachedPerfReviews && cachedPerfKey === idsKey && Date.now() - cachedPerfAt < PERF_CACHE_TTL_MS) {
         if (!cancelled) {
-          setReviews(list.map(item => ({
-            id: item.id,
-            staffId: item.employeeId,
-            period: item.period,
-            orders: item.ordersCompleted ?? 0,
-            onTime: item.onTimePercent ?? 0,
-            quality: item.qualityRating ?? 0,
-            punctuality: item.punctualityRating ?? 0,
-            feedback: item.feedbackRating ?? 0,
-            remarks: item.remarks ?? '',
-          })));
+          setReviews(cachedPerfReviews);
+          setLoadingReviews(false);
+          setLoadError('');
+        }
+        return;
+      }
+      if (!cachedPerfReviews) setLoadingReviews(true);
+      try {
+        if (!inflightPerfPromise || inflightPerfKey !== idsKey) {
+          inflightPerfKey = idsKey;
+          inflightPerfPromise = listAllPerformanceReviews(ids)
+            .then(list => {
+              const mapped: Review[] = list.map(item => ({
+                id: item.id,
+                staffId: item.employeeId,
+                period: item.period,
+                orders: item.ordersCompleted ?? 0,
+                onTime: item.onTimePercent ?? 0,
+                quality: item.qualityRating ?? 0,
+                punctuality: item.punctualityRating ?? 0,
+                feedback: item.feedbackRating ?? 0,
+                remarks: item.remarks ?? '',
+              }));
+              cachedPerfReviews = mapped;
+              cachedPerfKey = idsKey;
+              cachedPerfAt = Date.now();
+              return mapped;
+            })
+            .finally(() => {
+              if (inflightPerfKey === idsKey) {
+                inflightPerfPromise = null;
+              }
+            });
+        }
+        const mapped = await inflightPerfPromise;
+        if (!cancelled) {
+          setReviews(mapped);
           setLoadError('');
         }
       } catch (caught) {
         if (!cancelled) setLoadError(staffErrorMessage(caught));
+      } finally {
+        if (!cancelled) setLoadingReviews(false);
       }
     }
     void loadReviews();
@@ -297,14 +335,23 @@ export default function PerformancePage({
 
   const expandedId = selId;
 
+  const isInitialLoading = (loading && staff.length === 0) || (loadingReviews && reviews.length === 0);
+
   return (
     <>
-      {(error || loadError) && <div className="staff-err" role="alert">{error || loadError}</div>}
+      {(error || loadError) && !loading && (
+        <div className="staff-err" role="alert">
+          <span>{error || loadError}</span>
+          <button type="button" className="mini" onClick={() => { void reload(); }}>
+            {t('staff_refresh', 'Refresh')}
+          </button>
+        </div>
+      )}
       <div className="att-stats">
-        <Stat label={t('staff_perf_reviews_month', 'Reviews this month')} value={`${done.length} ${t('staff_of', 'of')} ${active.length}`} icon={<Icon name="regularize" size={18} />} />
-        <Stat label={t('staff_perf_avg_rating', 'Average rating')} value={done.length ? avg.toFixed(1) + ' / 5' : '-'} tone="ok" icon={<Icon name="check" size={18} />} />
-        <Stat label={t('staff_perf_top', 'Top performer')} value={topPerson && top ? `${topPerson.name} (${score(top).toFixed(1)})` : '-'} icon={<Icon name="daily" size={18} />} />
-        <Stat label={t('staff_perf_pending', 'Pending reviews')} value={pending} tone={pending ? 'bad' : 'ok'} icon={<Icon name="overtime" size={18} />} />
+        <Stat label={t('staff_perf_reviews_month', 'Reviews this month')} value={isInitialLoading ? '...' : `${done.length} ${t('staff_of', 'of')} ${active.length}`} icon={<Icon name="regularize" size={18} />} />
+        <Stat label={t('staff_perf_avg_rating', 'Average rating')} value={isInitialLoading ? '...' : done.length ? avg.toFixed(1) + ' / 5' : '-'} tone="ok" icon={<Icon name="check" size={18} />} />
+        <Stat label={t('staff_perf_top', 'Top performer')} value={isInitialLoading ? '...' : topPerson && top ? `${topPerson.name} (${score(top).toFixed(1)})` : '-'} icon={<Icon name="daily" size={18} />} />
+        <Stat label={t('staff_perf_pending', 'Pending reviews')} value={isInitialLoading ? '...' : pending} tone={pending ? 'bad' : 'ok'} icon={<Icon name="overtime" size={18} />} />
       </div>
 
       <div className="staff-filter-bar">
@@ -318,7 +365,13 @@ export default function PerformancePage({
               </div>
             </div>
             <Fld label={t('staff_month', 'Month')}>
-              <input type="month" value={period} onChange={e => { if (e.target.value) { setPeriod(e.target.value); setFormFor(''); setD(null); } }} />
+              <StaffDatePicker
+                mode="month"
+                size="sm"
+                value={period}
+                aria-label="Filter by month"
+                onChange={mVal => { if (mVal) { setPeriod(mVal); setFormFor(''); setD(null); } }}
+              />
             </Fld>
             <Fld label={t('staff_branch', 'Branch')}>
               <StaffSelect
@@ -372,7 +425,7 @@ export default function PerformancePage({
           head={perfHead}
           visibleIndices={perfCols.visibleIndices}
           defaultPageSize={10}
-          empty={t('staff_no_employees', 'No employees match the filter.')}
+          empty={isInitialLoading ? 'Loading employees...' : t('staff_no_employees', 'No employees match the filter.')}
           rowClasses={filteredStaff.map(s => (expandedId === s.id ? 'staff-org-row-open' : ''))}
           renderExpandedRow={idx => {
             const s = filteredStaff[idx];

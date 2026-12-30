@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { Icon } from '../attendance/attendanceUi';
-import { exportTabularData, printSheet } from '../attendance/attendanceEngine';
-import type { ExportFormat } from '../attendance/attendance.types';
+import { Icon } from './attendance/attendanceUi';
+import { exportTabularData, printSheet } from './attendance/attendanceEngine';
+import type { ExportFormat } from './attendance/attendance.types';
 import { useStaffPrefs } from './staffPrefs';
 
 export interface StaffExportBarProps {

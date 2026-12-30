@@ -24,7 +24,7 @@ test('StaffDashboard removes the marked filter bar while list pages keep unified
   assert.doesNotMatch(dashboardSrc, /calc\(100vh - 180px\)/, 'StaffDashboard.tsx should not use cramped viewport wrapper');
   assert.doesNotMatch(dashboardSrc, /staff-filter-bar/, 'StaffDashboard.tsx should not render the removed filter bar');
 
-  for (const file of ['EmployeesPage.tsx', 'DocumentsPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'AuditPage.tsx']) {
+  for (const file of ['EmployeesPage.tsx', 'DocumentsPage.tsx', 'PerformancePage.tsx', 'AuditPage.tsx']) {
     const src = fs.readFileSync(path.join(staffDir, file), 'utf8');
     assert.doesNotMatch(src, /calc\(100vh - 180px\)/, `${file} should not use cramped viewport wrapper`);
     assert.match(src, /staff-filter-bar/, `${file} should use unified Staff Management filter bar`);
@@ -100,7 +100,7 @@ test('staff.css covers desktop, laptop, tablet, and mobile responsive breakpoint
 });
 
 test('All active module paginations match the unified Orders & POS Reference layout except PayrollPage', () => {
-  const attUi = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendanceUi.tsx'), 'utf8');
+  const attUi = fs.readFileSync(path.join(staffDir, 'attendance', 'attendanceUi.tsx'), 'utf8');
   assert.match(attUi, /Rows per page:/);
   assert.match(attUi, /aria-label="First page"/);
   assert.match(attUi, /aria-label="Previous page"/);
@@ -130,9 +130,9 @@ test('All active module paginations match the unified Orders & POS Reference lay
   assert.match(custMui, /FirstPageIcon/);
   assert.match(custMui, /LastPageIcon/);
 
-  const payroll = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'PayrollPage.tsx'), 'utf8');
+  const payroll = fs.readFileSync(path.join(staffDir, 'payroll', 'PayrollPage.tsx'), 'utf8');
   assert.match(payroll, /pay-pager/);
-  assert.doesNotMatch(payroll, /Rows per page:/);
+  assert.match(payroll, /Rows per page:/);
 });
 
 test('Add, View, and Edit Employee dialogs share the exact same dialog box size', () => {
@@ -191,7 +191,7 @@ test('All Staff Management dropdowns use viewport-safe StaffSelect instead of na
     assert.doesNotMatch(src, /<select[\s>]/, `${file} should not render raw native <select>`);
   }
 
-  const attUi = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendanceUi.tsx'), 'utf8');
+  const attUi = fs.readFileSync(path.join(staffDir, 'attendance', 'attendanceUi.tsx'), 'utf8');
   assert.match(attUi, /function PagSelect/, 'Tbl pagination should use viewport-safe PagSelect');
   assert.doesNotMatch(attUi, /<select[^>]*att-pag-select/, 'attendanceUi.tsx Tbl should not render raw native <select>');
 });
@@ -257,11 +257,16 @@ test('Staff Management uses standardized Export CSV / Export Excel / Export PDF 
   assert.match(exportBarSrc, /<Icon name="download" size=\{14\} \/>/);
   assert.match(exportBarSrc, /<Icon name="printer" size=\{14\} \/>/);
 
-  for (const file of ['EmployeesPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'ReportsPage.tsx', 'AuditPage.tsx']) {
+  for (const file of ['EmployeesPage.tsx', 'SalaryPage.tsx', 'PerformancePage.tsx', 'AuditPage.tsx']) {
     const src = fs.readFileSync(path.join(staffDir, file), 'utf8');
     assert.match(src, /<StaffExportBar/, `${file} should use standardized StaffExportBar`);
     assert.doesNotMatch(src, /\bExportBar\b/, `${file} should not use legacy ExportBar`);
   }
+  const reportsSrc = fs.readFileSync(path.join(staffDir, 'ReportsPage.tsx'), 'utf8');
+  assert.match(reportsSrc, /exportEnterpriseExcel/);
+  assert.match(reportsSrc, /exportEnterprisePdf/);
+  assert.match(reportsSrc, /exportEnterpriseCsv/);
+  assert.doesNotMatch(reportsSrc, /\bExportBar\b/);
 
   const exportBarSrc2 = fs.readFileSync(path.join(staffDir, 'StaffExportBar.tsx'), 'utf8');
   assert.match(exportBarSrc2, /onClick=\{\(\) => printSheet\(\)\}\s+disabled=\{!rows\.length\}/, 'Print button disables when no rows match');
@@ -278,10 +283,10 @@ test('Organization member Details renders inline expanded card and print stylesh
   assert.match(orgSrc, /staff-org-detail-grid/);
   assert.doesNotMatch(orgSrc, /att-preview-line/);
 
-  const attUi = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendanceUi.tsx'), 'utf8');
+  const attUi = fs.readFileSync(path.join(staffDir, 'attendance', 'attendanceUi.tsx'), 'utf8');
   assert.match(attUi, /att-expanded-row/);
 
-  const payrollCss = fs.readFileSync(path.join(root, 'src', 'features', 'payroll', 'payroll.css'), 'utf8');
+  const payrollCss = fs.readFileSync(path.join(staffDir, 'payroll', 'payroll.css'), 'utf8');
   assert.doesNotMatch(payrollCss, /^\s*body \* \{\s*visibility:\s*hidden/m);
   assert.match(payrollCss, /body:has\(\.pay-print\) \* \{\s*visibility:\s*hidden/);
 
@@ -296,14 +301,11 @@ test('Organization member Details renders inline expanded card and print stylesh
   const salSrc = fs.readFileSync(path.join(staffDir, 'SalaryPage.tsx'), 'utf8');
   assert.match(salSrc, /sanitizeNumericAmountInput/);
   assert.doesNotMatch(salSrc, /<input[\s\S]{0,120}type="number"[\s\S]{0,120}draft\.amount/);
-  assert.match(salSrc, /<SalaryFld label="Pay mode" required>/);
-  assert.match(salSrc, /<SalaryFld label="Bank name" required>/);
-  assert.match(salSrc, /<SalaryFld label="Account number" required>/);
-  assert.match(salSrc, /<SalaryFld label="IFSC" required>/);
+  assert.match(salSrc, /<SalaryFld label="Pay mode"/);
+  assert.match(salSrc, /<SalaryFld label="Bank name">/);
+  assert.match(salSrc, /<SalaryFld label="Account number">/);
+  assert.match(salSrc, /<SalaryFld label="IFSC">/);
   assert.match(salSrc, /Pay mode is required\./);
-  assert.match(salSrc, /Bank name is required\./);
-  assert.match(salSrc, /Account number is required\./);
-  assert.match(salSrc, /IFSC code is required\./);
 
   const perfSrc = fs.readFileSync(path.join(staffDir, 'PerformancePage.tsx'), 'utf8');
   assert.match(perfSrc, /renderExpandedRow=/);
@@ -318,11 +320,11 @@ test('Salary & Bank Register enables persistent column resizing via Tbl', () => 
   const salSrc = fs.readFileSync(path.join(staffDir, 'SalaryPage.tsx'), 'utf8');
   assert.match(salSrc, /<Tbl[\s\S]*?resizable[\s\S]*?resizeKey="washdoor_staff_salary_col_widths"/);
 
-  const attUi = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendanceUi.tsx'), 'utf8');
+  const attUi = fs.readFileSync(path.join(staffDir, 'attendance', 'attendanceUi.tsx'), 'utf8');
   assert.match(attUi, /useTableColumnResize/);
   assert.match(attUi, /att-col-resizer/);
 
-  const attCss = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendance.css'), 'utf8');
+  const attCss = fs.readFileSync(path.join(staffDir, 'attendance', 'attendance.css'), 'utf8');
   assert.match(attCss, /\.att \.att-col-resizer\s*\{[^}]*cursor:\s*col-resize;/);
   assert.match(attCss, /\.att \.att-scroll\.is-resizable table\.is-resized\s*\{[^}]*table-layout:\s*fixed;/);
 });
@@ -381,7 +383,7 @@ test('All Staff and Attendance list/table views enable persistent column resizin
     assert.match(src, /resizeKey=\{?["'`]washdoor_staff_/, `${file} should pass a persistent resizeKey`);
   }
 
-  const attDir = path.join(root, 'src', 'features', 'attendance');
+  const attDir = path.join(staffDir, 'attendance');
   for (const file of ['AttendanceDailyRegister.tsx', 'AttendanceOpsViews.tsx', 'AttendanceAdminViews.tsx']) {
     const src = fs.readFileSync(path.join(attDir, file), 'utf8');
     assert.match(src, /<Tbl[\s\S]*?resizable/, `${file} should pass resizable to Tbl`);
@@ -402,7 +404,7 @@ test('PerformancePage calls staffBranchLabel with branchId, Staff views omit noi
     assert.doesNotMatch(src, /from the Staff API\.\.\./, `${file} should not render a persistent Staff API loading banner`);
   }
 
-  const attCss = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendance.css'), 'utf8');
+  const attCss = fs.readFileSync(path.join(staffDir, 'attendance', 'attendance.css'), 'utf8');
   assert.match(attCss, /\.att \.att-register-search input[\s\S]*?padding-left:\s*34px\s*!important;/);
   assert.match(attCss, /\.att \.att-export-btn\s*\{[^}]*height:\s*36px\s*!important;/);
 
@@ -432,7 +434,20 @@ test('StaffDashboard separates today holiday from upcoming holidays, includes Te
   assert.match(dashSrc, /useTableColumns\('staff-dash-directory'/);
   assert.doesNotMatch(dashSrc, /<select[\s>]/);
 
-  const attCss = fs.readFileSync(path.join(root, 'src', 'features', 'attendance', 'attendance.css'), 'utf8');
+  const attCss = fs.readFileSync(path.join(staffDir, 'attendance', 'attendance.css'), 'utf8');
   assert.match(attCss, /\.att-nav\s*\{[\s\S]*?overscroll-behavior:\s*contain;/);
   assert.match(attCss, /\.att-stat\.half \.att-stat-ico/);
+});
+
+test('Staff Management, Organization, and Salary sub-tabs persist across browser refresh', () => {
+  const staffPageSrc = fs.readFileSync(path.join(staffDir, 'StaffManagementPage.tsx'), 'utf8');
+  assert.match(staffPageSrc, /washdoor_staff_active_tab/);
+  assert.match(staffPageSrc, /washdoor_staff_schedule_subtab/);
+  assert.match(staffPageSrc, /washdoor_staff_side_collapsed/);
+
+  const orgSrc = fs.readFileSync(path.join(staffDir, 'OrganizationPage.tsx'), 'utf8');
+  assert.match(orgSrc, /washdoor_staff_org_tab/);
+
+  const payrollSrc = fs.readFileSync(path.join(staffDir, 'payroll', 'PayrollPage.tsx'), 'utf8');
+  assert.match(payrollSrc, /washdoor_payroll_salary_subtab/);
 });

@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 export interface StaffSelectOption {
   value: string;
   label: string;
+  badge?: string;
+  badgeTone?: 'ok' | 'info' | 'warn';
 }
 
 interface StaffSelectProps {
@@ -197,7 +199,14 @@ export default function StaffSelect({
           if (!open) onBlur?.();
         }}
       >
-        <span className="staff-select-val">{selected?.label ?? ''}</span>
+        <span className="staff-select-val">
+          <span className="staff-select-val-text">{selected?.label ?? ''}</span>
+          {selected?.badge && (
+            <span className={`staff-select-opt-badge is-${selected.badgeTone ?? 'info'}`}>
+              {selected.badge}
+            </span>
+          )}
+        </span>
         <svg className="staff-select-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <polyline points="6 9 12 15 18 9" />
         </svg>
@@ -214,7 +223,8 @@ export default function StaffSelect({
             style={{
               top: pos.top,
               left: pos.left,
-              width: pos.width,
+              minWidth: pos.width,
+              maxWidth: 'min(360px, calc(100vw - 20px))',
               maxHeight: pos.maxHeight,
             }}
           >
@@ -234,6 +244,11 @@ export default function StaffSelect({
                   onClick={() => handleSelect(item.value)}
                 >
                   <span className="staff-select-opt-lbl">{item.label}</span>
+                  {item.badge && (
+                    <span className={`staff-select-opt-badge is-${item.badgeTone ?? 'info'}`}>
+                      {item.badge}
+                    </span>
+                  )}
                   {isSel && (
                     <svg className="staff-select-chk" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <polyline points="20 6 9 17 4 12" />

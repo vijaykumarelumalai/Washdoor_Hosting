@@ -1,12 +1,12 @@
 import type { AuthUser } from '../../types/auth.ts';
 import type { ApiProblem } from '../../types/api.types.ts';
-import type { EmployeeCompensationProfileDto } from '../../types/employeeCompensation.types.ts';
+import type { EmployeeCompensationProfileDto } from '../staff-management/types/employeeCompensation.types.ts';
 import type {
   AttendanceRecordDto,
   LeaveRequestDto,
   LeaveTypeDto,
   MonthMatrixDto,
-} from '../../services/attendanceApiService.ts';
+} from '../staff-management/services/attendanceApiService.ts';
 import type { StoreOption } from '../../services/storeService.ts';
 import type {
   AdvanceEmployeeDto,

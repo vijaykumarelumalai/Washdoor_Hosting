@@ -1,6 +1,6 @@
 import { apiClient } from './api/apiClient.ts';
 import { apiObject } from './api/apiResponse.ts';
-import { staffApiPath } from '../app/config/staffApiConfig.ts';
+import { staffApiPath } from '../features/staff-management/config/staffApiConfig.ts';
 import { toPageQuery } from '../types/api.types.ts';
 
 export interface StoreOption {
@@ -172,23 +172,34 @@ export async function deleteStore(id: string): Promise<void> {
   notifySharedStores(sharedStores.filter(store => store.id !== id));
 }
 
+let inFlightListStores: Promise<StoreOption[]> | null = null;
+
 export async function listStores(): Promise<StoreOption[]> {
-  const pageSize = 100;
-  const first = apiObject<StoreSettingsPage>(
-    await apiClient.get(staffApiPath(`/store-settings${toPageQuery({ pageNumber: 1, pageSize })}`)),
-  );
-  const raw = [...first.items];
-  for (let page = 2; page <= first.totalPages; page += 1) {
-    const next = apiObject<StoreSettingsPage>(
-      await apiClient.get(staffApiPath(`/store-settings${toPageQuery({ pageNumber: page, pageSize })}`)),
-    );
-    raw.push(...next.items);
+  if (!inFlightListStores) {
+    const tracked = (async () => {
+      const pageSize = 100;
+      const first = apiObject<StoreSettingsPage>(
+        await apiClient.get(staffApiPath(`/store-settings${toPageQuery({ pageNumber: 1, pageSize })}`)),
+      );
+      const raw = [...first.items];
+      for (let page = 2; page <= first.totalPages; page += 1) {
+        const next = apiObject<StoreSettingsPage>(
+          await apiClient.get(staffApiPath(`/store-settings${toPageQuery({ pageNumber: page, pageSize })}`)),
+        );
+        raw.push(...next.items);
+      }
+      const active = raw
+        .filter(store => store.active !== false)
+        .map(toStoreOption);
+      notifySharedStores(active);
+      return active;
+    })().finally(() => {
+      if (inFlightListStores === tracked) inFlightListStores = null;
+    });
+    inFlightListStores = tracked;
+    return tracked;
   }
-  const active = raw
-    .filter(store => store.active !== false)
-    .map(toStoreOption);
-  notifySharedStores(active);
-  return active;
+  return inFlightListStores;
 }
 
 /** Refreshes the shared store list, retrying only the refresh (never creation) once on transient error. */

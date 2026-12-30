@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Badge, Card, Fld, Icon, Stat, Tbl } from '../attendance/attendanceUi';
-import { branchName, dayStatus, todayStr, useAttendanceDb } from '../attendance/attendanceEngine';
-import { Branches } from '../attendance/AttendanceAdminViews';
-import type { ActFn, AttendanceDb, ViewProps } from '../attendance/attendance.types';
+import { Badge, Card, Fld, Icon, Stat, Tbl } from './attendance/attendanceUi';
+import { dayStatus, todayStr, useAttendanceDb } from './attendance/attendanceEngine';
+import { Branches } from './attendance/AttendanceAdminViews';
+import type { ActFn, AttendanceDb, ViewProps } from './attendance/attendance.types';
 import { monthlyEstimate, useStaff } from './staffStore';
 import { useOrg } from './orgStore';
 import StaffSelect from './StaffSelect';
+import EmployeeViewProfile from './EmployeeViewProfile';
 import { confirmDialog } from './confirmDialog';
 import { matchesSearch } from './tableSearch';
 import { useStaffPrefs } from './staffPrefs';
@@ -14,7 +15,7 @@ import type { CrmLevel } from './orgStore';
 import type { StaffMember } from './staff.types';
 import { staffBranchLabel } from './staffApiAdapter';
 import { StoreRefreshError } from '@/services/storeService';
-import { staffErrorMessage } from '@/hooks/staff/staffHookUtils';
+import { staffErrorMessage } from '@/features/staff-management/hooks/staffHookUtils';
 
 type Kind = 'departments' | 'roles' | 'branches';
 type OrgTab = Kind | 'branch_mgmt';
@@ -31,6 +32,19 @@ const TABS: { key: Kind; labelKey: string; label: string; addKey: string; addLab
 
 const uid = (p: string): string => p + Date.now().toString(36);
 const initials = (name: string): string => name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const ORG_TAB_STORAGE_KEY = 'washdoor_staff_org_tab';
+
+function readStoredOrgTab(fallback: OrgTab): OrgTab {
+  try {
+    const raw = localStorage.getItem(ORG_TAB_STORAGE_KEY);
+    if (raw === 'departments' || raw === 'roles' || raw === 'branches' || raw === 'branch_mgmt') {
+      return raw;
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return fallback;
+}
 
 export default function OrganizationPage({
   onNotify,
@@ -52,30 +66,34 @@ export default function OrganizationPage({
   const act = attAct ?? localAtt.act;
   const effectiveReload = reload ?? localAtt.reload;
   const effectiveMergeRecords = mergeRecords ?? localAtt.mergeRecords;
-  const { staff, loading, error, updateStaff } = useStaff();
+  const { staff, loading, error, reload: reloadStaff, updateStaff } = useStaff();
   const { formatMoney, t } = useStaffPrefs();
   const inr = (n: number): string => formatMoney(n);
   const org = useOrg();
   const today = todayStr();
 
-  const [activeTab, setActiveTab] = useState<OrgTab>(initialTab ?? 'departments');
+  const [activeTab, setActiveTab] = useState<OrgTab>(() => initialTab ?? readStoredOrgTab('departments'));
   const kind: Kind = activeTab === 'branch_mgmt' ? 'branches' : activeTab;
   const [selId, setSelId] = useState('');
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState('');
+  const [profileEmpId, setProfileEmpId] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [savingOrg, setSavingOrg] = useState(false);
   const [branchRefreshRetryOnly, setBranchRefreshRetryOnly] = useState(false);
   const [err, setErr] = useState('');
 
   useEffect(() => {
-    if (!draft) return;
+    if (!draft && !profileEmpId) return;
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') { setDraft(null); setErr(''); }
+      if (e.key === 'Escape') {
+        if (profileEmpId) setProfileEmpId('');
+        else { setDraft(null); setErr(''); }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [draft]);
+  }, [draft, profileEmpId]);
 
   const tab = TABS.find(t => t.key === kind) as (typeof TABS)[number];
   const staffName = (id: string): string => staff.find(s => s.id === id)?.name ?? '-';
@@ -126,7 +144,20 @@ export default function OrganizationPage({
     );
   }
 
-  function pick(k: OrgTab): void { setActiveTab(k); setSelId(''); setQ(''); setOpenId(''); setDraft(null); setErr(''); }
+  function pick(k: OrgTab): void {
+    setActiveTab(k);
+    try {
+      localStorage.setItem(ORG_TAB_STORAGE_KEY, k);
+    } catch {
+      /* ignore storage errors */
+    }
+    setSelId('');
+    setQ('');
+    setOpenId('');
+    setProfileEmpId('');
+    setDraft(null);
+    setErr('');
+  }
   function startAdd(): void { setErr(''); setBranchRefreshRetryOnly(false); setDraft({ name: '', extra: kind === 'roles' ? 'None' : '', active: true }); }
   function startEdit(g: Group): void { setErr(''); setBranchRefreshRetryOnly(false); setDraft({ id: g.id, name: g.name, extra: g.raw, active: g.active }); }
 
@@ -235,15 +266,41 @@ export default function OrganizationPage({
 
   return (
     <>
-      <div className="att-filter-bar">
-        <div className="att-inline">
-          {TABS.map(tb => (
-            <button key={tb.key} type="button" className={`mini${tb.key === activeTab ? ' on' : ''}`} onClick={() => pick(tb.key)}>
-              {t(tb.labelKey, tb.label)} ({tb.key === 'departments' ? org.departments.length : tb.key === 'roles' ? org.roles.length : org.stores.length})
-            </button>
-          ))}
-          <button type="button" className={`mini${activeTab === 'branch_mgmt' ? ' on' : ''}`} onClick={() => pick('branch_mgmt')}>
-            Branch
+      <div className="att-filter-bar staff-org-bar">
+        <div className="staff-org-tabs" role="tablist" aria-label="Organization sections">
+          {TABS.map(tb => {
+            const tabCount =
+              tb.key === 'departments'
+                ? (org.loading && org.departments.length === 0 ? '...' : org.departments.length)
+                : tb.key === 'roles'
+                  ? (org.loading && org.roles.length === 0 ? '...' : org.roles.length)
+                  : org.stores.length;
+            const tabIcon = tb.key === 'departments' ? 'daily' : tb.key === 'roles' ? 'shifts' : 'branches';
+            const isActive = tb.key === activeTab;
+            return (
+              <button
+                key={tb.key}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`staff-org-tab${isActive ? ' on' : ''}`}
+                onClick={() => pick(tb.key)}
+              >
+                <Icon name={tabIcon} size={14} />
+                <span>{t(tb.labelKey, tb.label)}</span>
+                <span className="staff-org-tab-cnt">{tabCount}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'branch_mgmt'}
+            className={`staff-org-tab${activeTab === 'branch_mgmt' ? ' on' : ''}`}
+            onClick={() => pick('branch_mgmt')}
+          >
+            <Icon name="reports" size={14} />
+            <span>Branch Attendance</span>
           </button>
         </div>
         {activeTab !== 'branch_mgmt' && (
@@ -261,6 +318,15 @@ export default function OrganizationPage({
         />
       ) : (
       <>
+      {(error || org.error) && !loading && !org.loading && (
+        <div className="staff-err" role="alert">
+          <span>{error || org.error}</span>
+          <button type="button" className="mini" onClick={() => { void Promise.all([reloadStaff(), org.reloadStores()]); }}>
+            {t('staff_refresh', 'Refresh')}
+          </button>
+        </div>
+      )}
+
       {selected && (
         <div className="att-stats">
           <Stat label={t('staff_employees_lbl', 'Employees')} value={members.length} icon={<Icon name="daily" size={18} />} />
@@ -293,7 +359,11 @@ export default function OrganizationPage({
                 </button>
               );
             })}
-            {groups.length === 0 && <p className="att-empty">Nothing yet.</p>}
+            {groups.length === 0 && (
+              <p className="att-empty">
+                {loading || org.loading ? `Loading ${tab.label.toLowerCase()}...` : 'Nothing yet.'}
+              </p>
+            )}
           </div>
         </Card>
 
@@ -351,7 +421,7 @@ export default function OrganizationPage({
                   t('staff_col_details', 'Details'),
                 ]}
                 defaultPageSize={8}
-                empty={t('staff_no_emp_here', 'No employees here.')}
+                empty={loading && staff.length === 0 ? 'Loading employees...' : t('staff_no_emp_here', 'No employees here.')}
                 rowClasses={shown.map(s => (openId === s.id ? 'staff-org-row-open' : ''))}
                 renderExpandedRow={idx => {
                   const m = shown[idx];
@@ -364,10 +434,17 @@ export default function OrganizationPage({
                           <div>
                             <b>{m.name}</b>
                             <span className="staff-org-detail-code">{m.code}</span>
+                            <span className="att-mut">{m.role || 'Staff'} · {m.dept || 'Unassigned'}</span>
                           </div>
                         </div>
                         <div className="att-inline">
+                          <span className={`att-badge ${m.status === 'Active' ? 't-present' : m.status === 'Probation' ? 't-pending' : m.status === 'On Leave' ? 't-leave' : 't-absent'}`}>
+                            {m.status}
+                          </span>
                           <span className="att-badge t-leave">{m.employmentType}</span>
+                          <button type="button" className="mini" onClick={() => setProfileEmpId(m.id)}>
+                            <Icon name="eye" size={12} /> Full Profile
+                          </button>
                           <button type="button" className="mini" onClick={() => setOpenId('')} aria-label={`Hide details for ${m.name}`}>
                             <Icon name="close" size={12} /> {t('staff_hide', 'Hide')}
                           </button>
@@ -427,9 +504,57 @@ export default function OrganizationPage({
             </div>
           </Card>
         ) : (
-          <Card title={tab.label}><p className="att-empty">Add your first {tab.one} using + Add.</p></Card>
+          <Card title={tab.label}>
+            <p className="att-empty">
+              {loading || org.loading ? `Loading ${tab.label.toLowerCase()}...` : `Add your first ${tab.one} using + Add.`}
+            </p>
+          </Card>
         )}
       </div>
+
+      {profileEmpId && (() => {
+        const viewed = staff.find(x => x.id === profileEmpId);
+        if (!viewed) return null;
+        const viewedShiftObj = db.shifts.find(sh => sh.id === viewed.shiftId);
+        const viewedShift = viewedShiftObj
+          ? `${viewedShiftObj.name} (${viewedShiftObj.start}-${viewedShiftObj.end})`
+          : t('staff_not_assigned', 'Not assigned');
+        return (
+          <div
+            className="att-modal-overlay att-view-modal-overlay"
+            onClick={() => setProfileEmpId('')}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Profile: ${viewed.name}`}
+          >
+            <div className="att-modal staff-emp-modal staff-emp-dialog" onClick={e => e.stopPropagation()}>
+              <div className="att-modal-head">
+                <div className="att-inline">
+                  <h3>{viewed.name} ({viewed.code})</h3>
+                  <span className={`att-badge ${viewed.status === 'Active' ? 't-present' : viewed.status === 'Probation' ? 't-pending' : viewed.status === 'On Leave' ? 't-leave' : 't-absent'}`}>
+                    {viewed.status}
+                  </span>
+                </div>
+                <button type="button" className="att-modal-close" onClick={() => setProfileEmpId('')} aria-label={t('staff_close', 'Close')}>
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+              <div className="att-modal-body staff-vp-modal-body">
+                <EmployeeViewProfile
+                  employee={viewed}
+                  branch={staffBranchLabel(viewed.branchId, db, org.stores)}
+                  shiftLabel={viewedShift}
+                />
+              </div>
+              <div className="att-modal-foot staff-vp-modal-foot">
+                <div className="staff-vp-foot-actions">
+                  <button type="button" className="cancel" onClick={() => setProfileEmpId('')}>{t('staff_close', 'Close')}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {draft && (
         <div

@@ -32,7 +32,8 @@ const {
   isDayClosed,
   getDayClosure,
   shiftOf,
-} = await import('../features/attendance/attendanceEngine.ts');
+  validateAttendanceMarkDate,
+} = await import('../features/staff-management/attendance/attendanceEngine.ts');
 
 test('formatDateDDMMYYYY converts ISO YYYY-MM-DD to DD-MM-YYYY', () => {
   assert.equal(formatDateDDMMYYYY('2026-12-08'), '08-12-2026');
@@ -288,7 +289,7 @@ test('requiredShiftMinutes uses shift span minus break (falls back to workHours)
   const db = seed();
   const emp = db.employees[0];
   const sh = shiftOf(db, emp);
-  const expected = ( ( (sh.end.split(':')[0]*60 + +sh.end.split(':')[1]) - (sh.start.split(':')[0]*60 + +sh.start.split(':')[1]) ) - (sh.breakMin||0) );
+  const expected = (((Number(sh.end.split(':')[0]) * 60 + Number(sh.end.split(':')[1])) - (Number(sh.start.split(':')[0]) * 60 + Number(sh.start.split(':')[1]))) - (sh.breakMin || 0));
   assert.equal(requiredShiftMinutes(db, emp), expected);
   const noShiftEmp = { ...emp, shiftId: 'missing' };
   const db2 = { ...db, shifts: [] , settings: { ...db.settings, workHours: 8 } };
@@ -343,7 +344,7 @@ test('day closure keying/isDayClosed/getDayClosure supports branch scope and glo
 
 test('attendance.css enforces single non-repeating dropdown chevron in Light and Dark themes', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendance.css'), 'utf8');
 
   assert.doesNotMatch(css, /\.att input,\s*\.att select\s*\{[^}]*\bbackground:\s*var\(--card\)/);
   assert.match(css, /\.att select\s*\{[^}]*appearance:\s*none\s*!important;/);
@@ -376,7 +377,7 @@ test('formatMatrixDateHeader and monthRange handle 28, 29 (leap), 30, and 31-day
 
 test('attendance.css configures single-screen equal-width matrix columns and two-line date headers', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendance.css'), 'utf8');
 
   assert.match(css, /\.att-matrix table\s*\{[^}]*table-layout:\s*fixed;/);
   assert.match(css, /\.att-matrix table\s*\{[^}]*width:\s*100%;/);
@@ -390,22 +391,25 @@ test('attendance.css configures single-screen equal-width matrix columns and two
 
 test('Employee Attendance tab uses mandatory Employee column with department sublabel and preserves Employee ID internally', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendanceOpsViews.tsx'), 'utf8');
 
   assert.match(opsSource, /const metaColumns = \['Employee', 'Branch', 'Shift', 'Attendance Status', 'Working Hours'\];/);
   assert.match(opsSource, /required:\s*\['Employee'\]/);
   assert.match(opsSource, /defaultVisible:\s*\['Employee'\]/);
-  assert.match(opsSource, /className="att-emp-cell" data-emp-id=\{e\.code\?\.trim\(\) \|\| e\.id\}/);
+  assert.match(opsSource, /className="att-emp-cell"\s+data-emp-id=\{e\.code\?\.trim\(\) \|\| e\.id\}/);
   assert.match(opsSource, /\(e\.code \|\| ''\)\.toLowerCase\(\)\.includes\(needle\)/);
   assert.doesNotMatch(opsSource, /<Card title="Mark Attendance"/);
   assert.doesNotMatch(opsSource, /<Card title="Manual attendance entry"/);
   assert.match(opsSource, /handleBulkMark/);
+  assert.match(opsSource, /att-matrix-sheet/);
+  assert.match(opsSource, /att-matrix-sheet-head/);
+  assert.match(opsSource, /disabled=\{!activeSelected\.length \|\| isBulkLocked \|\| bulkSaving\}/);
   assert.match(opsSource, /saveCellCorrection/);
 });
 
 test('AttendancePage hides Attendance Tracking and Attendance Regularization from sidebar navigation while preserving views', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const pageSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendancePage.tsx'), 'utf8');
+  const pageSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendancePage.tsx'), 'utf8');
 
   assert.match(pageSource, /HIDDEN_NAV_TABS\s*=\s*new Set<TabKey>\(\[[\s\S]*'tracking'[\s\S]*'regularize'[\s\S]*\]\)/);
   assert.match(pageSource, /tracking:\s*<Tracking/);
@@ -414,8 +418,8 @@ test('AttendancePage hides Attendance Tracking and Attendance Regularization fro
 
 test('Employee Attendance tab reuses performanceFor and defines Light/Dark progressive green cell styles', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
-  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendance.css'), 'utf8');
 
   assert.match(opsSource, /performanceFor\(calc\(rec,\s*empShift,\s*db\.settings\)\.worked,\s*empReqMin,\s*true\)/);
   assert.match(opsSource, /att-mcell t-\$\{cell\.tone\}\$\{perfCls\}/);
@@ -444,18 +448,18 @@ test('computeHoverCardPosition keeps matrix hover card within viewport boundarie
 
 test('Employee Attendance hover card uses structured .att-mhover without plain browser title tooltip on cells', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
-  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendance.css'), 'utf8');
 
   assert.match(opsSource, /className=\{`att-mhover/);
   assert.match(opsSource, /className="att-mhover-shift"/);
-  assert.match(opsSource, /Shift:<\/span>/);
+  assert.match(opsSource, /Shift:\s*<\/span>/);
   assert.match(opsSource, /<span>Check-in<\/span>/);
   assert.match(opsSource, /<span>Check-out<\/span>/);
   assert.match(opsSource, /att-work-bar-fill \$\{hoverPerf\.status\}/);
   assert.match(opsSource, /Target Hours/);
   assert.match(opsSource, /Actual Hours/);
-  assert.doesNotMatch(opsSource, /className=\{`att-mcell[^`]*`\}[\s\S]{0,600}\btitle=/);
+  assert.doesNotMatch(opsSource, /className=\{`att-mcell[^`]*`\}(?:(?!<\/button>)[\s\S])*\btitle=/);
 
   assert.match(css, /\.att-mhover-shift strong\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
   assert.doesNotMatch(css, /\.att-mhover-grid strong\s*\{[^}]*text-overflow:\s*ellipsis;/);
@@ -463,8 +467,8 @@ test('Employee Attendance hover card uses structured .att-mhover without plain b
 
 test('Employee Attendance filter toolbar omits search icon on Apply button, aligns search icon, and keeps action row inline', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceOpsViews.tsx'), 'utf8');
-  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+  const opsSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendance.css'), 'utf8');
 
   assert.match(opsSource, /<button type="submit" className="primary">\s*Apply\s*<\/button>/);
   assert.doesNotMatch(opsSource, /<button type="submit" className="primary">[\s\S]*?<Icon name="search"[\s\S]*?Apply/);
@@ -474,10 +478,10 @@ test('Employee Attendance filter toolbar omits search icon on Apply button, alig
 
 test('Attendance print CSS resets app/main scroll containers and ExportBar uses aligned report buttons', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
-  const uiSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendanceUi.tsx'), 'utf8');
-  const adminSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceAdminViews.tsx'), 'utf8');
-  const engineSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendanceEngine.ts'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendance.css'), 'utf8');
+  const uiSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendanceUi.tsx'), 'utf8');
+  const adminSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendanceAdminViews.tsx'), 'utf8');
+  const engineSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendanceEngine.ts'), 'utf8');
 
   assert.match(css, /body:has\(\.att\)\s*\.topbar/);
   assert.match(css, /body:has\(\.att\)\s*\.main\s*\{[^}]*overflow:\s*visible\s*!important;/);
@@ -493,7 +497,7 @@ test('Attendance print CSS resets app/main scroll containers and ExportBar uses 
 
 test('attendance.css styles Dark Theme checkboxes to match dark surface tokens instead of white background', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendance.css'), 'utf8');
 
   assert.match(css, /:is\(\.dark,\s*\.dark-theme,\s*\[data-theme='dark'\],\s*\[data-mode='dark'\]\)\s*\.att\s*\{[^}]*color-scheme:\s*dark;/);
   assert.match(css, /\.att input\[type='checkbox'\]\s*\{[^}]*appearance:\s*none;/);
@@ -502,7 +506,7 @@ test('attendance.css styles Dark Theme checkboxes to match dark surface tokens i
 
 test('AttendancePage removes Shifts, Holidays, Branches, and Activity History from navigation and views', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const pageSource = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendancePage.tsx'), 'utf8');
+  const pageSource = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendancePage.tsx'), 'utf8');
   const navGroupsBlock = pageSource.match(/const\s+NAV_GROUPS[\s\S]*?\];/)?.[0] ?? '';
 
   assert.ok(navGroupsBlock.length > 0, 'Expected NAV_GROUPS declaration in AttendancePage.tsx');
@@ -557,22 +561,73 @@ test('Daily Attendance Register uses exact highlight hex colors, auto-sorts Unma
   );
 
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const css = fs.readFileSync(path.resolve(__dirname, '../features/attendance/attendance.css'), 'utf8');
-  const regSrc = fs.readFileSync(path.resolve(__dirname, '../features/attendance/AttendanceDailyRegister.tsx'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/attendance.css'), 'utf8');
+  const regSrc = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendanceDailyRegister.tsx'), 'utf8');
 
-  assert.match(css, /--row-present-bg:\s*#cded7a;/i);
-  assert.match(css, /--row-absent-bg:\s*#eccec7;/i);
-  assert.match(css, /--row-halfday-bg:\s*#d3fbca;/i);
-  assert.match(css, /--row-unmarked-bg:\s*#fbf3f0;/i);
+  assert.match(css, /--row-present-bg:\s*#abced5;/i);
+  assert.match(css, /--row-late-bg:\s*#fff8e2;/i);
+  assert.match(css, /--row-absent-bg:\s*#edcec8;/i);
+  assert.match(css, /--row-halfday-bg:\s*#d4fcca;/i);
+  assert.match(css, /--row-unmarked-bg:\s*#d5e3dc;/i);
 
   assert.match(regSrc, /sortRegisterEntries\(/);
   assert.doesNotMatch(regSrc, />\s*(?:<Icon[^>]*\/>\s*)?Mark Attendance\s*<\/button>/);
   assert.doesNotMatch(regSrc, /att-perf-\$\{perf\.status\}/);
   assert.match(regSrc, /att-reg-swatch halfday/);
   assert.match(regSrc, /att-reg-swatch unmarked/);
+  assert.doesNotMatch(regSrc, /att-reg-swatch leave/);
+  assert.doesNotMatch(regSrc, /att-reg-swatch perf-/);
+  assert.ok(
+    regSrc.indexOf('className="att-register-filters"') < regSrc.indexOf('className="att-reg-legend"'),
+    'Filters bar must render before color legend bar',
+  );
+  assert.match(regSrc, /onChange=\{v => updateFilter\(\{ branch: v \}\)\}/);
+  assert.match(regSrc, /onChange=\{v => updateFilter\(\{ dept: v \}\)\}/);
+  assert.match(regSrc, /onChange=\{v => updateFilter\(\{ status: v \}\)\}/);
+  assert.match(regSrc, /onChange=\{v => updateFilter\(\{ date: v \}\)\}/);
+  assert.match(regSrc, /<StaffDatePicker/);
 
   const staffCss = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/staff.css'), 'utf8');
   assert.match(css, /\.att-register-table tbody tr\.att-row-present[\s\S]*?background-color:\s*var\(--row-present-bg\)\s*!important;/);
   assert.match(staffCss, /\.att-register-table \.att-tbl-wrap tbody tr\.att-row-present[\s\S]*?background-color:\s*var\(--row-present-bg\)\s*!important;/);
   assert.match(staffCss, /\.att-register-table \.att-tbl-wrap tbody tr\.att-row-absent[\s\S]*?background-color:\s*var\(--row-absent-bg\)\s*!important;/);
+});
+
+test('validateAttendanceMarkDate blocks before joining date and advance/future dates across Attendance views', () => {
+  const today = '2026-12-29';
+  const emp = { name: 'Test Emp', joinDate: '2026-12-20' };
+
+  assert.equal(
+    validateAttendanceMarkDate(emp, '2026-12-19', today),
+    'Cannot mark attendance before joining date (20-12-2026).',
+  );
+  assert.equal(
+    validateAttendanceMarkDate(emp, '2026-12-30', today),
+    'Cannot mark attendance for advance/future date (30-12-2026). Allowed only on or before 29-12-2026.',
+  );
+  assert.equal(validateAttendanceMarkDate(emp, '2026-12-20', today), null);
+  assert.equal(validateAttendanceMarkDate(emp, '2026-12-29', today), null);
+  assert.equal(validateAttendanceMarkDate({ name: 'NoJoin' }, '2026-12-19', today), null);
+  assert.match(
+    validateAttendanceMarkDate({ name: 'NoJoin' }, '2026-12-30', today) ?? '',
+    /^Cannot mark attendance for advance\/future date \(30-12-2026\)/,
+  );
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const masterSrc = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/services/hrMasterDataService.ts'), 'utf8');
+  const opsSrc = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendanceOpsViews.tsx'), 'utf8');
+  const regSrc = fs.readFileSync(path.resolve(__dirname, '../features/staff-management/attendance/AttendanceDailyRegister.tsx'), 'utf8');
+
+  assert.match(masterSrc, /joinDate,/);
+  assert.match(opsSrc, /validateAttendanceMarkDate\(emp,\s*activeCell\.date,\s*today\)/);
+  assert.match(opsSrc, /validateAttendanceMarkDate\(undefined,\s*bulkDate,\s*today\)/);
+  assert.match(opsSrc, /<StaffDatePicker[\s\S]*?aria-label="Bulk attendance date"/);
+  assert.match(opsSrc, /<StaffDatePicker[\s\S]*?mode="month"[\s\S]*?aria-label="Filter by month"/);
+  assert.doesNotMatch(opsSrc, /<input[\s\S]*?type="month"/);
+  assert.match(opsSrc, /<StaffDatePicker[\s\S]*?aria-label="From date"/);
+  assert.match(opsSrc, /<StaffDatePicker[\s\S]*?aria-label="To date"/);
+  assert.match(opsSrc, /updateMatrixFilter\(\{/);
+  assert.match(regSrc, /validateAttendanceMarkDate\(emp,\s*date\)/);
+  assert.match(regSrc, /validateAttendanceMarkDate\(emp,\s*markForm\.date\)/);
+  assert.match(regSrc, /validateAttendanceMarkDate\(emp,\s*applied\.date\)/);
 });

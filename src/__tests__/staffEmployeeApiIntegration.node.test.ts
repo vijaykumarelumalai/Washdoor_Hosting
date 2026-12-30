@@ -19,9 +19,9 @@ test('staffApiAdapter maps employee refs only to valid backend UUIDs (no legacy 
   assert.match(src, /function requireUuid/);
 
   // resolveReferenceIds must map by real record ID/name to a UUID and reject invalid IDs.
-  assert.match(src, /departmentId: requireUuid\(departmentId, 'Department'\)/);
-  assert.match(src, /designationId: requireUuid\(designationId, 'Role'\)/);
-  assert.match(src, /primaryStoreId: requireUuid\(primaryStoreId, 'Branch'\)/);
+  assert.match(src, /departmentId:\s*allowUnassigned\s*&&\s*!deptValue\s*\?\s*''\s*:\s*requireUuid\(departmentId,\s*'Department'\)/);
+  assert.match(src, /designationId:\s*allowUnassigned\s*&&\s*!roleValue\s*\?\s*''\s*:\s*requireUuid\(designationId,\s*'Role'\)/);
+  assert.match(src, /primaryStoreId:\s*requireUuid\(primaryStoreId,\s*'Branch'\)/);
   assert.doesNotMatch(src, /\?\?\s*data\.dept\b/, 'must not fall back to raw department value');
   assert.doesNotMatch(src, /\?\?\s*data\.role\b/, 'must not fall back to raw role value');
   assert.doesNotMatch(src, /\?\?\s*data\.branchId\b/, 'must not fall back to raw/legacy branch id');
@@ -50,7 +50,7 @@ test('staffApiAdapter rejects legacy branch IDs and displays real store branch n
 });
 
 test('employee create prevents duplicate on partial post-create API failure', () => {
-  const hook = read('src/hooks/staff/useStaffHydration.ts');
+  const hook = read('src/features/staff-management/hooks/useStaffHydration.ts');
   const page = read('src/features/staff-management/EmployeesPage.tsx');
 
   // create calls employee create once, then runs profile/docs; on failure it reloads and throws a non-duplicate message.
@@ -115,23 +115,24 @@ test('branch creation sends required stateCode, shares store state across entry 
 
     let postCount = 0;
     let getCount = 0;
-    let postedBody: Record<string, unknown> | null = null;
+    const captured: { body: Record<string, unknown> | null } = { body: null };
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       if ((init?.method ?? 'GET') === 'POST' && url.endsWith('/store-settings')) {
         postCount += 1;
-        postedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        const parsedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        captured.body = parsedBody;
         return {
           ok: true,
           status: 201,
           headers: { get: () => 'application/json' },
           json: async () => ({
             id: '11111111-1111-4111-8111-111111111111',
-            storeKey: postedBody?.storeKey,
-            shopName: postedBody?.shopName,
-            storeBranch: postedBody?.storeBranch,
-            stateCode: postedBody?.stateCode,
-            settingsJson: postedBody?.settingsJson,
+            storeKey: parsedBody.storeKey,
+            shopName: parsedBody.shopName,
+            storeBranch: parsedBody.storeBranch,
+            stateCode: parsedBody.stateCode,
+            settingsJson: parsedBody.settingsJson,
             active: true,
           }),
         } as unknown as Response;
@@ -151,8 +152,9 @@ test('branch creation sends required stateCode, shares store state across entry 
     const { createStore, refreshStoresWithRetry, getSharedStores } = await import('../services/storeService.ts');
     const created = await createStore({ storeKey: 'UNIT_BRANCH', shopName: 'Unit Branch', storeBranch: 'Unit Branch' });
     assert.equal(postCount, 1);
-    assert.equal(postedBody?.stateCode, '33');
-    assert.deepEqual(postedBody?.settingsJson, {});
+    assert.ok(captured.body);
+    assert.equal(captured.body.stateCode, '33');
+    assert.deepEqual(captured.body.settingsJson, {});
     assert.equal(created.id, '11111111-1111-4111-8111-111111111111');
     assert.ok(getSharedStores().some(s => s.id === created.id));
 
@@ -173,7 +175,7 @@ test('branch creation sends required stateCode, shares store state across entry 
 
 test('Staff Audit History maps backend Added/Modified/SoftDeleted/PermanentDeleted events without mock localStorage data', async t => {
   const { mapStaffAuditDtoToEntry, normalizeStaffAuditAction } = await import('../features/staff-management/auditStore.ts');
-  const { listAllStaffAuditLogs } = await import('../services/employeeService.ts');
+  const { listAllStaffAuditLogs } = await import('../features/staff-management/services/employeeService.ts');
   const { apiClient } = await import('../services/api/apiClient.ts');
 
   assert.equal(normalizeStaffAuditAction('Added'), 'Added');
@@ -251,4 +253,54 @@ test('Staff Audit History maps backend Added/Modified/SoftDeleted/PermanentDelet
   const auditStoreSrc = read('src/features/staff-management/auditStore.ts');
   assert.doesNotMatch(auditStoreSrc, /localStorage/);
   assert.doesNotMatch(auditStoreSrc, /seedAudit/);
+});
+
+test('Staff loading deduplicates concurrent fetches, caches across tab switches, and handles initial loading cleanly', async () => {
+  const { createSharedListCache } = await import('../features/staff-management/hooks/staffHookUtils.ts');
+  const cache = createSharedListCache<string>();
+
+  let fetchCalls = 0;
+  let resolveFirst!: (val: string[]) => void;
+  const fetcher = (): Promise<string[]> => {
+    fetchCalls += 1;
+    return new Promise<string[]>(resolve => {
+      resolveFirst = resolve;
+    });
+  };
+
+  const p1 = cache.load(fetcher);
+  const p2 = cache.load(fetcher);
+  assert.equal(fetchCalls, 1, 'concurrent loads coalesce onto one request');
+  resolveFirst(['EMP-001', 'EMP-002']);
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.deepEqual(r1, ['EMP-001', 'EMP-002']);
+  assert.deepEqual(r2, ['EMP-001', 'EMP-002']);
+  assert.deepEqual(cache.get(), ['EMP-001', 'EMP-002']);
+
+  await assert.rejects(() => cache.load(async () => { throw new Error('network'); }, true));
+  assert.deepEqual(cache.get(), ['EMP-001', 'EMP-002'], 'failed refresh keeps cached items');
+
+  cache.clear();
+  assert.equal(cache.get(), null);
+
+  const hydrationSrc = read('src/features/staff-management/hooks/useStaffHydration.ts');
+  assert.match(hydrationSrc, /documentsFor\(employee\.id\)\.catch\(\(\) => \[\]\)/);
+  assert.match(hydrationSrc, /inFlightHydration/);
+  assert.match(hydrationSrc, /sharedHydrationCache/);
+
+  const empPageSrc = read('src/features/staff-management/EmployeesPage.tsx');
+  assert.match(empPageSrc, /const isInitialLoading = loading && staff\.length === 0;/);
+  assert.match(empPageSrc, /isInitialLoading \? 'Loading employees\.\.\.' : t\('staff_no_employees'/);
+
+  const orgPageSrc = read('src/features/staff-management/OrganizationPage.tsx');
+  assert.match(orgPageSrc, /reload:\s*reloadStaff/);
+  assert.match(orgPageSrc, /Loading \$\{tab\.label\.toLowerCase\(\)\}\.\.\./);
+  assert.match(orgPageSrc, /staff-org-tabs/);
+  assert.match(orgPageSrc, /Full Profile/);
+
+  const adminSrc = read('src/features/staff-management/attendance/AttendanceAdminViews.tsx');
+  assert.match(adminSrc, /Attendance date for branch summary/);
+  assert.match(adminSrc, /staff-branch-toolbar/);
+  assert.match(adminSrc, /handleDateChange/);
+  assert.match(adminSrc, /staff-grid-progress/);
 });
