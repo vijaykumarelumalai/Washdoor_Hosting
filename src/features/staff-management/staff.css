@@ -2754,8 +2754,11 @@
     white-space: normal;
   }
   .att.staff-root .att-toast {
+    top: 68px;
     left: 12px;
     right: 12px;
+    transform: none;
+    width: auto;
     max-width: calc(100vw - 24px);
     text-align: center;
   }

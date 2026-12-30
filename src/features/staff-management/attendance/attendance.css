@@ -1563,14 +1563,20 @@
 /* action feedback */
 .att-toast {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
-  max-width: 340px;
-  padding: 11px 16px;
-  border-radius: 10px;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  right: auto;
+  bottom: auto;
+  width: max-content;
+  min-width: 380px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 16px 24px;
+  border-radius: 12px;
   background: var(--ink);
   color: var(--card);
-  font-size: 13.5px;
+  font-size: 15px;
+  text-align: center;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   z-index: 1400;
 }
@@ -4290,9 +4296,10 @@
   background: var(--card, #ffffff);
   color: var(--ink, #1f2937);
   border: 1px solid var(--line, #e5e7eb);
-  border-left: 4px solid #2563eb;
+  border-left: 5px solid #2563eb;
   border-radius: 12px;
-  padding: 14px 18px;
+  padding: 16px 24px;
+  font-size: 15px;
   font-weight: 500;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
   z-index: 1400;
