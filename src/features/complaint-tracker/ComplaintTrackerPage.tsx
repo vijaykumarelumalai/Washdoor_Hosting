@@ -44,15 +44,17 @@ import {
   createComplaintType,
   downloadComplaintDocument,
   fetchComplaints,
+  fetchComplaintSummary,
   fetchComplaintTypes,
-  readFileAsDocument,
   saveComplaintRecord,
+  validateComplaintFile,
 } from './services/complaintService';
 import type {
   ComplaintDocument,
   ComplaintPriority,
   ComplaintRecord,
   ComplaintStatus,
+  ComplaintSummary,
   ComplaintTypeMaster,
 } from './types/complaint.types';
 
@@ -172,6 +174,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
   // Data State
   const [complaints, setComplaints] = useState<ComplaintRecord[]>([]);
   const [complaintTypes, setComplaintTypes] = useState<ComplaintTypeMaster[]>([]);
+  const [summary, setSummary] = useState<ComplaintSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -182,6 +185,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
   // Drawer & Form State
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingRowVersion, setEditingRowVersion] = useState<number | undefined>(undefined);
   const [customerName, setCustomerName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [orderId, setOrderId] = useState('');
@@ -189,6 +193,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
   const [attendingStaffId, setAttendingStaffId] = useState('');
   const [details, setDetails] = useState('');
   const [documents, setDocuments] = useState<ComplaintDocument[]>([]);
+  const [removedDocumentIds, setRemovedDocumentIds] = useState<string[]>([]);
   const [priority, setPriority] = useState<ComplaintPriority>('Medium');
   const [status, setStatus] = useState<ComplaintStatus>('Open');
   const [formError, setFormError] = useState('');
@@ -208,11 +213,12 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchComplaints(), fetchComplaintTypes()])
-      .then(([loadedComplaints, loadedTypes]) => {
+    Promise.all([fetchComplaints(), fetchComplaintTypes(), fetchComplaintSummary()])
+      .then(([loadedComplaints, loadedTypes, loadedSummary]) => {
         if (!active) return;
         setComplaints(loadedComplaints);
         setComplaintTypes(loadedTypes);
+        setSummary(loadedSummary);
       })
       .catch(() => {
         if (active) showToast?.('Failed to load complaint tracker data', 'error');
@@ -226,13 +232,14 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
   }, [showToast]);
 
   const metrics = useMemo(
-    () => ({
-      total: complaints.length,
-      open: complaints.filter((c) => c.status === 'Open').length,
-      inProgress: complaints.filter((c) => c.status === 'In Progress').length,
-      resolved: complaints.filter((c) => c.status === 'Resolved').length,
-    }),
-    [complaints]
+    () =>
+      summary ?? {
+        total: complaints.length,
+        open: complaints.filter((c) => c.status === 'Open').length,
+        inProgress: complaints.filter((c) => c.status === 'In Progress').length,
+        resolved: complaints.filter((c) => c.status === 'Resolved').length,
+      },
+    [summary, complaints]
   );
 
   const filteredComplaints = useMemo(() => {
@@ -243,6 +250,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
       if (!q) return true;
       const staffNm = resolveStaffName(c.attendingStaffId, c.attendingStaffName);
       return [
+        c.complaintNumber,
         c.id,
         c.customerName,
         c.phoneNumber,
@@ -260,6 +268,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
 
   const openDrawer = (record?: ComplaintRecord) => {
     setEditingId(record?.id ?? null);
+    setEditingRowVersion(record?.rowVersion);
     setCustomerName(record?.customerName ?? '');
     setPhoneNumber(record?.phoneNumber ?? '');
     setOrderId(record?.orderId ?? '');
@@ -267,6 +276,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
     setAttendingStaffId(record?.attendingStaffId ?? '');
     setDetails(record?.details ?? '');
     setDocuments(record?.documents ? [...record.documents] : []);
+    setRemovedDocumentIds([]);
     setPriority(record?.priority ?? 'Medium');
     setStatus(record?.status ?? 'Open');
     setFormError('');
@@ -310,7 +320,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
     for (const file of Array.from(files)) {
       if (documents.some((d) => d.name === file.name && d.size === file.size)) continue;
       try {
-        const doc = await readFileAsDocument(file);
+        const doc = validateComplaintFile(file);
         added.push(doc);
       } catch (err) {
         errors.push((err as Error).message);
@@ -350,22 +360,32 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
     setSaving(true);
     try {
       const selectedStaff = staff.find((s) => s.id === attendingStaffId);
-      const updated = await saveComplaintRecord(
+      const selectedType = complaintTypes.find(
+        (t) => t.name.toLowerCase() === complaintType.trim().toLowerCase()
+      );
+      const saved = await saveComplaintRecord(
         {
           customerName,
           phoneNumber,
           orderId,
+          complaintTypeId: selectedType?.id,
           complaintType,
           attendingStaffId,
           attendingStaffName: selectedStaff?.name,
           details,
           documents,
+          removedDocumentIds,
           priority,
           status,
+          rowVersion: editingRowVersion,
         },
         editingId
       );
-      setComplaints(updated);
+      setComplaints((prev) => {
+        const exists = prev.some((c) => c.id === saved.id);
+        return exists ? prev.map((c) => (c.id === saved.id ? saved : c)) : [saved, ...prev];
+      });
+      fetchComplaintSummary().then(setSummary).catch(() => {});
       closeDrawer();
       showToast?.(editingId ? 'Complaint updated successfully.' : 'Complaint registered successfully.', 'success');
     } catch (err) {
@@ -656,7 +676,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
                   {filteredComplaints.map((c) => (
                     <TableRow key={c.id} hover>
                       <TableCell>
-                        <strong>#{c.id}</strong>
+                        <strong>#{c.complaintNumber}</strong>
                       </TableCell>
                       <TableCell>
                         <strong>{c.customerName}</strong>
@@ -1033,7 +1053,7 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
                         <Stack direction="row" spacing={0.5}>
                           <IconButton
                             size="small"
-                            onClick={() => downloadComplaintDocument(doc)}
+                            onClick={() => downloadComplaintDocument(doc, editingId ?? undefined)}
                             aria-label={`Download ${doc.name}`}
                           >
                             <DownloadIcon fontSize="small" />
@@ -1041,7 +1061,12 @@ export const ComplaintTrackerPage: React.FC<ComplaintTrackerPageProps> = ({ show
                           <IconButton
                             size="small"
                             color="error"
-                            onClick={() => setDocuments((prev) => prev.filter((d) => d.id !== doc.id))}
+                            onClick={() => {
+                              if (!doc.file) {
+                                setRemovedDocumentIds((prev) => [...prev, doc.id]);
+                              }
+                              setDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+                            }}
                             aria-label={`Remove ${doc.name}`}
                           >
                             <CloseIcon fontSize="small" />
