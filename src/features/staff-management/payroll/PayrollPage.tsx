@@ -27,6 +27,7 @@ import type {
 import { exportTabularData, formatDateDDMMYYYY } from '../attendance/attendanceEngine';
 import StaffDatePicker from '../StaffDatePicker';
 import StaffSelect from '../StaffSelect';
+import { loadStaticAdvanceStore } from '../../expenses/employeeAdvanceStatic';
 import {
   createPeriod,
   createSalaryPayment,
@@ -1311,14 +1312,25 @@ function PStructure({ db, finance, notify, runApi, reload, p, rows, locked, go }
   const ed = (cellKey: string, val: number, save: (n: number) => void, suffix?: string) => (
     <SheetCellInput key={cellKey} val={val} disabled={locked} suffix={suffix} onSave={save} />
   );
+  const syncedDeductions = loadStaticAdvanceStore().deductions;
   const displayRow = (r: Row) => {
     const currentAdj = db.adj[k(p.id, r.empId)] ?? ZA;
-    const advanceVal = r.advance;
+    const emp = db.employees.find(x => x.id === r.empId);
+    const empNameLower = (emp?.name ?? '').trim().toLowerCase();
+    const staticSyncedAdv = syncedDeductions
+      .filter(
+        d =>
+          d.status !== 'Closed' &&
+          d.pendingAmount > 0 &&
+          (d.employeeId === r.empId ||
+            (empNameLower !== '' && d.employeeName.trim().toLowerCase() === empNameLower)),
+      )
+      .reduce((s, d) => s + Math.min(d.installmentAmount, d.pendingAmount), 0);
+    const advanceVal = r.advance > 0 ? r.advance : r2(staticSyncedAdv);
     const otherVal = r.other;
     const hasNetOverride = currentAdj.netOverride !== null && currentAdj.netOverride !== undefined;
     const computedNet = r2(Math.max(0, r.gross - r.statutory - advanceVal - otherVal));
     const netVal = hasNetOverride ? Math.max(0, r2(currentAdj.netOverride as number)) : computedNet;
-    const emp = db.employees.find(x => x.id === r.empId);
     const divisorVal = emp?.model === 'weekly'
       ? Math.max(1, emp.profile?.weekWorkingDaysDivisor || db.rules.weekDays || 6)
       : Math.max(1, db.rules.monthDays || 26);
@@ -1532,6 +1544,36 @@ function PStructure({ db, finance, notify, runApi, reload, p, rows, locked, go }
           foot={visibleRows.length ? ['Total', '', '', totCount(r => r.work.present), totCount(r => r.work.absent), totCount(r => (r.model === 'monthly' ? r.work.paid : 0)), '', tot(r => r.base), totCount(r => r.otHours), ro(sumOf(visibleRows, r => r.ot), `Total OT Amount: ${money(sumOf(visibleRows, r => r.ot))}`), tot(r => r.bonus), tot(r => r.allowance), tot(r => r.gross), tot(r => r.statutory), totDisp(d => d.advanceVal), totDisp(d => d.otherVal), totDisp(d => d.netVal)] : undefined}
         />
       </section>
+      {(() => {
+        const syncedDeductions = loadStaticAdvanceStore().deductions;
+        if (syncedDeductions.length === 0) return null;
+        return (
+          <section className="pay-card" style={{ marginTop: 14 }}>
+            <header className="pay-card-head">
+              <h3>Synced Salary Advance Deductions (From Expenses)</h3>
+              <span className="pay-note">
+                Advances synced from Daily Expense Register appear here for monthly deduction tracking.
+              </span>
+            </header>
+            <Tbl
+              head={['Deduction ID', 'Advance ID', 'Employee', 'Month / Return Date', 'Total Advance', 'Monthly Deduction', 'Paid', 'Pending', 'Status']}
+              rows={syncedDeductions.map(d => [
+                d.id,
+                d.advanceId,
+                `${d.employeeName} (${d.employeeCode})`,
+                d.expectedReturnDate ? `Return: ${formatDateDDMMYYYY(d.expectedReturnDate)}` : d.adjustmentMonth,
+                money(d.totalAdvanceAmount),
+                money(d.installmentAmount),
+                money(d.paidAmount),
+                money(d.pendingAmount),
+                <span className={`pay-badge ${d.status === 'Closed' ? 'ok' : d.status === 'Partially Paid' ? 'warn' : 'bad'}`}>
+                  {d.status}
+                </span>,
+              ])}
+            />
+          </section>
+        );
+      })()}
       </>
       )}
     </>

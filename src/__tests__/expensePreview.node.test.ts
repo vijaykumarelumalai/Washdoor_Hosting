@@ -121,7 +121,7 @@ function load<K extends keyof TestModules>(
       };
     }
 
-    if (id === '../attendance/attendanceEngine') {
+    if (id === '../staff-management/attendance/attendanceEngine') {
       return {
         loadAttendanceDbFromStorage: () => ({
           branches: [
