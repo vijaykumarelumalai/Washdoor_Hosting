@@ -1396,7 +1396,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                       }}
                       sx={{ py: 1, textTransform: 'none', fontWeight: 700 }}
                     >
-                      {activeEditingLoad ? 'Finish load' : 'Checkout'}
+                      {activeEditingLoad ? 'Finish load' : store.editingOrderId ? `Update Order (${store.editingOrderId})` : 'Checkout'}
                     </Button>
                   </Box>
                     </>
@@ -1706,7 +1706,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                   }}
                   sx={{ py: 1.1, borderRadius: 2, textTransform: 'none', fontWeight: 700 }}
                 >
-                  {activeEditingLoad ? 'Finish load' : 'Checkout'}
+                  {activeEditingLoad ? 'Finish load' : store.editingOrderId ? `Update Order (${store.editingOrderId})` : 'Checkout'}
                 </Button>
               </Box>
             )}

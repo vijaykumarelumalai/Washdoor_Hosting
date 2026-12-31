@@ -5,6 +5,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  Drawer,
   IconButton,
   InputAdornment,
   MenuItem,
@@ -22,9 +23,20 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AddIcon from '@mui/icons-material/Add';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import AutorenewIcon from '@mui/icons-material/Autorenew';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
+import CurrencyRupeeIcon from '@mui/icons-material/CurrencyRupee';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import HistoryIcon from '@mui/icons-material/History';
+import PaymentOutlinedIcon from '@mui/icons-material/PaymentOutlined';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutlined';
+import PrintIcon from '@mui/icons-material/Print';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import DownloadIcon from '@mui/icons-material/Download';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -94,6 +106,9 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
   const [paymentFilter, setPaymentFilter] = useState<'All' | 'Paid' | 'Unpaid'>('All');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [editingOrder, setEditingOrder] = useState<PosOrder | null>(null);
+  const [activityOrderId, setActivityOrderId] = useState<string | null>(null);
+  const [activityTab, setActivityTab] = useState<'details' | 'history' | 'payment'>('history');
+  const [expandedHistoryKeys, setExpandedHistoryKeys] = useState<Record<string, boolean>>({});
 
   const [visibleColumns, setVisibleColumns] = useState<ColumnId[]>(DEFAULT_VISIBLE);
   const [draftColumns, setDraftColumns] = useState<ColumnId[]>(DEFAULT_VISIBLE);
@@ -193,6 +208,10 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
     () => store.orders.find((o) => o.id === selectedOrderId) ?? null,
     [selectedOrderId, store.orders]
   );
+  const activityOrder = useMemo(
+    () => store.orders.find((o) => o.id === activityOrderId) ?? null,
+    [activityOrderId, store.orders]
+  );
 
   const activeColumns = useMemo(
     () => ALL_COLUMNS.filter((c) => visibleColumns.includes(c.id)),
@@ -206,7 +225,7 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
   const startResizeColumn = (colId: ColumnId, startX: number): void => {
     const initialWidth = columnWidths[colId];
     const onMouseMove = (moveEvent: MouseEvent): void => {
-      const nextWidth = Math.max(90, Math.min(480, initialWidth + (moveEvent.clientX - startX)));
+      const nextWidth = Math.max(70, Math.min(520, initialWidth + (moveEvent.clientX - startX)));
       setColumnWidths((prev) => ({ ...prev, [colId]: nextWidth }));
     };
     const onMouseUp = (): void => {
@@ -306,7 +325,16 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
             },
           }}
         />
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => store.setActiveScreen('new-order')} sx={{ height: 40, flexShrink: 0, whiteSpace: 'nowrap' }}>
+        <Button
+          variant="contained"
+          startIcon={<AddIcon />}
+          onClick={() => {
+            store.clearCartAndCustomer();
+            store.clearLoadedOrderMeta();
+            store.setActiveScreen('new-order');
+          }}
+          sx={{ height: 40, flexShrink: 0, whiteSpace: 'nowrap' }}
+        >
           Create order
         </Button>
       </Box>
@@ -381,7 +409,11 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
             <Table
               size="small"
               aria-label="Orders list"
-              sx={{ tableLayout: 'fixed', width: '100%' }}
+              sx={{
+                tableLayout: 'fixed',
+                width: activeColumns.reduce((sum, c) => sum + (columnWidths[c.id] ?? c.defaultWidth), 0),
+                minWidth: '100%',
+              }}
             >
               <TableHead>
                 <TableRow sx={{ bgcolor: '#f5f9ff', height: 46 }}>
@@ -437,6 +469,7 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                           <Box
                             onMouseDown={(e) => {
                               e.preventDefault();
+                              e.stopPropagation();
                               startResizeColumn(col.id, e.clientX);
                             }}
                             title="Drag to resize column"
@@ -444,9 +477,10 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                               position: 'absolute',
                               top: '50%',
                               transform: 'translateY(-50%)',
-                              right: 0,
-                              width: 8,
-                              height: 18,
+                              right: -5,
+                              width: 12,
+                              height: 24,
+                              zIndex: 2,
                               cursor: 'col-resize',
                               display: 'flex',
                               alignItems: 'center',
@@ -454,14 +488,15 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                               '&::after': {
                                 content: '""',
                                 display: 'block',
-                                width: '1px',
+                                width: '2px',
                                 height: '100%',
+                                borderRadius: 1,
                                 bgcolor: '#cbd5e1',
                                 transition: 'background-color 0.15s ease, width 0.15s ease',
                               },
                               '&:hover::after': {
-                                width: '2px',
-                                bgcolor: '#1976D2',
+                                width: '3px',
+                                bgcolor: '#2563EB',
                               },
                             }}
                           />
@@ -532,36 +567,94 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
                           );
                         case 'status': {
                           const pending = countPendingGarments(getOrderGarments(order));
+                          const historyList = order.statusHistory ?? [];
+                          const latestUpdate = historyList.length > 1 ? historyList[historyList.length - 1] : null;
+                          const statusStyle =
+                            order.status === 'Cancelled'
+                              ? { bg: '#fee2e2', color: '#b91c1c', dot: '#ef4444', label: 'Cancelled' }
+                              : order.status === 'Yet to Update'
+                              ? {
+                                  bg: '#fef3c7',
+                                  color: '#b45309',
+                                  dot: '#d97706',
+                                  label: pending > 0 ? `${pending} Garment${pending === 1 ? '' : 's'} Pending` : 'Yet to Update',
+                                }
+                              : order.status === 'Orders Processing'
+                              ? { bg: '#ffedd5', color: '#c2410c', dot: '#f97316', label: order.status }
+                              : order.status === 'Laundry Completed' ||
+                                order.status === 'Ready for Collection' ||
+                                order.status === 'Collected / Delivered'
+                              ? { bg: '#dcfce7', color: '#166534', dot: '#16a34a', label: order.status }
+                              : { bg: '#eff6ff', color: '#1d4ed8', dot: '#2563eb', label: order.status };
+
                           return (
-                            <TableCell key={col.id} onClick={(e) => e.stopPropagation()}>
-                              <TextField
-                                select
+                            <TableCell key={col.id}>
+                              <Chip
                                 size="small"
-                                fullWidth
-                                aria-label={`Status of ${order.id}`}
-                                value={order.status}
-                                onChange={(e) => {
-                                  const next = e.target.value as OrderStatus;
-                                  const history = order.statusHistory?.length
-                                    ? order.statusHistory
-                                    : [{ status: order.status, at: order.time, note: 'Order created' }];
-                                  store.updateOrder(order.id, {
-                                    status: next,
-                                    statusHistory: [...history, { status: next, at: new Date().toLocaleString('en-IN'), note: `Moved to ${next}` }],
-                                  });
+                                icon={
+                                  <Box
+                                    component="span"
+                                    sx={{
+                                      width: 7,
+                                      height: 7,
+                                      borderRadius: '50%',
+                                      bgcolor: statusStyle.dot,
+                                      ml: '8px !important',
+                                      mr: '-2px !important',
+                                      flexShrink: 0,
+                                    }}
+                                  />
+                                }
+                                label={statusStyle.label}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActivityTab('history');
+                                  setActivityOrderId(order.id);
                                 }}
-                                sx={{ '& .MuiInputBase-root': { fontSize: '0.78rem', fontWeight: 600 } }}
-                              >
-                                {ORDER_STATUSES.map((s) => (
-                                  <MenuItem key={s} value={s} disabled={s !== order.status && !canTransitionToStatus(s, getOrderGarments(order)).allowed}>
-                                    {s}
-                                  </MenuItem>
-                                ))}
-                              </TextField>
-                              {pending > 0 && order.status !== 'Cancelled' && (
-                                <Typography variant="caption" color="warning.main" sx={{ fontSize: '0.68rem' }}>
-                                  {pending} garment(s) pending
-                                </Typography>
+                                sx={{
+                                  height: 24,
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  bgcolor: statusStyle.bg,
+                                  color: statusStyle.color,
+                                  borderRadius: 99,
+                                  cursor: 'pointer',
+                                  '&:hover': { filter: 'brightness(0.96)' },
+                                }}
+                              />
+                              {( (pending > 0 && order.status !== 'Yet to Update' && order.status !== 'Cancelled') || latestUpdate ) && (
+                                <Stack direction="row" spacing={0.5} sx={{ mt: 0.4, alignItems: 'center', flexWrap: 'nowrap' }}>
+                                  {pending > 0 && order.status !== 'Yet to Update' && order.status !== 'Cancelled' && (
+                                    <Typography variant="caption" color="text.secondary" noWrap sx={{ fontSize: '0.68rem' }}>
+                                      {pending} pending
+                                    </Typography>
+                                  )}
+                                  {latestUpdate && (
+                                    <Typography
+                                      component="button"
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setActivityTab('history');
+                                        setActivityOrderId(order.id);
+                                      }}
+                                      sx={{
+                                        border: 'none',
+                                        background: 'transparent',
+                                        p: 0,
+                                        cursor: 'pointer',
+                                        fontSize: '0.68rem',
+                                        fontWeight: 700,
+                                        color: '#1d4ed8',
+                                        whiteSpace: 'nowrap',
+                                        '&:hover': { textDecoration: 'underline' },
+                                      }}
+                                    >
+                                      {pending > 0 && order.status !== 'Yet to Update' && order.status !== 'Cancelled' ? '· ' : ''}
+                                      History ({historyList.length})
+                                    </Typography>
+                                  )}
+                                </Stack>
                               )}
                             </TableCell>
                           );
@@ -941,6 +1034,555 @@ export const OrdersListScreen: React.FC<OrdersListScreenProps> = ({
         onClose={() => setEditingOrder(null)}
         onSave={store.updateOrder}
       />
+
+      <Drawer
+        anchor="right"
+        open={Boolean(activityOrder)}
+        onClose={() => setActivityOrderId(null)}
+        slotProps={{
+          paper: {
+            sx: {
+              width: { xs: '100%', sm: 440 },
+              bgcolor: '#f8fafc',
+              display: 'flex',
+              flexDirection: 'column',
+              height: '100%',
+            },
+          },
+        }}
+      >
+        {activityOrder && (() => {
+          const historyEntries = activityOrder.statusHistory?.length
+            ? activityOrder.statusHistory
+            : [{ status: activityOrder.status, at: activityOrder.time, note: `New order placed (${activityOrder.customerType || 'Walk-in'})` }];
+          const latestAt = historyEntries[historyEntries.length - 1]?.at || activityOrder.time;
+          const totalGarments = activityOrder.cart.reduce((sum, c) => sum + (c.w ? 1 : c.qty), 0);
+          const initials = (activityOrder.person.name || 'W')
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((w) => w.charAt(0).toUpperCase())
+            .join('') || 'W';
+
+          return (
+            <>
+              {/* Sticky Header */}
+              <Box sx={{ px: 2.25, pt: 2, pb: 1.5, bgcolor: '#ffffff', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
+                <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5 }}>
+                  <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+                    <CheckCircleIcon sx={{ color: '#2563EB', fontSize: 30, flexShrink: 0 }} />
+                    <Box sx={{ minWidth: 0 }}>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
+                          Order #{activityOrder.id}
+                        </Typography>
+                        <Chip
+                          size="small"
+                          label={`• ${activityOrder.status}`}
+                          sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700, bgcolor: '#eff6ff', color: '#1d4ed8' }}
+                        />
+                      </Stack>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.35, flexWrap: 'wrap' }}>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, fontSize: '0.72rem' }}>
+                          <AccessTimeIcon sx={{ fontSize: 13 }} />
+                          {latestAt}
+                        </Typography>
+                      </Stack>
+                    </Box>
+                  </Stack>
+                  <IconButton size="small" aria-label="Close side panel" onClick={() => setActivityOrderId(null)}>
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+              </Box>
+
+              {/* Tabs */}
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', bgcolor: '#ffffff', borderBottom: '1px solid #e2e8f0', px: 1.5, flexShrink: 0 }}>
+                {[
+                  { id: 'details' as const, label: 'Details', icon: <DescriptionOutlinedIcon sx={{ fontSize: 16 }} /> },
+                  {
+                    id: 'history' as const,
+                    label: 'History',
+                    count: historyEntries.length,
+                    icon: <HistoryIcon sx={{ fontSize: 16 }} />,
+                  },
+                  { id: 'payment' as const, label: 'Payment', icon: <PaymentOutlinedIcon sx={{ fontSize: 16 }} /> },
+                ].map((t) => {
+                  const active = activityTab === t.id;
+                  return (
+                    <Button
+                      key={t.id}
+                      onClick={() => setActivityTab(t.id)}
+                      startIcon={t.icon}
+                      sx={{
+                        textTransform: 'none',
+                        fontWeight: active ? 700 : 600,
+                        fontSize: '0.8rem',
+                        color: active ? '#1d4ed8' : '#64748b',
+                        borderBottom: active ? '2px solid #1d4ed8' : '2px solid transparent',
+                        borderRadius: 0,
+                        py: 1.15,
+                        gap: 0.5,
+                      }}
+                    >
+                      <span>{t.label}</span>
+                      {'count' in t && t.count !== undefined && (
+                        <Box
+                          component="span"
+                          sx={{
+                            px: 0.7,
+                            py: 0.05,
+                            borderRadius: 99,
+                            bgcolor: active ? '#dbeafe' : '#f1f5f9',
+                            color: active ? '#1d4ed8' : '#475569',
+                            fontSize: '0.68rem',
+                            fontWeight: 800,
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          {t.count}
+                        </Box>
+                      )}
+                    </Button>
+                  );
+                })}
+              </Box>
+
+              {/* Scrollable Content */}
+              <Box
+                sx={{
+                  p: 2,
+                  flex: 1,
+                  minHeight: 0,
+                  overflowY: 'scroll',
+                  scrollbarWidth: 'thin',
+                  scrollbarColor: '#94a3b8 #f1f5f9',
+                  '&::-webkit-scrollbar': { width: 8 },
+                  '&::-webkit-scrollbar-track': { bgcolor: '#f1f5f9', borderRadius: 4 },
+                  '&::-webkit-scrollbar-thumb': { bgcolor: '#94a3b8', borderRadius: 4 },
+                  '&::-webkit-scrollbar-thumb:hover': { bgcolor: '#64748b' },
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 1.5,
+                }}
+              >
+                {activityTab === 'details' && (
+                  <>
+                    <Paper variant="outlined" sx={{ p: 1.75, borderRadius: 2.5, bgcolor: '#ffffff', borderColor: '#e2e8f0' }}>
+                      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', mb: 1.25 }}>
+                        <Box
+                          sx={{
+                            width: 38,
+                            height: 38,
+                            borderRadius: '50%',
+                            bgcolor: '#eff6ff',
+                            color: '#1d4ed8',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 800,
+                            fontSize: '0.85rem',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {initials}
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                            {activityOrder.person.name}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                            {activityOrder.person.phone || 'No mobile'}
+                          </Typography>
+                        </Box>
+                      </Stack>
+                      <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', useFlexGap: true }}>
+                        <Chip
+                          size="small"
+                          label={activityOrder.customerType || 'Walk-in'}
+                          variant="outlined"
+                          sx={{ height: 24, fontSize: '0.72rem', fontWeight: 600, bgcolor: '#f8fafc', borderColor: '#e2e8f0' }}
+                        />
+                        <Chip
+                          size="small"
+                          label={activityOrder.selectedAddressText || 'Counter Walk-In'}
+                          variant="outlined"
+                          sx={{ height: 24, fontSize: '0.72rem', fontWeight: 600, bgcolor: '#f8fafc', borderColor: '#e2e8f0' }}
+                        />
+                      </Stack>
+                    </Paper>
+
+                    <Paper variant="outlined" sx={{ p: 1.75, borderRadius: 2.5, bgcolor: '#ffffff', borderColor: '#e2e8f0' }}>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                          Items ({activityOrder.cart.length})
+                        </Typography>
+                        <Chip
+                          size="small"
+                          label={`${totalGarments} Garment${totalGarments === 1 ? '' : 's'}`}
+                          sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700, bgcolor: '#f1f5f9', color: '#475569' }}
+                        />
+                      </Stack>
+                      <Stack spacing={0.75}>
+                        {activityOrder.cart.map((c, idx) => (
+                          <Box
+                            key={`${c.name}-${idx}`}
+                            sx={{
+                              py: 0.75,
+                              borderTop: idx === 0 ? 'none' : '1px solid #f1f5f9',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 1,
+                            }}
+                          >
+                            <Typography variant="body2" noWrap sx={{ fontWeight: 700, color: '#0f172a', flex: 1, minWidth: 0 }}>
+                              {c.name}
+                            </Typography>
+                            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                                {c.w ? `${c.w}` : `${c.qty} pc`}
+                              </Typography>
+                              <Chip
+                                size="small"
+                                label={getServiceTitle(c.s)}
+                                variant="outlined"
+                                sx={{ height: 22, fontSize: '0.68rem', fontWeight: 600, bgcolor: '#f8fafc', borderColor: '#e2e8f0' }}
+                              />
+                            </Stack>
+                          </Box>
+                        ))}
+                      </Stack>
+                    </Paper>
+
+                    {activityOrder.notes && (
+                      <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2.5, bgcolor: '#ffffff', borderColor: '#e2e8f0' }}>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: '#334155' }}>
+                          Notes: {activityOrder.notes}
+                        </Typography>
+                      </Paper>
+                    )}
+                  </>
+                )}
+
+                {activityTab === 'history' && (
+                  <>
+                    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                        Activity History
+                      </Typography>
+                      <Chip
+                        size="small"
+                        label={`${historyEntries.length} event${historyEntries.length === 1 ? '' : 's'}`}
+                        sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700, bgcolor: '#f1f5f9', color: '#475569' }}
+                      />
+                    </Stack>
+
+                    <Stack spacing={1.5}>
+                      {[...historyEntries].reverse().map((entry, idx, arr) => {
+                        const isServiceUpdate = entry.note?.startsWith('Service Updated');
+                        const isMoved = entry.note?.startsWith('Moved to');
+                        const title = isServiceUpdate
+                          ? 'Service Updated'
+                          : isMoved
+                          ? entry.status
+                          : 'Order Received';
+                        const detail = isServiceUpdate
+                          ? entry.note?.replace(/^Service Updated\s*·\s*/, '')
+                          : entry.note || entry.status;
+                        return (
+                          <Box key={`${entry.at}-${idx}`} sx={{ display: 'flex', gap: 1.25 }}>
+                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', pt: 0.4 }}>
+                              <Box
+                                sx={{
+                                  width: 24,
+                                  height: 24,
+                                  borderRadius: '50%',
+                                  bgcolor: isServiceUpdate ? '#fef3c7' : '#dcfce7',
+                                  color: isServiceUpdate ? '#d97706' : '#16a34a',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {isServiceUpdate ? <AutorenewIcon sx={{ fontSize: 14 }} /> : <CheckIcon sx={{ fontSize: 14 }} />}
+                              </Box>
+                              {idx < arr.length - 1 && (
+                                <Box sx={{ width: 2, flex: 1, minHeight: 20, bgcolor: '#e2e8f0', mt: 0.5 }} />
+                              )}
+                            </Box>
+                            <Box sx={{ flex: 1, minWidth: 0 }}>
+                              <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 0.75 }}>
+                                <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                                  <Typography variant="body2" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                                    {title}
+                                  </Typography>
+                                  {isServiceUpdate && (
+                                    <Chip
+                                      size="small"
+                                      label={`${activityOrder.cart.length} items`}
+                                      sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, bgcolor: '#fef3c7', color: '#b45309' }}
+                                    />
+                                  )}
+                                </Stack>
+                                {isServiceUpdate && (
+                                  <Button
+                                    size="small"
+                                    onClick={() => {
+                                      const key = `${activityOrder.id}-${entry.at}-${idx}`;
+                                      setExpandedHistoryKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+                                    }}
+                                    sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.72rem', minWidth: 0, px: 0.75, py: 0.15 }}
+                                  >
+                                    {expandedHistoryKeys[`${activityOrder.id}-${entry.at}-${idx}`] ? 'Hide ▲' : 'Expand ▼'}
+                                  </Button>
+                                )}
+                              </Stack>
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+                                {entry.at}
+                              </Typography>
+
+                              {isServiceUpdate ? (
+                                expandedHistoryKeys[`${activityOrder.id}-${entry.at}-${idx}`] ? (
+                                <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 2, bgcolor: '#ffffff', borderColor: '#e2e8f0' }}>
+                                  <Stack spacing={0.6}>
+                                    {activityOrder.cart.map((c, cIdx) => (
+                                      <Box
+                                        key={`${c.name}-${cIdx}`}
+                                        sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75 }}
+                                      >
+                                        <Typography variant="caption" noWrap sx={{ fontWeight: 700, color: '#0f172a', flex: 1 }}>
+                                          {c.name}
+                                        </Typography>
+                                        <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
+                                          {c.w ? c.w : `${c.qty} pc`}
+                                        </Typography>
+                                        <Chip
+                                          size="small"
+                                          label={getServiceTitle(c.s)}
+                                          variant="outlined"
+                                          sx={{ height: 18, fontSize: '0.62rem', bgcolor: '#f8fafc', borderColor: '#e2e8f0' }}
+                                        />
+                                        <Chip
+                                          size="small"
+                                          label="• Updated"
+                                          sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700, bgcolor: '#dcfce7', color: '#166534' }}
+                                        />
+                                      </Box>
+                                    ))}
+                                  </Stack>
+                                  {detail && (
+                                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, pt: 0.75, borderTop: '1px solid #f1f5f9', fontSize: '0.68rem' }}>
+                                      Audit: {detail}
+                                    </Typography>
+                                  )}
+                                </Paper>
+                                ) : null
+                              ) : (
+                                detail && (
+                                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                    {detail}
+                                  </Typography>
+                                )
+                              )}
+                            </Box>
+                          </Box>
+                        );
+                      })}
+                    </Stack>
+                  </>
+                )}
+
+                {activityTab === 'payment' && (
+                  <>
+                    <Paper
+                      variant="outlined"
+                      sx={{
+                        p: 1.75,
+                        borderRadius: 2.5,
+                        bgcolor: activityOrder.payment === 'Paid' ? '#f0fdf4' : '#fef2f2',
+                        borderColor: activityOrder.payment === 'Paid' ? '#bbf7d0' : '#fecaca',
+                      }}
+                    >
+                      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                        <Box>
+                          <Chip
+                            size="small"
+                            label={`• ${activityOrder.payment} · ${activityOrder.method}`}
+                            sx={{
+                              height: 22,
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              bgcolor: '#ffffff',
+                              color: activityOrder.payment === 'Paid' ? '#166534' : '#b91c1c',
+                              mb: 0.75,
+                            }}
+                          />
+                          <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                            Total {activityOrder.payment === 'Paid' ? 'Paid' : 'Due'}: {formatMoney(activityOrder.due, currencySymbol)}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            Payment Method: {activityOrder.method}
+                          </Typography>
+                        </Box>
+                        <Chip
+                          size="small"
+                          label={activityOrder.payment === 'Paid' ? 'Settled' : 'Due Today'}
+                          sx={{
+                            height: 22,
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            bgcolor: activityOrder.payment === 'Paid' ? '#dcfce7' : '#fee2e2',
+                            color: activityOrder.payment === 'Paid' ? '#166534' : '#b91c1c',
+                          }}
+                        />
+                      </Stack>
+                    </Paper>
+
+                    <Paper variant="outlined" sx={{ p: 1.75, borderRadius: 2.5, bgcolor: '#ffffff', borderColor: '#e2e8f0', display: 'flex', flexDirection: 'column', gap: 0.85 }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a', mb: 0.25 }}>
+                        Bill Summary
+                      </Typography>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+                        <Typography variant="caption" color="text.secondary">Subtotal ({totalGarments} garments)</Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 700 }}>{formatMoney(activityOrder.subtotal, currencySymbol)}</Typography>
+                      </Stack>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+                        <Typography variant="caption" color="text.secondary">Taxes (GST {activityOrder.gstPercent ?? 0}%)</Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 700 }}>{formatMoney(0, currencySymbol)}</Typography>
+                      </Stack>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+                        <Typography variant="caption" color="text.secondary">Discount</Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: '#16a34a' }}>- {formatMoney(activityOrder.off, currencySymbol)}</Typography>
+                      </Stack>
+                      <Box sx={{ borderTop: '1px solid #f1f5f9', my: 0.25 }} />
+                      <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+                        <Typography variant="body2" sx={{ fontWeight: 800 }}>Total Amount</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 800 }}>{formatMoney(activityOrder.due, currencySymbol)}</Typography>
+                      </Stack>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+                        <Typography variant="caption" color="text.secondary">Amount Paid</Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                          {activityOrder.payment === 'Paid' ? formatMoney(activityOrder.due, currencySymbol) : formatMoney(0, currencySymbol)}
+                        </Typography>
+                      </Stack>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: activityOrder.payment === 'Paid' ? '#16a34a' : '#dc2626' }}>
+                          Balance Due
+                        </Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 800, color: activityOrder.payment === 'Paid' ? '#16a34a' : '#dc2626' }}>
+                          {activityOrder.payment === 'Paid' ? formatMoney(0, currencySymbol) : formatMoney(activityOrder.due, currencySymbol)}
+                        </Typography>
+                      </Stack>
+                    </Paper>
+
+                    <Paper variant="outlined" sx={{ p: 1.75, borderRadius: 2.5, bgcolor: '#ffffff', borderColor: '#e2e8f0', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                        Payment Timeline
+                      </Typography>
+                      <Box>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: '#0f172a', display: 'block' }}>
+                          {activityOrder.time} · Invoice Generated
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {formatMoney(activityOrder.due, currencySymbol)} {activityOrder.payment} · Billed by {activityOrder.assignedDriver || 'Counter Staff'}
+                        </Typography>
+                      </Box>
+                      <Box>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: '#0f172a', display: 'block' }}>
+                          {activityOrder.time} · Order Tagged
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Garment Tag #{activityOrder.id}-G001 created
+                        </Typography>
+                      </Box>
+                    </Paper>
+                  </>
+                )}
+              </Box>
+
+              {/* Sticky Footer */}
+              <Box sx={{ p: 2, bgcolor: '#ffffff', borderTop: '1px solid #e2e8f0', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {activityTab === 'payment' ? (
+                  <>
+                    {activityOrder.payment !== 'Paid' && (
+                      <Button
+                        fullWidth
+                        variant="contained"
+                        startIcon={<PaymentOutlinedIcon />}
+                        onClick={() => store.updateOrder(activityOrder.id, { payment: 'Paid' })}
+                        sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, bgcolor: '#2563EB', py: 1 }}
+                      >
+                        Collect Payment ({formatMoney(activityOrder.due, currencySymbol)})
+                      </Button>
+                    )}
+                    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<PrintIcon fontSize="small" />}
+                        onClick={() => {
+                          setSelectedOrderId(activityOrder.id);
+                          setActivityOrderId(null);
+                        }}
+                        sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, borderColor: '#cbd5e1', color: '#334155' }}
+                      >
+                        Print Receipt
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<WhatsAppIcon fontSize="small" sx={{ color: '#16a34a' }} />}
+                        onClick={() => {
+                          setSelectedOrderId(activityOrder.id);
+                          setActivityOrderId(null);
+                        }}
+                        sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, borderColor: '#cbd5e1', color: '#334155' }}
+                      >
+                        Share Bill
+                      </Button>
+                    </Box>
+                    <Button
+                      size="small"
+                      endIcon={<ArrowForwardIcon fontSize="small" />}
+                      onClick={() => {
+                        setSelectedOrderId(activityOrder.id);
+                        setActivityOrderId(null);
+                      }}
+                      sx={{ textTransform: 'none', fontWeight: 700, color: '#334155' }}
+                    >
+                      Open Full Order Details
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                        Total: {formatMoney(activityOrder.due, currencySymbol)}
+                      </Typography>
+                      <Typography variant="caption" sx={{ fontWeight: 700, color: activityOrder.payment === 'Paid' ? '#16a34a' : '#dc2626' }}>
+                        • {activityOrder.payment} · {activityOrder.method}
+                      </Typography>
+                    </Stack>
+                    <Button
+                      fullWidth
+                      variant="contained"
+                      endIcon={<ArrowForwardIcon />}
+                      onClick={() => {
+                        setSelectedOrderId(activityOrder.id);
+                        setActivityOrderId(null);
+                      }}
+                      sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, bgcolor: '#2563EB', py: 1 }}
+                    >
+                      Open Full Order Details
+                    </Button>
+                  </>
+                )}
+              </Box>
+            </>
+          );
+        })()}
+      </Drawer>
     </Box>
   );
 };

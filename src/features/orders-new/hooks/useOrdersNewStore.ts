@@ -16,6 +16,7 @@ import { buildInitialGarments } from '../utils/laundryWorkflow';
 import {
   calculateLinesTotal,
   createDefaultRates,
+  getServiceTitle,
   normalizeRateBook,
   roundAmount,
   updateOrderInList,
@@ -136,6 +137,7 @@ export interface OrdersNewStore {
   deleteCustomer: (phone: string) => void;
   applyDiscount: (amount: number) => void;
   loadedOrderMeta: LoadedOrderMeta | null;
+  editingOrderId: string | null;
   clearLoadedOrderMeta: () => void;
   loadOrderIntoPos: (order: PosOrder) => void;
   placeOrder: (payload: CheckoutPayload) => PosOrder;
@@ -152,9 +154,60 @@ export function useOrdersNewStore(): OrdersNewStore {
   const [express, setExpress] = useState<boolean>(false);
   const [editingLine, setEditingLine] = useState<PosCartLine | null>(null);
   const [editRevision, setEditRevision] = useState<number>(0);
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
 
   // Temporary frontend-only persisted state (isolated from backend APIs)
   const [orders, setOrders] = useLocalStorageState<PosOrder[]>('orders', []);
+
+  useEffect(() => {
+    const seen = new Map<string, number>();
+    let hasDuplicates = false;
+    for (const o of orders) {
+      const phone = o.person?.phone?.trim();
+      if (!phone || o.status === 'Cancelled') continue;
+      const key = `${phone}::${o.day}`;
+      if (seen.has(key)) {
+        hasDuplicates = true;
+        break;
+      }
+      seen.set(key, 1);
+    }
+    if (!hasDuplicates) return;
+
+    const mergedIdxByKey = new Map<string, number>();
+    const result: PosOrder[] = [];
+    for (const o of orders) {
+      const phone = o.person?.phone?.trim();
+      if (!phone || o.status === 'Cancelled') {
+        result.push(o);
+        continue;
+      }
+      const key = `${phone}::${o.day}`;
+      const existingIdx = mergedIdxByKey.get(key);
+      if (existingIdx === undefined) {
+        mergedIdxByKey.set(key, result.length);
+        result.push(o);
+      } else {
+        const existing = result[existingIdx];
+        const existingHist = existing.statusHistory?.length
+          ? existing.statusHistory
+          : [{ status: existing.status, at: existing.time, note: `New order placed (${existing.customerType || 'Walk-in'})` }];
+        const olderHist = o.statusHistory?.length
+          ? o.statusHistory
+          : [{ status: o.status, at: o.time, note: `New order placed (${o.customerType || 'Walk-in'})` }];
+        const mergedHist = [
+          ...olderHist,
+          ...existingHist.map((h, i) =>
+            i === 0 && h.note?.startsWith('New order')
+              ? { ...h, note: `Service Updated · ${existing.cart.map((c) => `${c.name} (${c.qty} pcs)`).join(', ')}` }
+              : h
+          ),
+        ];
+        result[existingIdx] = { ...existing, statusHistory: mergedHist };
+      }
+    }
+    setOrders(result);
+  }, [orders, setOrders]);
   const [customers, setCustomers] = useLocalStorageState<PosCustomer[]>('customers', []);
   const [customItems, setCustomItems] = useLocalStorageState<CustomCatalogItem[]>(
     'custom_items',
@@ -221,6 +274,7 @@ export function useOrdersNewStore(): OrdersNewStore {
   const clearCartAndCustomer = useCallback(() => {
     setEditingLine(null);
     setEditRevision((n) => n + 1);
+    setEditingOrderId(null);
     setCart([]);
     setDiscount(0);
     setSelectedCustomerPhone('');
@@ -438,6 +492,7 @@ export function useOrdersNewStore(): OrdersNewStore {
         return { ...c, ...(clonedPieces ? { pieces: clonedPieces } : {}) };
       });
       setCart(hydratedCart);
+      setEditingOrderId(order.id);
       selectCustomerForOrder(
         order.person,
         order.customerType,
@@ -465,10 +520,10 @@ export function useOrdersNewStore(): OrdersNewStore {
   const placeOrder = useCallback(
     (payload: CheckoutPayload): PosOrder => {
       const now = new Date();
+      const nowStr = now.toLocaleString('en-IN');
       const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
         .toISOString()
         .slice(0, 10);
-      const id = `ORD${String(orders.length + 1).padStart(5, '0')}`;
       const pieceNotes = cart.flatMap((line) =>
         (line.pieces ?? [])
           .map((p, idx) =>
@@ -482,6 +537,72 @@ export function useOrdersNewStore(): OrdersNewStore {
       );
       const combinedNotes =
         Array.from(new Set([payload.notes?.trim(), ...pieceNotes].filter(Boolean))).join(' · ') || undefined;
+
+      const serviceCounts = new Map<string, number>();
+      let totalPiecesCount = 0;
+      cart.forEach((line) => {
+        const svc = getServiceTitle(line.s);
+        const count = line.w ? Math.max(1, Object.values(line.extra ?? {}).reduce((a, b) => a + b, 0) || 1) : line.qty;
+        serviceCounts.set(svc, (serviceCounts.get(svc) ?? 0) + count);
+        totalPiecesCount += count;
+      });
+      const serviceSummary = `${Array.from(serviceCounts.entries())
+        .map(([svc, count]) => `${svc} (${count} pcs)`)
+        .join(', ')} total = ${totalPiecesCount} pcs`;
+
+      const existingOrder = editingOrderId ? orders.find((o) => o.id === editingOrderId) : undefined;
+      if (existingOrder) {
+        const prevHistory = existingOrder.statusHistory?.length
+          ? existingOrder.statusHistory
+          : [{ status: existingOrder.status, at: existingOrder.time, note: `New order placed (${existingOrder.customerType || 'Walk-in'})` }];
+        const updatedOrder: PosOrder = {
+          ...existingOrder,
+          person: payload.customerOverride ?? selectedCustomer,
+          customerType: payload.customerType,
+          selectedAddressLabel: payload.selectedAddressLabel || selectedAddressLabel || undefined,
+          selectedAddressText: payload.selectedAddressText || selectedAddressText || undefined,
+          pickupDate:
+            payload.customerType === 'On-Call'
+              ? payload.pickupDate || pickupDate || undefined
+              : undefined,
+          pickupTime:
+            payload.customerType === 'On-Call'
+              ? payload.pickupTime || pickupTime || undefined
+              : undefined,
+          assignedDriver: payload.assignedDriver?.trim() || existingOrder.assignedDriver || undefined,
+          cart: [...cart],
+          subtotal,
+          off: appliedDiscount,
+          due: totalDue,
+          payment: payload.payment,
+          method: payload.method,
+          delivery: payload.delivery || undefined,
+          notes: combinedNotes,
+          garments: buildInitialGarments(existingOrder.id, cart),
+          history: [
+            ...(existingOrder.history ?? []),
+            `${nowStr}: Service Updated (${serviceSummary})`,
+          ],
+          statusHistory: [
+            ...prevHistory,
+            {
+              status: existingOrder.status,
+              at: nowStr,
+              note: `Service Updated · ${serviceSummary}`,
+            },
+          ],
+        };
+        setOrders((prev) => prev.map((o) => (o.id === existingOrder.id ? updatedOrder : o)));
+        clearCartAndCustomer();
+        return updatedOrder;
+      }
+
+      const nextSeq =
+        orders.reduce((max, o) => {
+          const m = /^ORD(\d+)$/.exec(o.id);
+          return m ? Math.max(max, Number(m[1])) : max;
+        }, 0) + 1;
+      const id = `ORD${String(nextSeq).padStart(5, '0')}`;
       const newOrder: PosOrder = {
         id,
         person: payload.customerOverride ?? selectedCustomer,
@@ -506,19 +627,19 @@ export function useOrdersNewStore(): OrdersNewStore {
         delivery: payload.delivery || undefined,
         notes: combinedNotes,
         status: ORDER_STATUSES[0],
-        time: now.toLocaleString('en-IN'),
+        time: nowStr,
         day: today,
-        history: [`${now.toLocaleString('en-IN')}: Order created (${ORDER_STATUSES[0]})`],
+        history: [`${nowStr}: Order created (${ORDER_STATUSES[0]})`],
         garments: buildInitialGarments(id, cart),
         statusHistory: [
           {
             status: ORDER_STATUSES[0],
-            at: now.toLocaleString('en-IN'),
-            note: 'New order received',
+            at: nowStr,
+            note: `New order placed (${payload.customerType || 'Walk-in'})`,
           },
         ],
       };
-      setOrders([newOrder, ...orders]);
+      setOrders((prev) => [newOrder, ...prev]);
       clearCartAndCustomer();
       return newOrder;
     },
@@ -526,6 +647,7 @@ export function useOrdersNewStore(): OrdersNewStore {
       appliedDiscount,
       cart,
       clearCartAndCustomer,
+      editingOrderId,
       orders,
       pickupDate,
       pickupTime,
@@ -612,6 +734,7 @@ export function useOrdersNewStore(): OrdersNewStore {
     deleteCustomer,
     applyDiscount,
     loadedOrderMeta,
+    editingOrderId,
     clearLoadedOrderMeta,
     loadOrderIntoPos,
     placeOrder,

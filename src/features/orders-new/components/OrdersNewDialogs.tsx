@@ -26,11 +26,13 @@ import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternate
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined';
+import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CheckroomIcon from '@mui/icons-material/Checkroom';
 import CloseIcon from '@mui/icons-material/Close';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
 import PaymentOutlinedIcon from '@mui/icons-material/PaymentOutlined';
@@ -240,13 +242,15 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
     });
   };
 
-  const handleSubmit = (e: React.FormEvent): void => {
-    e.preventDefault();
-    const trimmedPrice = price.trim();
-    const numPrice = trimmedPrice === '' ? 0 : Number(trimmedPrice);
+  const [addedNotice, setAddedNotice] = useState('');
+
+  const submitCustomItems = (closeAfter: boolean): boolean => {
+    setError('');
+    setAddedNotice('');
+    const numPrice = price.trim() === '' ? 0 : Number(price);
     if (!Number.isFinite(numPrice) || numPrice < 0 || numPrice > 999999) {
-      setError('Enter a valid price between 0 and 999,999 (or leave blank).');
-      return;
+      setError('Price must be 0 or greater.');
+      return false;
     }
     const pool = [
       ...uploadedItems,
@@ -262,7 +266,7 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
 
     if (chosen.length === 0) {
       setError('Select at least one garment image.');
-      return;
+      return false;
     }
 
     const trimmed = name.trim();
@@ -270,15 +274,21 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
       const finalName = trimmed || chosen[0].label;
       if (!finalName || finalName.length > 48) {
         setError('Enter an item name (1–48 characters).');
-        return;
+        return false;
       }
       if (onAddMany) {
         onAddMany([{ name: finalName, price: roundAmount(numPrice), photo: chosen[0].photo, allServices: showInAllTabs }]);
       } else {
         onAdd(finalName, roundAmount(numPrice), chosen[0].photo, showInAllTabs);
       }
-      onClose();
-      return;
+      if (closeAfter) {
+        onClose();
+      } else {
+        setName('');
+        setPrice('');
+        setAddedNotice(`Added "${finalName}" to order.`);
+      }
+      return true;
     }
 
     const itemsToAdd = chosen.map((item) => ({
@@ -292,83 +302,155 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
     } else {
       itemsToAdd.forEach((it) => onAdd(it.name, it.price, it.photo, it.allServices));
     }
-    onClose();
+    if (closeAfter) {
+      onClose();
+    } else {
+      setName('');
+      setPrice('');
+      setAddedNotice(`Added ${itemsToAdd.length} items to order.`);
+    }
+    return true;
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitCustomItems(true);
   };
 
   return (
-    <DialogFrame open={open} title="Custom item" onClose={onClose} maxWidth="sm">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="sm"
+      fullWidth
+      slotProps={{
+        paper: {
+          sx: { borderRadius: 3, overflow: 'hidden', bgcolor: '#ffffff' },
+        },
+      }}
+    >
       <Box component="form" onSubmit={handleSubmit}>
-        <DialogContent>
-          <Stack spacing={2}>
-            <Typography variant="body2" color="text.secondary">
-              {getServiceTitle(serviceIndex)} · custom piece with garment image (multi-select supported)
-            </Typography>
+        <DialogTitle
+          sx={{
+            px: 2.5,
+            py: 1.75,
+            borderBottom: '1px solid #e2e8f0',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+          }}
+        >
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+            <Box
+              sx={{
+                width: 38,
+                height: 38,
+                borderRadius: 2,
+                bgcolor: '#eff6ff',
+                color: '#1d4ed8',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <CheckroomIcon fontSize="small" />
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.25 }}>
+                Add Custom Item
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                {getServiceTitle(serviceIndex)} · Add custom pieces with garment images (multi-select supported)
+              </Typography>
+            </Box>
+          </Stack>
+          <IconButton size="small" aria-label="Close" onClick={onClose}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+
+        <DialogContent sx={{ px: 2.5, py: 2 }}>
+          <Stack spacing={1.75}>
             {error && <Alert severity="error">{error}</Alert>}
-            <Grid container spacing={1.5}>
-              <Grid size={{ xs: 12, sm: 7 }}>
+            {addedNotice && <Alert severity="success">{addedNotice}</Alert>}
+            <Grid container spacing={1.25} sx={{ alignItems: 'flex-end' }}>
+              <Grid size={{ xs: 12, sm: 5 }}>
+                <Typography variant="caption" sx={{ fontWeight: 700, color: '#334155', display: 'block', mb: 0.5 }}>
+                  {selectedIds.length > 1 ? 'Name prefix (optional)' : 'Item name *'}
+                </Typography>
                 <TextField
-                  label={selectedIds.length > 1 ? 'Name prefix (optional)' : 'Item name'}
                   required={selectedIds.length <= 1}
                   fullWidth
                   size="small"
-                  placeholder={selectedIds.length > 1 ? `${selectedIds.length} items selected (uses garment names)` : ''}
+                  placeholder={selectedIds.length > 1 ? `${selectedIds.length} items selected (uses garment names)` : 'e.g., Silk Saree, Blazer'}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   slotProps={{ htmlInput: { maxLength: 48 } }}
                 />
               </Grid>
-              <Grid size={{ xs: 12, sm: 5 }}>
+              <Grid size={{ xs: 8, sm: 5 }}>
+                <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 0.5 }}>
+                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#334155' }}>
+                    Price per piece ({currencySymbol})
+                  </Typography>
+                  <Chip
+                    size="small"
+                    label="Optional"
+                    sx={{ height: 18, fontSize: '0.65rem', fontWeight: 600, bgcolor: '#f1f5f9', color: '#64748b' }}
+                  />
+                </Stack>
                 <TextField
-                  label={`Price per piece (${currencySymbol}) (optional)`}
                   type="number"
                   fullWidth
                   size="small"
-                  placeholder="0"
+                  placeholder="0.00"
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                   slotProps={{ htmlInput: { min: 0, max: 999999, step: 0.01 } }}
                 />
               </Grid>
+              <Grid size={{ xs: 4, sm: 2 }}>
+                <Button
+                  type="button"
+                  fullWidth
+                  variant="contained"
+                  onClick={() => submitCustomItems(false)}
+                  sx={{
+                    height: 40,
+                    textTransform: 'none',
+                    fontWeight: 700,
+                    borderRadius: 1.75,
+                    bgcolor: '#1a56db',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  + Add
+                </Button>
+              </Grid>
             </Grid>
 
             <Box>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 0.75 }}>
+                <Typography variant="caption" fontWeight={800} sx={{ color: '#0f172a' }}>
+                  Select Garment Image ({allGalleryItems.length})
+                </Typography>
+                <Chip
+                  size="small"
+                  label={`${selectedIds.length} selected`}
+                  sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700, bgcolor: '#eff6ff', color: '#1d4ed8' }}
+                />
+              </Stack>
+
               <Stack
                 direction={{ xs: 'column', sm: 'row' }}
                 spacing={1}
-                sx={{
-                  mb: 1.25,
-                  justifyContent: 'space-between',
-                  alignItems: { xs: 'stretch', sm: 'center' },
-                }}
+                sx={{ mb: 1.25, alignItems: { xs: 'stretch', sm: 'center' } }}
               >
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography variant="caption" fontWeight={700} color="text.secondary">
-                    SELECT GARMENT IMAGE ({allGalleryItems.length}) · {selectedIds.length} SELECTED
-                  </Typography>
-                  <Button
-                    component="label"
-                    size="small"
-                    variant="outlined"
-                    startIcon={<AddPhotoAlternateOutlinedIcon fontSize="small" />}
-                    sx={{ borderRadius: 99, textTransform: 'none', fontWeight: 700, py: 0.25, px: 1.25 }}
-                  >
-                    Upload image
-                    <input hidden type="file" accept="image/*" multiple onChange={handleUploadImages} />
-                  </Button>
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      const visibleIds = allGalleryItems.map((i) => i.id);
-                      const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
-                      setSelectedIds(allSelected ? [visibleIds[0] ?? 'base-0'] : Array.from(new Set([...selectedIds, ...visibleIds])));
-                    }}
-                    sx={{ textTransform: 'none', fontWeight: 700, py: 0.25, px: 1, minWidth: 0 }}
-                  >
-                    {allGalleryItems.length > 0 && allGalleryItems.every((i) => selectedIds.includes(i.id)) ? 'Clear' : 'Select all'}
-                  </Button>
-                </Stack>
                 <TextField
                   size="small"
+                  fullWidth
                   placeholder="Filter images..."
                   value={imageFilter}
                   onChange={(e) => setImageFilter(e.target.value)}
@@ -384,23 +466,47 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
                     },
                   }}
                   sx={{
-                    width: { xs: '100%', sm: 185 },
+                    flex: 1,
                     '& .MuiOutlinedInput-root': {
-                      height: 34,
-                      borderRadius: 1.5,
+                      height: 36,
+                      borderRadius: 1.75,
                       bgcolor: '#ffffff',
                     },
                     '&&& input.MuiInputBase-input': {
                       border: 'none !important',
                       background: 'transparent !important',
                       boxShadow: 'none !important',
-                      height: '34px !important',
-                      minHeight: '34px !important',
+                      height: '36px !important',
+                      minHeight: '36px !important',
                       px: '0 !important',
                       fontSize: '0.84rem !important',
                     },
                   }}
                 />
+                <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                  <Button
+                    component="label"
+                    size="small"
+                    variant="outlined"
+                    startIcon={<AddPhotoAlternateOutlinedIcon fontSize="small" />}
+                    sx={{ borderRadius: 1.75, textTransform: 'none', fontWeight: 700, py: 0.65, px: 1.5, borderColor: '#cbd5e1', color: '#334155' }}
+                  >
+                    Upload image
+                    <input hidden type="file" accept="image/*" multiple onChange={handleUploadImages} />
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => {
+                      const visibleIds = allGalleryItems.map((i) => i.id);
+                      const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+                      setSelectedIds(allSelected ? [visibleIds[0] ?? 'base-0'] : Array.from(new Set([...selectedIds, ...visibleIds])));
+                    }}
+                    sx={{ borderRadius: 1.75, textTransform: 'none', fontWeight: 700, py: 0.65, px: 1.5, borderColor: '#cbd5e1', color: '#334155' }}
+                  >
+                    {allGalleryItems.length > 0 && allGalleryItems.every((i) => selectedIds.includes(i.id)) ? 'Clear' : 'Select all'}
+                  </Button>
+                </Stack>
               </Stack>
 
               <Paper
@@ -477,33 +583,67 @@ export const CustomItemDialog: React.FC<CustomItemDialogProps> = ({
                   })}
                 </Grid>
               </Paper>
-
-              <FormControlLabel
-                sx={{ mt: 1 }}
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={showInAllTabs}
-                    onChange={(e) => setShowInAllTabs(e.target.checked)}
-                  />
-                }
-                label={
-                  <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                    Show added item(s) across all service & category tabs
-                  </Typography>
-                }
-              />
             </Box>
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained">
-            {selectedIds.length > 1 ? `Add ${selectedIds.length} items to order` : 'Add to order'}
-          </Button>
+        <DialogActions
+          sx={{
+            px: 2.5,
+            py: 1.5,
+            borderTop: '1px solid #e2e8f0',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
+        >
+          <FormControlLabel
+            sx={{ m: 0 }}
+            control={
+              <Checkbox
+                size="small"
+                checked={showInAllTabs}
+                onChange={(e) => setShowInAllTabs(e.target.checked)}
+              />
+            }
+            label={
+              <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                Show added item(s) across all service &amp; category tabs
+              </Typography>
+            }
+          />
+          <Stack direction="row" spacing={1}>
+            <Button
+              variant="outlined"
+              onClick={onClose}
+              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 1.75, borderColor: '#cbd5e1', color: '#334155' }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 1.75, bgcolor: '#1a56db', gap: 1 }}
+            >
+              <span>Add to order</span>
+              <Box
+                component="span"
+                sx={{
+                  px: 0.85,
+                  py: 0.1,
+                  borderRadius: 99,
+                  bgcolor: 'rgba(255,255,255,0.22)',
+                  fontSize: '0.72rem',
+                  fontWeight: 800,
+                  lineHeight: 1.4,
+                }}
+              >
+                {selectedIds.length}
+              </Box>
+            </Button>
+          </Stack>
         </DialogActions>
       </Box>
-    </DialogFrame>
+    </Dialog>
   );
 };
 
@@ -1682,14 +1822,14 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
     >
       <DialogTitle
         sx={{
-          bgcolor: '#1565C0',
+          bgcolor: '#2563EB',
           color: '#ffffff !important',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 1.5,
           px: 2.5,
-          py: 1.35,
+          py: 1.5,
         }}
       >
         <Stack direction="row" spacing={1} alignItems="center" sx={{ color: '#ffffff', minWidth: 0 }}>
@@ -1703,28 +1843,55 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
           >
             Edit Order · {order.id}
           </Typography>
+          <Chip
+            size="small"
+            label="Order ID"
+            sx={{
+              height: 20,
+              fontSize: '0.66rem',
+              fontWeight: 700,
+              bgcolor: 'rgba(255,255,255,0.2)',
+              color: '#ffffff',
+            }}
+          />
         </Stack>
         <IconButton
           size="small"
           aria-label="Close"
           onClick={onClose}
-          sx={{ color: '#ffffff', '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.14)' } }}
+          sx={{ color: '#ffffff', bgcolor: 'rgba(255,255,255,0.14)', '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.24)' } }}
         >
           <CloseIcon fontSize="small" />
         </IconButton>
       </DialogTitle>
 
-      <Box component="form" onSubmit={handleSubmit}>
-        <DialogContent sx={{ pt: '14px !important', pb: 2, px: 2.5 }}>
+      <Box
+        component="form"
+        onSubmit={handleSubmit}
+        sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+      >
+        <DialogContent
+          sx={{
+            p: '20px !important',
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'scroll',
+            scrollbarWidth: 'thin',
+            scrollbarColor: '#94a3b8 #f1f5f9',
+            '&::-webkit-scrollbar': { width: 8 },
+            '&::-webkit-scrollbar-track': { bgcolor: '#f1f5f9', borderRadius: 4 },
+            '&::-webkit-scrollbar-thumb': { bgcolor: '#94a3b8', borderRadius: 4 },
+            '&::-webkit-scrollbar-thumb:hover': { bgcolor: '#64748b' },
+          }}
+        >
           <Stack spacing={2}>
             <Paper
               variant="outlined"
               sx={{
-                px: 1.75,
-                py: 1.15,
+                p: 1.75,
                 borderRadius: 2,
-                bgcolor: '#f1f6fd',
-                borderColor: '#dbeafe',
+                bgcolor: '#F8FAFC',
+                borderColor: '#E2E8F0',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -1735,55 +1902,81 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
               <Stack direction="row" spacing={1.25} alignItems="center">
                 <Box
                   sx={{
-                    width: 34,
-                    height: 34,
+                    width: 36,
+                    height: 36,
                     borderRadius: '50%',
-                    bgcolor: '#dbeafe',
-                    color: '#1565C0',
+                    bgcolor: '#DBEAFE',
+                    color: '#1D4ED8',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    fontWeight: 800,
+                    fontSize: '0.9rem',
                     flexShrink: 0,
                   }}
                 >
-                  <PersonIcon fontSize="small" />
+                  {(order.person.name || 'W').charAt(0).toUpperCase()}
                 </Box>
                 <Box>
-                  <Typography variant="body2" fontWeight={700} sx={{ lineHeight: 1.25 }}>
-                    {order.person.name} · {order.person.phone}
+                  <Typography variant="body2" fontWeight={700} sx={{ lineHeight: 1.25, color: '#0F172A' }}>
+                    {order.person.name}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {order.time}
-                  </Typography>
+                  <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 0.25, flexWrap: 'wrap' }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4 }}>
+                      <PhoneInTalkOutlinedIcon sx={{ fontSize: 13 }} />
+                      {order.person.phone || 'No mobile'}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4 }}>
+                      <CalendarTodayOutlinedIcon sx={{ fontSize: 12 }} />
+                      {order.time}
+                    </Typography>
+                  </Stack>
                 </Box>
               </Stack>
               <Chip
-                label={`${order.cart.length} item${order.cart.length === 1 ? '' : 's'}`}
+                icon={<Inventory2OutlinedIcon sx={{ fontSize: '14px !important', color: '#1D4ED8 !important' }} />}
+                label={`${order.cart.length} Item${order.cart.length === 1 ? '' : 's'}`}
                 size="small"
-                color="primary"
-                variant="outlined"
-                sx={{ fontWeight: 700, bgcolor: '#ffffff' }}
+                sx={{ fontWeight: 700, bgcolor: '#DBEAFE', color: '#1D4ED8', border: 'none' }}
               />
             </Paper>
 
             <Box>
               <Typography
-                variant="caption"
+                variant="subtitle2"
                 fontWeight={700}
-                color="text.secondary"
-                sx={{ display: 'block', mb: 1, letterSpacing: '0.06em', fontSize: '0.7rem' }}
+                sx={{ display: 'block', mb: 1.25, color: '#0F172A', fontSize: '0.84rem' }}
               >
-                ORDER & CUSTOMER
+                Order &amp; Customer Details
               </Typography>
-              <Grid container spacing={1.5}>
+              <Grid container columnSpacing={2} rowSpacing={1.75}>
                 <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                    Order Status
+                  </Typography>
                   <TextField
                     select
-                    label="Status"
                     fullWidth
                     size="small"
                     value={status}
                     onChange={(e) => setStatus(e.target.value as OrderStatus)}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <Box
+                            component="span"
+                            sx={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: '50%',
+                              bgcolor: status === 'Cancelled' ? '#ef4444' : status === 'Collected / Delivered' ? '#16a34a' : '#22c55e',
+                              mr: 1,
+                              flexShrink: 0,
+                            }}
+                          />
+                        ),
+                      },
+                    }}
                     sx={editFieldSx}
                   >
                     {ORDER_STATUSES.map((s) => (
@@ -1794,13 +1987,22 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
                   </TextField>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                    Customer Type
+                  </Typography>
                   <TextField
                     select
-                    label="Customer Type"
                     fullWidth
                     size="small"
                     value={customerType}
                     onChange={(e) => setCustomerType(e.target.value as CustomerType)}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <PersonIcon fontSize="small" color="action" sx={{ mr: 0.75, flexShrink: 0 }} />
+                        ),
+                      },
+                    }}
                     sx={editFieldSx}
                   >
                     <MenuItem value="Walk-in">Walk-in</MenuItem>
@@ -1811,28 +2013,30 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
                 {customerType === 'On-Call' && (
                   <>
                     <Grid size={{ xs: 12, sm: 6 }}>
+                      <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                        Pickup Date
+                      </Typography>
                       <TextField
-                        label="Pickup Date"
                         type="date"
                         required
                         fullWidth
                         size="small"
                         value={pickupDate}
                         onChange={(e) => setPickupDate(e.target.value)}
-                        slotProps={{ inputLabel: { shrink: true } }}
                         sx={editFieldSx}
                       />
                     </Grid>
                     <Grid size={{ xs: 12, sm: 6 }}>
+                      <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                        Pickup Time
+                      </Typography>
                       <TextField
-                        label="Pickup Time"
                         type="time"
                         required
                         fullWidth
                         size="small"
                         value={pickupTime}
                         onChange={(e) => setPickupTime(e.target.value)}
-                        slotProps={{ inputLabel: { shrink: true } }}
                         sx={editFieldSx}
                       />
                     </Grid>
@@ -1843,22 +2047,40 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
 
             <Box>
               <Typography
-                variant="caption"
+                variant="subtitle2"
                 fontWeight={700}
-                color="text.secondary"
-                sx={{ display: 'block', mb: 1, letterSpacing: '0.06em', fontSize: '0.7rem' }}
+                sx={{ display: 'block', mb: 1.25, color: '#0F172A', fontSize: '0.84rem' }}
               >
-                PAYMENT & LOGISTICS
+                Payment &amp; Logistics
               </Typography>
-              <Grid container spacing={1.5}>
+              <Grid container columnSpacing={2} rowSpacing={1.75}>
                 <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                    Payment Status
+                  </Typography>
                   <TextField
                     select
-                    label="Payment"
                     fullWidth
                     size="small"
                     value={payment}
                     onChange={(e) => setPayment(e.target.value as PaymentStatus)}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <Box
+                            component="span"
+                            sx={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: '50%',
+                              bgcolor: payment === 'Paid' ? '#16a34a' : '#ef4444',
+                              mr: 1,
+                              flexShrink: 0,
+                            }}
+                          />
+                        ),
+                      },
+                    }}
                     sx={editFieldSx}
                   >
                     <MenuItem value="Unpaid">Unpaid</MenuItem>
@@ -1866,13 +2088,22 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
                   </TextField>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                    Payment Method
+                  </Typography>
                   <TextField
                     select
-                    label="Method"
                     fullWidth
                     size="small"
                     value={method}
                     onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <PaymentOutlinedIcon fontSize="small" color="action" sx={{ mr: 0.75, flexShrink: 0 }} />
+                        ),
+                      },
+                    }}
                     sx={editFieldSx}
                   >
                     <MenuItem value="Cash">Cash</MenuItem>
@@ -1881,9 +2112,11 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
                   </TextField>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                    Assigned Driver
+                  </Typography>
                   <TextField
-                    label="Assigned Driver"
-                    placeholder="Driver name"
+                    placeholder="Assign driver..."
                     fullWidth
                     size="small"
                     value={assignedDriver}
@@ -1903,22 +2136,32 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                    Due Date
+                  </Typography>
                   <TextField
-                    label="Due Date"
                     type="date"
                     fullWidth
                     size="small"
                     value={delivery}
                     onChange={(e) => setDelivery(e.target.value)}
-                    slotProps={{ inputLabel: { shrink: true } }}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <CalendarTodayOutlinedIcon fontSize="small" color="action" sx={{ mr: 0.75, flexShrink: 0 }} />
+                        ),
+                      },
+                    }}
                     sx={editFieldSx}
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                    Weight (kg)
+                  </Typography>
                   <TextField
-                    label="Weight (kg)"
                     type="number"
-                    placeholder="e.g. 5.5"
+                    placeholder="e.g. 5.5 kg"
                     fullWidth
                     size="small"
                     value={weightKgInput}
@@ -1939,14 +2182,20 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.8rem', mb: '6px' }}>
+                    Service Zone
+                  </Typography>
                   <TextField
                     select
-                    label="Service Zone"
                     fullWidth
                     size="small"
                     value={serviceZone}
                     onChange={(e) => setServiceZone(e.target.value)}
                     slotProps={{
+                      select: {
+                        displayEmpty: true,
+                        renderValue: (val: unknown) => (val ? String(val) : 'Service Zone'),
+                      },
                       input: {
                         startAdornment: (
                           <LocationOnOutlinedIcon
@@ -1976,22 +2225,21 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
 
             <Box>
               <Typography
-                variant="caption"
+                variant="subtitle2"
                 fontWeight={700}
-                color="text.secondary"
-                sx={{ display: 'block', mb: 1, letterSpacing: '0.06em', fontSize: '0.7rem' }}
+                sx={{ display: 'block', mb: '6px', color: '#0F172A', fontSize: '0.84rem' }}
               >
-                NOTES
+                Order Notes
               </Typography>
               <TextField
-                label="Order Notes"
-                placeholder="Add any special handling or delivery instructions..."
+                placeholder="Add special instructions or notes about this order..."
                 fullWidth
                 size="small"
                 multiline
                 minRows={2}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                onChange={(e) => setNotes(e.target.value.slice(0, 500))}
+                slotProps={{ htmlInput: { maxLength: 500 } }}
                 sx={{
                   '& .MuiOutlinedInput-root': {
                     borderRadius: 1.5,
@@ -2006,6 +2254,9 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
                   },
                 }}
               />
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'right', mt: 0.4 }}>
+                {notes.length} / 500
+              </Typography>
             </Box>
           </Stack>
         </DialogContent>
@@ -2023,7 +2274,7 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
             variant="outlined"
             size="small"
             onClick={onClose}
-            sx={{ height: 36, px: 2, fontWeight: 600 }}
+            sx={{ height: 36, px: 2, fontWeight: 600, color: '#475569', borderColor: '#cbd5e1', textTransform: 'none', borderRadius: 1.75 }}
           >
             Cancel
           </Button>
@@ -2032,7 +2283,7 @@ export const EditOrderDialog: React.FC<EditOrderDialogProps> = ({
             variant="contained"
             size="small"
             startIcon={<CheckIcon fontSize="small" />}
-            sx={{ height: 36, px: 2.25, fontWeight: 700, bgcolor: '#1565C0' }}
+            sx={{ height: 36, px: 2.25, fontWeight: 700, bgcolor: '#2563EB', textTransform: 'none', borderRadius: 1.75 }}
           >
             Save Changes
           </Button>
