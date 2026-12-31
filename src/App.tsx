@@ -14,6 +14,7 @@ import { PayrollPage } from './features/staff-management/payroll';
 import { ExpensesPage } from './features/expenses';
 import { StaffManagementPage } from './features/staff-management';
 import type { StaffTab } from './features/staff-management';
+import { InventoryManagementPage } from './features/inventory';
 import { getOrders, updateOrderInSupabase, deleteOrderFromSupabase } from './services/customerService';
 import { getStoredSettings } from './config/businessRules';
 import { fetchStoreSettingsFromDB } from './services/storeSettingsService';
@@ -192,6 +193,18 @@ const NAV_ITEMS = [
         <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
         <path d="M9 12h6"></path>
         <path d="M9 16h6"></path>
+      </svg>
+    ),
+  },
+  {
+    id: 'inventory',
+    label: 'Inventory',
+    title: 'Inventory Management',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
+        <path d="m3.3 7 8.7 5 8.7-5"></path>
+        <path d="M12 22V12"></path>
       </svg>
     ),
   },
@@ -1367,6 +1380,11 @@ export default function App() {
           />
         ) : activeTab === 'orders-new' ? (
           <OrdersNewModule currencySymbol={currentCurrency?.symbol || '₹'} />
+        ) : activeTab === 'inventory' ? (
+          <InventoryManagementPage
+            currencySymbol={currentCurrency?.symbol || '₹'}
+            showToast={showToast}
+          />
         ) : activeTab === 'orders-v2' ? (
           <OrdersV2
             orders={orders}
