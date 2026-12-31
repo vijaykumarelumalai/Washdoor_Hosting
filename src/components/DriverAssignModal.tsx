@@ -11,6 +11,28 @@ export default function DriverAssignModal({ order, isOpen, onClose, onAssignDriv
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState('');
+  const [zoneValue, setZoneValue] = useState('ALL');
+
+  const getZoneCityKey = (drv: any) => {
+    const z = String(drv?.zone || '').trim();
+    const c = String(drv?.city || '').trim();
+    if (z && c) return `${z} • ${c}`;
+    return z || c || 'Unassigned Zone';
+  };
+
+  const zoneCityOptions = Array.from(
+    new Set(drivers.map((d) => getZoneCityKey(d)).filter(Boolean))
+  );
+
+  const filteredDrivers =
+    zoneValue === 'ALL' || !zoneValue
+      ? drivers
+      : drivers.filter((d) => {
+          const key = getZoneCityKey(d);
+          const z = String(d?.zone || '').trim();
+          const c = String(d?.city || '').trim();
+          return key === zoneValue || z === zoneValue || c === zoneValue;
+        });
 
   const loadActiveDrivers = useCallback(async () => {
     setLoading(true);
@@ -33,7 +55,19 @@ export default function DriverAssignModal({ order, isOpen, onClose, onAssignDriv
           (existingId && String(d.uniqueId) === String(existingId)) ||
           (existingName && String(d.name).toLowerCase() === existingName)
       );
-      setSelectedId(matched ? matched.uniqueId : (activeList[0]?.uniqueId || ''));
+      const chosen = matched || activeList[0] || null;
+      setSelectedId(chosen ? chosen.uniqueId : '');
+      const initialZone = order.driver_zone || order.zone || '';
+      if (initialZone) {
+        const matchingKey = activeList.find(
+          (d) =>
+            String(d.zone || '').trim().toLowerCase() === String(initialZone).trim().toLowerCase() ||
+            getZoneCityKey(d).toLowerCase() === String(initialZone).trim().toLowerCase()
+        );
+        setZoneValue(matchingKey ? getZoneCityKey(matchingKey) : 'ALL');
+      } else {
+        setZoneValue(chosen ? getZoneCityKey(chosen) : 'ALL');
+      }
     }
   }, [order]);
 
@@ -53,12 +87,17 @@ export default function DriverAssignModal({ order, isOpen, onClose, onAssignDriv
 
   const handleConfirm = () => {
     if (!selectedRecord) return;
-    const metaParts = [selectedRecord.uniqueId, selectedRecord.zone, selectedRecord.vehicleInfo].filter(Boolean);
+    const effectiveZone =
+      zoneValue && zoneValue !== 'ALL'
+        ? zoneValue
+        : selectedRecord.zone || selectedRecord.city || '';
+    const metaParts = [selectedRecord.uniqueId, effectiveZone, selectedRecord.vehicleInfo].filter(Boolean);
     const formattedFull = `${selectedRecord.name} (${metaParts.join(' • ')})`;
     onAssignDriver?.({
       order,
       selectedDriver: formattedFull,
-      selectedDriverRecord: selectedRecord,
+      selectedDriverRecord: { ...selectedRecord, zone: effectiveZone },
+      driverZone: effectiveZone,
     });
     onClose();
   };
@@ -97,6 +136,65 @@ export default function DriverAssignModal({ order, isOpen, onClose, onAssignDriv
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div className="pos-qe-driver-controls-grid">
+            <div>
+              <label className="pos-dialog-label" htmlFor="assign-driver-zone-select">
+                ZONE &amp; CITY
+              </label>
+              <select
+                id="assign-driver-zone-select"
+                className="pos-qe-input"
+                value={zoneValue}
+                onChange={(e) => {
+                  const nextZone = e.target.value;
+                  setZoneValue(nextZone);
+                  const nextFiltered =
+                    nextZone === 'ALL'
+                      ? drivers
+                      : drivers.filter((d) => getZoneCityKey(d) === nextZone);
+                  const stillValid = nextFiltered.some(
+                    (d) => String(d.uniqueId) === String(selectedId)
+                  );
+                  if (!stillValid) {
+                    setSelectedId(nextFiltered[0]?.uniqueId || '');
+                  }
+                }}
+              >
+                <option value="ALL">All Zones &amp; Cities ({drivers.length})</option>
+                {zoneCityOptions.map((zc) => (
+                  <option key={zc} value={zc}>
+                    {zc}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="pos-dialog-label" htmlFor="assign-driver-select">
+                DRIVER DROPDOWN
+              </label>
+              <select
+                id="assign-driver-select"
+                className="pos-qe-input"
+                value={selectedId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedId(id);
+                }}
+              >
+                <option value="">
+                  {filteredDrivers.length === 0
+                    ? '-- No Drivers in Zone --'
+                    : '-- Select Delivery Employee --'}
+                </option>
+                {filteredDrivers.map((drv) => (
+                  <option key={drv.uniqueId} value={drv.uniqueId}>
+                    {drv.name} ({drv.uniqueId})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div>
             <label className="pos-dialog-label">
               ACTIVE PICKUP &amp; DELIVERY PERSONNEL
@@ -117,26 +215,45 @@ export default function DriverAssignModal({ order, isOpen, onClose, onAssignDriv
                   Retry
                 </button>
               </div>
-            ) : drivers.length === 0 ? (
+            ) : filteredDrivers.length === 0 ? (
               <div style={{ padding: '16px 12px', borderRadius: '8px', background: 'rgba(148, 163, 184, 0.1)', color: '#64748b', fontSize: '12.5px', textAlign: 'center' }}>
-                No active pickup &amp; delivery personnel found. Add active records in Settings → Staff &amp; Delivery Master.
+                No active delivery personnel found for the selected zone/city.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '240px', overflowY: 'auto' }}>
-                {drivers.map((drv) => {
+                {filteredDrivers.map((drv) => {
                   const isSelected = String(selectedId) === String(drv.uniqueId);
                   const meta = [drv.uniqueId, drv.zone, drv.vehicleInfo, drv.city].filter(Boolean).join(' • ');
                   return (
                     <div
                       key={drv.uniqueId}
-                      onClick={() => setSelectedId(drv.uniqueId)}
+                      onClick={() => {
+                        setSelectedId(drv.uniqueId);
+                      }}
                       className={`pos-driver-card ${isSelected ? 'selected' : ''}`}
                     >
                       <div>
                         <div className="pos-driver-name">{drv.name} ({drv.uniqueId})</div>
                         <div className="pos-driver-meta">{meta}</div>
                       </div>
-                      {isSelected && <span className="pos-driver-check">✓</span>}
+                      <span
+                        style={{
+                          width: '22px',
+                          height: '22px',
+                          borderRadius: '6px',
+                          border: isSelected ? '1.5px solid #2563eb' : '1.5px solid #94a3b8',
+                          background: isSelected ? 'rgba(37, 99, 235, 0.12)' : 'transparent',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#2563eb',
+                          fontWeight: 700,
+                          fontSize: '13px',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {isSelected ? '✓' : ''}
+                      </span>
                     </div>
                   );
                 })}

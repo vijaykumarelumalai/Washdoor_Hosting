@@ -50,8 +50,25 @@ export default function ThermalReceiptModal({ order, isOpen, onClose }: ThermalR
   const deliveryStr = order.expected_delivery || 'Standard (48 hrs)';
 
   const items = order.items || (order as unknown as { customer_history?: { items?: OrderItem[] } }).customer_history?.items || [];
+  const orderExt = order as unknown as {
+    gst_rate?: number;
+    gst_amount?: number;
+    tax_exemption?: boolean;
+  };
+  const gstRate =
+    orderExt.gst_rate !== undefined && orderExt.gst_rate !== null
+      ? Number(orderExt.gst_rate)
+      : orderExt.tax_exemption
+      ? 0
+      : Math.round(BUSINESS_CONFIG.DEFAULT_GST_RATE * 100);
   const subtotal = Number(order.subtotal || order.total_amount || 0);
-  const taxAmount = Number(order.tax_amount || subtotal * BUSINESS_CONFIG.DEFAULT_GST_RATE);
+  const taxAmount =
+    orderExt.gst_amount !== undefined && orderExt.gst_amount !== null
+      ? Number(orderExt.gst_amount)
+      : order.tax_amount !== undefined && order.tax_amount !== null
+      ? Number(order.tax_amount)
+      : Number(((subtotal * gstRate) / 100).toFixed(2));
+  const gstLabel = gstRate === 0 ? 'GST (Exempt 0%)' : `GST (${gstRate}%)`;
   const grandTotal = Number(order.total_amount || (order as unknown as { grand_total?: number }).grand_total || (subtotal + taxAmount));
   const advancePaid = Number(order.advance_paid || 0);
   const balanceDue = Number(order.balance_due !== undefined ? order.balance_due : Math.max(0, grandTotal - advancePaid));
@@ -229,7 +246,7 @@ export default function ThermalReceiptModal({ order, isOpen, onClose }: ThermalR
                 <span style={{ whiteSpace: 'nowrap' }}>₹{subtotal.toFixed(2)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                <span>{BUSINESS_CONFIG.DEFAULT_GST_LABEL}:</span>
+                <span>{gstLabel}:</span>
                 <span style={{ whiteSpace: 'nowrap' }}>₹{taxAmount.toFixed(2)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontWeight: 800, fontSize: receiptSize === '80mm' ? '13px' : '11.5px', marginTop: '4px' }}>

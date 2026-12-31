@@ -117,3 +117,226 @@
   border-color: #334155;
   color: #cbd5e1;
 }
+
+
+/* ── Grouped ServiceTypeSelect Dropdown (Standard + Custom with Edit/Delete) ── */
+.wd-svc-trigger {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.wd-svc-trigger:hover,
+.wd-svc-trigger.open {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.wd-svc-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wd-svc-trigger-caret {
+  font-size: 11px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.wd-svc-menu {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.wd-svc-menu-scroll {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.wd-svc-group-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.45px;
+  padding: 6px 8px 4px;
+}
+
+.wd-svc-divider {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 6px 4px;
+}
+
+.wd-svc-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wd-svc-option:hover,
+.wd-svc-option.selected {
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 650;
+}
+
+.wd-svc-check {
+  color: #2563eb;
+  font-weight: 800;
+  font-size: 12px;
+}
+
+.wd-svc-custom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.wd-svc-custom-row:hover,
+.wd-svc-custom-row.selected {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.wd-svc-custom-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.wd-svc-custom-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wd-svc-icon-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wd-svc-icon-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.wd-svc-icon-btn.delete:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.wd-svc-footer {
+  padding: 8px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.wd-svc-add-custom-btn {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px dashed #94a3b8;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
+}
+
+.wd-svc-add-custom-btn:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.wd-svc-inline-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+}
+
+.wd-svc-inline-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #3b82f6;
+  font-size: 12.5px;
+  outline: none;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.wd-svc-mini-ok,
+.wd-svc-mini-cancel {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wd-svc-mini-ok {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.wd-svc-mini-cancel {
+  background: #e2e8f0;
+  color: #475569;
+}

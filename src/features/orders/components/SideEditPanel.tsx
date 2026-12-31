@@ -10,6 +10,11 @@ import ServiceTypeSelect from '@/components/ServiceTypeSelect';
 import { StaffSearchDropdown } from '@/features/staff-management/staff';
 import { formatServiceBreakdown } from '@/config/businessRules';
 import {
+  formatCustomerTemplateMessage,
+  loadCustomerTemplates,
+  upsertCustomerTemplate,
+} from '@/utils/customerMessageTemplates';
+import {
   updateOrderInSupabase,
   fetchActiveStaffMaster,
   fetchActivePickupDeliveryMaster,
@@ -458,9 +463,35 @@ export default function SideEditPanel({
   };
 
   // Message template selection
+  const [savedCustomTemplates, setSavedCustomTemplates] = useState(() => loadCustomerTemplates());
+
   const handleSelectTemplate = (templateName) => {
+    const nowDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    const matchedSaved = savedCustomTemplates.find((t) => t.name === templateName || t.id === templateName);
+    if (matchedSaved) {
+      setCustomMessage(
+        formatCustomerTemplateMessage(matchedSaved.body, {
+          orderId: initialOrderNum,
+          customerName,
+          weightKg: order?.weight_kg || order?.product_weight || '0',
+          amount: `${currencySymbol}${grandTotal.toFixed(2)}`,
+          date: nowDate,
+          time: nowTime,
+          status,
+        })
+      );
+      return;
+    }
+
     let msg = '';
     switch (templateName) {
+      case 'Order Received (Thank You)':
+        msg = `Thank you, ${customerName}! Your order #${initialOrderNum} has been received on ${nowDate} at ${nowTime}. Total garments: ${totalCartCount} pcs. We will keep you updated!`;
+        break;
+      case 'Order Delivered (Date & Time)':
+        msg = `Hi ${customerName}, your order #${initialOrderNum} was delivered on ${nowDate} at ${nowTime}. Thank you for choosing Washdoor!`;
+        break;
       case 'Order Confirmed':
         msg = `Hello ${customerName}, your laundry order #${initialOrderNum} has been received and confirmed. Total garments: ${totalCartCount} pcs. Expected delivery: ${expectedDelivery}.`;
         break;
@@ -1829,9 +1860,29 @@ export default function SideEditPanel({
               </div>
 
               <div className="side-edit-field" style={{ marginTop: '4px' }}>
-                <label className="side-edit-label">Quick Notification Templates (Click to apply)</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <label className="side-edit-label" style={{ marginBottom: 0 }}>Quick Notification Templates (Click to apply)</label>
+                  <button
+                    type="button"
+                    style={{ border: 'none', background: 'transparent', color: '#2563eb', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+                    onClick={() => {
+                      if (!customMessage.trim()) return;
+                      const updated = upsertCustomerTemplate({
+                        name: `Custom (${status || 'Update'})`,
+                        statusKey: status || 'Order Received',
+                        body: customMessage.trim(),
+                      });
+                      setSavedCustomTemplates(updated);
+                      showToast?.('✅ Saved as reusable customer message template!');
+                    }}
+                  >
+                    + Save as Template
+                  </button>
+                </div>
                 <div className="side-edit-templates-row">
                   {[
+                    'Order Received (Thank You)',
+                    'Order Delivered (Date & Time)',
                     'Order Confirmed',
                     'Washing Started',
                     'Ready for Delivery',

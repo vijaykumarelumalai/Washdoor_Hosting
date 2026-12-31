@@ -122,6 +122,8 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderSuccess, show
       priority: customerData?.property_status === 'Yes' ? 'Yes' : 'No',
       progress: 15,
       total_amount: Number(totalAmount) || 0.00,
+      weight_kg: Number(customerData?.weight_kg || customerData?.product_weight || 0) || undefined,
+      product_weight: Number(customerData?.weight_kg || customerData?.product_weight || 0) || undefined,
       item_count: itemCount,
       items: cartItems,
       customer_history: {

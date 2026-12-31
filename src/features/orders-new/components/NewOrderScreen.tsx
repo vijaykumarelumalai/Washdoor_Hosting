@@ -54,6 +54,8 @@ import {
   OnCallPickupDialog,
   OrderDetailsDialog,
 } from './OrdersNewDialogs';
+import { LaundryProcessDialog } from './LaundryProcessDialog';
+import ServiceTypeSelect from '@/components/ServiceTypeSelect';
 import type { OrdersNewStore } from '../hooks/useOrdersNewStore';
 import type { PieceRateMap, PosCartLine, PosCustomer } from '../types/orderTypes';
 import {
@@ -123,11 +125,19 @@ const CATEGORY_FILTERS: ReadonlyArray<{ id: string; label: string; keywords: rea
 export interface NewOrderScreenProps {
   store: OrdersNewStore;
   currencySymbol: string;
+  editingOrder?: any | null;
+  onSaveEditedOrder?: (updatedOrder: any) => void;
+  onCloseEdit?: () => void;
+  showToast?: (msg: string) => void;
 }
 
 export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
   store,
   currencySymbol,
+  editingOrder = null,
+  onSaveEditedOrder,
+  onCloseEdit,
+  showToast,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -159,10 +169,64 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
   const [quickCustomerPhone, setQuickCustomerPhone] = useState<string>(store.selectedCustomerPhone);
   const [editingCustomer, setEditingCustomer] = useState<PosCustomer | null>(null);
   const [customerNotice, setCustomerNotice] = useState<string>('');
+  const [liveStatus, setLiveStatus] = useState<string>('Order Received');
+  const [laundryProcessOpen, setLaundryProcessOpen] = useState<boolean>(false);
+  const [processUpdates, setProcessUpdates] = useState<Record<string, any>>({});
+
   useEffect(() => {
-    setQuickCustomerName(store.selectedCustomer.name);
-    setQuickCustomerPhone(store.selectedCustomerPhone);
-  }, [store.selectedCustomer.name, store.selectedCustomerPhone]);
+    setQuickCustomerName(store.selectedCustomer?.name || '');
+    setQuickCustomerPhone(store.selectedCustomerPhone || '');
+  }, [store.selectedCustomer?.name, store.selectedCustomerPhone]);
+
+  // Hydrate existing order items & info when editingOrder is passed from POSModule
+  useEffect(() => {
+    if (!editingOrder) return;
+    const rawStatus = String(editingOrder.order_status || editingOrder.status || 'Order Received');
+    setLiveStatus(rawStatus);
+    setProcessUpdates({});
+
+    const rawItems = editingOrder.customer_history?.items || editingOrder.items || [];
+    const hydratedCart: PosCartLine[] = (Array.isArray(rawItems) ? rawItems : []).map((it: any, idx: number) => {
+      const qty = Number(it.qty || it.quantity || it.count || 1) || 1;
+      const price = Number(it.price || it.unit_price || it.rate || 15) || 0;
+      const svcLabel = it.serviceType || it.service || editingOrder.service_category || 'Laundry';
+      const itemName = it.name || it.item_name || `Item ${idx + 1}`;
+      const matchedItemIdx = FOLDPOS_ITEMS.findIndex(
+        (f) => String(f || '').toLowerCase() === String(itemName || '').toLowerCase()
+      );
+      return {
+        name: itemName,
+        price,
+        qty,
+        s: typeof it.s === 'number' ? it.s : 0,
+        i: matchedItemIdx >= 0 ? matchedItemIdx : (typeof it.i === 'number' ? it.i : 0),
+        serviceType: svcLabel,
+        detail: `${svcLabel} · ${formatMoney(price, currencySymbol)} each`,
+      } as PosCartLine & { serviceType?: string };
+    });
+
+    store.updateCartLines(hydratedCart);
+    const custName = editingOrder.customer_name || editingOrder.customer?.customer_name || 'Walk-in customer';
+    const rawPhone = String(editingOrder.mobile_number || editingOrder.customer?.mobile_number || '');
+    const normalizedPhone = rawPhone.replace(/\D/g, '').slice(-10);
+    const custAddr = editingOrder.address || editingOrder.delivery_address || editingOrder.customer?.address || '';
+    const isOnCall = String(editingOrder.order_type || '').toLowerCase().includes('call');
+    const resolvedCustomerType = isOnCall ? 'On-Call' : 'Walk-in';
+    store.selectCustomerForOrder(
+      {
+        name: custName,
+        phone: normalizedPhone,
+        address: custAddr,
+        customerType: resolvedCustomerType,
+      },
+      resolvedCustomerType,
+      'Delivery',
+      custAddr
+    );
+    setQuickCustomerName(custName);
+    setQuickCustomerPhone(normalizedPhone);
+    setOrderNotes(editingOrder.comments || editingOrder.notes || editingOrder.order_notes || '');
+  }, [editingOrder]);
   useEffect(() => {
     const meta = store.loadedOrderMeta;
     if (!meta) return;
@@ -301,6 +365,92 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
 
   return (
     <Box sx={{ pb: { xs: 8, lg: 0 } }}>
+      {/* Live Status Actions & Laundry Process Bar */}
+      <Paper
+        variant="outlined"
+        sx={{
+          p: 1.5,
+          mb: 2,
+          borderRadius: 2.5,
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1.5,
+          bgcolor: '#f8fafc',
+          borderColor: '#e2e8f0',
+        }}
+      >
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Typography variant="caption" sx={{ fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+            {editingOrder
+              ? `Edit Order — ${editingOrder.order_number || editingOrder.order_id || 'ORDER'}`
+              : 'Live Status Actions:'}
+          </Typography>
+          {['Order Received', 'In Progress', 'Ready', 'Delivered', 'Cancelled'].map((st) => {
+            const isActive = liveStatus.toLowerCase() === st.toLowerCase();
+            return (
+              <Button
+                key={st}
+                size="small"
+                variant={isActive ? 'contained' : 'outlined'}
+                onClick={() => {
+                  setLiveStatus(st);
+                  if (editingOrder && onSaveEditedOrder) {
+                    onSaveEditedOrder({
+                      ...editingOrder,
+                      ...processUpdates,
+                      status: st,
+                      order_status: st,
+                    });
+                  }
+                  showToast?.(`⚡ Status updated to ${st}`);
+                }}
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 700,
+                  fontSize: '0.75rem',
+                  borderRadius: '999px',
+                  py: 0.35,
+                  px: 1.5,
+                }}
+              >
+                {st}
+              </Button>
+            );
+          })}
+        </Stack>
+
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Button
+            size="small"
+            variant="contained"
+            onClick={() => setLaundryProcessOpen(true)}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 700,
+              borderRadius: '999px',
+              px: 2,
+              bgcolor: '#4f46e5',
+              '&:hover': { bgcolor: '#4338ca' },
+            }}
+          >
+            🏭 Laundry Process (6 Tabs)
+          </Button>
+          {onCloseEdit && (
+            <Button
+              size="small"
+              variant="outlined"
+              color="inherit"
+              onClick={onCloseEdit}
+              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '999px' }}
+            >
+              Close Form
+            </Button>
+          )}
+        </Stack>
+      </Paper>
+
       <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#1e293b', mb: 1, px: 0.5 }}>
         Main service
       </Typography>
@@ -401,14 +551,14 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
         </Box>
       </Paper>
 
-      <Grid container spacing={2.5} sx={{ alignItems: 'flex-start' }}>
-        <Grid size={{ xs: 12, lg: 8 }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#1e293b', mb: 1, px: 0.5 }}>
-            {isWeightBasedService(store.selectedService)
-              ? 'Rate & load details'
-              : 'Sub-services'}
-          </Typography>
+      <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#1e293b', mb: 1, px: 0.5 }}>
+        {isWeightBasedService(store.selectedService)
+          ? 'Rate & load details'
+          : 'Sub-services'}
+      </Typography>
 
+      <Grid container spacing={2.5} sx={{ alignItems: 'stretch' }}>
+        <Grid size={{ xs: 12, lg: 8 }} sx={{ display: 'flex', flexDirection: 'column' }}>
           {isWeightBasedService(store.selectedService) ? (
             <WeightLoadEditor
               key={`${store.selectedService}-${store.editRevision}-${store.cart.indexOf(activeEditingLoad as PosCartLine)}`}
@@ -421,11 +571,23 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
               onAddCustomItem={() => setActiveDialog('custom')}
             />
           ) : (
-            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: { xs: 1.5, sm: 2.25 },
+                borderRadius: 2.5,
+                height: { xs: 'auto', lg: 'calc(100vh - 150px)' },
+                minHeight: { xs: 'auto', lg: 540 },
+                maxHeight: { xs: 'none', lg: 760 },
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              }}
+            >
               <Stack
                 direction={{ xs: 'column', sm: 'row' }}
                 spacing={1.5}
-                sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, mb: 2 }}
+                sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, mb: 1.5, flexShrink: 0 }}
               >
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <Typography variant="h6" sx={{ fontWeight: 700 }}>
@@ -539,13 +701,18 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
               </Box>
 
               <Box
+                className="orders-new-scroll"
                 sx={{
-                  maxHeight: 'calc(100vh - 250px)',
-                  minHeight: 440,
+                  flex: 1,
+                  minHeight: { xs: 280, lg: 0 },
+                  maxHeight: { xs: 440, lg: 'none' },
                   overflowY: 'auto',
                   alignContent: 'start',
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(126px, 1fr))',
+                  gridTemplateColumns: {
+                    xs: 'repeat(auto-fill, minmax(105px, 1fr))',
+                    sm: 'repeat(auto-fill, minmax(126px, 1fr))',
+                  },
                   gap: 1,
                   p: 0.75,
                   scrollbarWidth: 'thin',
@@ -783,18 +950,20 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
           )}
         </Grid>
 
-        <Grid size={{ xs: 12, lg: 4 }} ref={billSectionRef} sx={{ alignSelf: { lg: 'stretch' } }}>
+        <Grid size={{ xs: 12, lg: 4 }} ref={billSectionRef} sx={{ display: 'flex', flexDirection: 'column' }}>
           <Paper
             variant="outlined"
             sx={{
-              p: 2.25,
+              p: { xs: 1.5, sm: 2.25 },
               borderRadius: 2.5,
               position: { lg: 'sticky' },
               top: { lg: 16 },
-              height: { lg: 'calc(100vh - 120px)' },
-              minHeight: { lg: 540 },
+              height: { xs: 'auto', lg: 'calc(100vh - 150px)' },
+              minHeight: { xs: 360, lg: 540 },
+              maxHeight: { xs: 'none', lg: 760 },
               display: 'flex',
               flexDirection: 'column',
+              overflow: 'hidden',
             }}
           >
             <Stack
@@ -1407,6 +1576,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
 
             {orderPanelTab === 'Items' && (
               <>
+            {/* Customer selector card commented out (orders & customer creation already handled elsewhere)
             <Paper
               elevation={0}
               onClick={() => setActiveDialog('choose-customer')}
@@ -1465,6 +1635,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                 {store.selectedCustomerPhone ? 'Change' : '+ Add'}
               </Box>
             </Paper>
+            */}
 
             {store.orderCustomerType === 'On-Call' && (
               <Paper
@@ -1589,7 +1760,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                               height={46}
                             />
                           </Box>
-                          <Box sx={{ minWidth: 0 }}>
+                          <Box sx={{ minWidth: 0, flex: 1 }}>
                             <Typography variant="body2" noWrap sx={{ fontWeight: 700 }}>
                               {line.name}
                             </Typography>
@@ -1601,6 +1772,30 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                             <Typography variant="caption" color="primary.main" sx={{ fontWeight: 700 }}>
                               {formatMoney(calculateLineCost(line), currencySymbol)}
                             </Typography>
+                            {/* Old POS Service Type Dropdown + "+ Add Service" Button */}
+                            <Box
+                              sx={{ mt: 0.75, maxWidth: 230 }}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <ServiceTypeSelect
+                                value={(line as any).serviceType || getServiceTitle(line.s) || 'Laundry'}
+                                onChange={(nextSvc: string) => {
+                                  const nextCart = store.cart.map((c, cIdx) =>
+                                    cIdx === idx
+                                      ? {
+                                          ...c,
+                                          serviceType: nextSvc,
+                                          detail: `${nextSvc} · ${formatMoney(c.price, currencySymbol)} each`,
+                                        }
+                                      : c
+                                  );
+                                  store.updateCartLines(nextCart);
+                                }}
+                                showLabel={false}
+                                compact
+                                showAddService
+                              />
+                            </Box>
                           </Box>
                         </Stack>
 
@@ -1647,8 +1842,41 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                   fullWidth
                   variant="contained"
                   endIcon={<ArrowForwardIcon />}
-                  disabled={store.cart.length === 0 || Boolean(activeEditingLoad)}
+                  disabled={(!editingOrder && store.cart.length === 0) || Boolean(activeEditingLoad)}
                   onClick={() => {
+                    if (editingOrder && onSaveEditedOrder) {
+                      const updatedItems = store.cart.map((line) => ({
+                        name: line.name,
+                        qty: line.qty,
+                        price: line.price,
+                        serviceType: (line as any).serviceType || getServiceTitle(line.s) || 'Laundry',
+                        service: (line as any).serviceType || getServiceTitle(line.s) || 'Laundry',
+                      }));
+                      const totalCount = updatedItems.reduce((acc, it) => acc + (Number(it.qty) || 1), 0);
+                      const computedSubtotal = store.cart.reduce((acc, l) => acc + calculateLineCost(l), 0);
+                      const gstRateNum = Number(editingOrder.gst_rate ?? 5);
+                      const computedTotal = Number((computedSubtotal * (1 + gstRateNum / 100)).toFixed(2));
+                      onSaveEditedOrder({
+                        ...editingOrder,
+                        ...processUpdates,
+                        status: liveStatus,
+                        order_status: liveStatus,
+                        customer_name: quickCustomerName.trim() || editingOrder.customer_name,
+                        mobile_number: quickCustomerPhone.trim() || editingOrder.mobile_number,
+                        address: store.selectedAddressText || editingOrder.address,
+                        items: updatedItems,
+                        customer_history: {
+                          ...(editingOrder.customer_history || {}),
+                          items: updatedItems,
+                        },
+                        item_count: totalCount,
+                        subtotal: computedSubtotal,
+                        total_amount: updatedItems.length > 0 ? computedTotal : editingOrder.total_amount,
+                        comments: orderNotes || editingOrder.comments,
+                      });
+                      return;
+                    }
+
                     const typedName = quickCustomerName.trim();
                     const typedPhone = quickCustomerPhone.trim();
                     let resolvedCustomer = store.selectedCustomer;
@@ -1706,7 +1934,13 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                   }}
                   sx={{ py: 1.1, borderRadius: 2, textTransform: 'none', fontWeight: 700 }}
                 >
-                  {activeEditingLoad ? 'Finish load' : store.editingOrderId ? `Update Order (${store.editingOrderId})` : 'Checkout'}
+                  {activeEditingLoad
+                    ? 'Finish load'
+                    : editingOrder
+                    ? `Update Order (${editingOrder.order_number || editingOrder.order_id || 'ORDER'})`
+                    : store.editingOrderId
+                    ? `Update Order (${store.editingOrderId})`
+                    : 'Checkout'}
                 </Button>
               </Box>
             )}
@@ -1808,6 +2042,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
           });
         }}
       />
+      {/* ChooseCustomerDialog commented out (customer creation already handled elsewhere)
       <ChooseCustomerDialog
         open={activeDialog === 'choose-customer'}
         customers={store.customers}
@@ -1825,6 +2060,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
           setActiveDialog('add-customer');
         }}
       />
+      */}
       <OnCallPickupDialog
         open={activeDialog === 'oncall-pickup'}
         pickupDate={store.pickupDate}
@@ -1896,6 +2132,35 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
         onClose={() => setActiveDialog('')}
         onUpdateOrder={store.updateOrder}
         onViewOrders={() => store.setActiveScreen('orders-pos')}
+      />
+
+      <LaundryProcessDialog
+        open={laundryProcessOpen}
+        order={
+          editingOrder
+            ? { ...editingOrder, ...processUpdates, status: liveStatus, order_status: liveStatus }
+            : {
+                order_number: 'NEW-ORDER',
+                customer_name: quickCustomerName,
+                status: liveStatus,
+                total_amount: grandTotal,
+              }
+        }
+        currencySymbol={currencySymbol}
+        onClose={() => setLaundryProcessOpen(false)}
+        onApplyChanges={(updates) => {
+          setProcessUpdates((prev) => ({ ...prev, ...updates }));
+          if (updates.status) setLiveStatus(updates.status);
+          if (updates.notes !== undefined) setOrderNotes(updates.notes);
+          if (editingOrder && onSaveEditedOrder) {
+            onSaveEditedOrder({
+              ...editingOrder,
+              ...processUpdates,
+              ...updates,
+            });
+          }
+        }}
+        showToast={showToast}
       />
 
       {inspectorTarget && (

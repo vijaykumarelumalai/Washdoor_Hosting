@@ -17,6 +17,11 @@ import '../styles/ordersNewPrint.css';
 
 export interface OrdersNewModuleProps {
   currencySymbol?: string;
+  editingOrder?: any | null;
+  embeddedEditOnly?: boolean;
+  onSaveEditedOrder?: (updatedOrder: any) => void;
+  onCloseEdit?: () => void;
+  showToast?: (msg: string) => void;
 }
 
 const SCREEN_TABS: ReadonlyArray<{
@@ -53,9 +58,31 @@ const SCREEN_TABS: ReadonlyArray<{
 
 export const OrdersNewModule: React.FC<OrdersNewModuleProps> = ({
   currencySymbol = '₹',
+  editingOrder = null,
+  embeddedEditOnly = false,
+  onSaveEditedOrder,
+  onCloseEdit,
+  showToast,
 }) => {
   const { t } = useLanguage();
   const store = useOrdersNewStore();
+
+  if (embeddedEditOnly) {
+    return (
+      <ThemeProvider theme={modernTheme}>
+        <Box sx={{ p: { xs: 1, sm: 2 } }}>
+          <NewOrderScreen
+            store={store}
+            currencySymbol={currencySymbol}
+            editingOrder={editingOrder}
+            onSaveEditedOrder={onSaveEditedOrder}
+            onCloseEdit={onCloseEdit}
+            showToast={showToast}
+          />
+        </Box>
+      </ThemeProvider>
+    );
+  }
 
   const getBadgeCount = (id: OrdersNewScreenId): number | null => {
     if (id === 'new-order' && store.cart.length > 0) {
@@ -134,7 +161,14 @@ export const OrdersNewModule: React.FC<OrdersNewModuleProps> = ({
       </Paper>
 
       {store.activeScreen === 'new-order' && (
-        <NewOrderScreen store={store} currencySymbol={currencySymbol} />
+        <NewOrderScreen
+          store={store}
+          currencySymbol={currencySymbol}
+          editingOrder={editingOrder}
+          onSaveEditedOrder={onSaveEditedOrder}
+          onCloseEdit={onCloseEdit}
+          showToast={showToast}
+        />
       )}
       {store.activeScreen === 'orders-pos' && (
         <OrdersListScreen store={store} currencySymbol={currencySymbol} />

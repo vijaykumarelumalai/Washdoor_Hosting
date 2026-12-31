@@ -79,6 +79,7 @@ export default function CustomerForm({
   const [assignedPickupPerson, setAssignedPickupPerson] = useState(
     initialCustomer?.assigned_pickup_delivery_person || initialCustomer?.assigned_driver || ''
   );
+  const [selectedPickupZone, setSelectedPickupZone] = useState('ALL');
 
   // Database-driven Staff Master & Pickup/Delivery Master lists
   const [staffList, setStaffList] = useState([]);
@@ -138,7 +139,7 @@ export default function CustomerForm({
     Number(initialCustomer?.item_count || 1)
   );
   const [productWeight, setProductWeight] = useState(
-    initialCustomer?.product_weight || ''
+    initialCustomer?.weight_kg || initialCustomer?.product_weight || ''
   );
   const [productCareNotes, setProductCareNotes] = useState(
     initialCustomer?.preference_notes || initialCustomer?.order_notes || ''
@@ -349,6 +350,8 @@ export default function CustomerForm({
       priority: propertyStatus === 'Yes' ? 'Yes' : 'No',
       order_status: orderStatus,
       internal_comments: internalComments,
+      weight_kg: productWeight ? Number(productWeight) : undefined,
+      product_weight: productWeight ? Number(productWeight) : undefined,
       order_preference: orderPreference,
       default_discount: defaultDiscount,
       referral_code: referralCode,
@@ -551,7 +554,8 @@ export default function CustomerForm({
         </div>
       </div>
 
-      {/* ── Tax Exemption Row ── */}
+      {/* ── Tax Exemption Row (Customers only, hidden in Create Order flow) ── */}
+      {!isOrderFlow && (
       <label className={`tax-exemption-row ${taxExemption ? 'active' : ''}`} htmlFor="taxExemption">
         <span className={`custom-checkbox ${taxExemption ? 'checked' : ''}`}>
           <input
@@ -574,6 +578,7 @@ export default function CustomerForm({
           </span>
         )}
       </label>
+      )}
 
       {/* ── Intake & Property/Priority Options (only in Order flow) ── */}
       {isOrderFlow && (
@@ -730,58 +735,86 @@ export default function CustomerForm({
             </div>
           </div>
 
-          {/* Attend Staff Name & Assigned Pickup / Delivery Person */}
-          <div className="form-grid" style={{ marginTop: '2px', marginBottom: '2px' }}>
-            <div className="field">
-              <label htmlFor="attendStaffName">Attend Staff Name</label>
-              <StaffSearchDropdown
-                id="attendStaffName"
-                variant="staff"
-                options={staffList}
-                value={attendStaffId}
-                fallbackName={attendStaffName}
-                loading={staffLoading}
-                error={staffError}
-                onRetry={loadStaffMaster}
-                placeholder="Search by staff name or ID..."
-                emptyMessage="No active staff found in Staff Master."
-                onChange={(selected) => {
-                  if (selected) {
-                    setAttendStaffId(selected.uniqueId || '');
-                    setAttendStaffName(selected.name || '');
-                  } else {
-                    setAttendStaffId('');
-                    setAttendStaffName('');
-                  }
-                }}
-              />
-            </div>
+          {/* Dynamic Zone & City + Assigned Pickup / Delivery Person */}
+          {(() => {
+            const getPickupZoneCityKey = (drv) => {
+              const z = String(drv?.zone || '').trim();
+              const c = String(drv?.city || '').trim();
+              if (z && c) return `${z} • ${c}`;
+              return z || c || 'Unassigned Zone';
+            };
+            const zoneCityOptions = Array.from(
+              new Set((pickupList || []).map((d) => getPickupZoneCityKey(d)).filter(Boolean))
+            );
+            const filteredPickupList =
+              selectedPickupZone === 'ALL' || !selectedPickupZone
+                ? pickupList
+                : (pickupList || []).filter((d) => getPickupZoneCityKey(d) === selectedPickupZone);
 
-            <div className="field">
-              <label htmlFor="assignedPickupPerson">Assigned Pickup &amp; Delivery Person</label>
-              <StaffSearchDropdown
-                id="assignedPickupPerson"
-                variant="pickup"
-                options={pickupList}
-                value={assignedPickupPersonId}
-                fallbackName={assignedPickupPerson}
-                loading={pickupLoading}
-                error={pickupError}
-                onRetry={loadPickupMaster}
-                placeholder="Search by name or employee ID..."
-                emptyMessage="No active pickup/delivery staff found."
-                onChange={(selected) => {
-                  if (selected) {
-                    setAssignedPickupPersonId(selected.uniqueId || '');
-                    setAssignedPickupPerson(selected.name || '');
-                  } else {
-                    setAssignedPickupPersonId('');
-                    setAssignedPickupPerson('');
-                  }
-                }}
-              />
-            </div>
-          </div>
+            return (
+              <div className="form-grid" style={{ marginTop: '2px', marginBottom: '2px' }}>
+                <div className="field">
+                  <label htmlFor="createOrderZoneSelect">Zone &amp; City</label>
+                  <select
+                    id="createOrderZoneSelect"
+                    value={selectedPickupZone}
+                    onChange={(e) => {
+                      const nextZone = e.target.value;
+                      setSelectedPickupZone(nextZone);
+                      const nextFiltered =
+                        nextZone === 'ALL'
+                          ? pickupList
+                          : (pickupList || []).filter((d) => getPickupZoneCityKey(d) === nextZone);
+                      const stillValid = (nextFiltered || []).some(
+                        (d) => String(d.uniqueId) === String(assignedPickupPersonId)
+                      );
+                      if (!stillValid) {
+                        const firstMatch = nextFiltered?.[0];
+                        setAssignedPickupPersonId(firstMatch?.uniqueId || '');
+                        setAssignedPickupPerson(firstMatch?.name || '');
+                      }
+                    }}
+                  >
+                    <option value="ALL">All Zones &amp; Cities ({(pickupList || []).length})</option>
+                    {zoneCityOptions.map((zc) => (
+                      <option key={zc} value={zc}>
+                        {zc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="assignedPickupPerson">Assigned Pickup &amp; Delivery Person</label>
+                  <StaffSearchDropdown
+                    id="assignedPickupPerson"
+                    variant="pickup"
+                    options={filteredPickupList}
+                    value={assignedPickupPersonId}
+                    fallbackName={assignedPickupPerson}
+                    loading={pickupLoading}
+                    error={pickupError}
+                    onRetry={loadPickupMaster}
+                    placeholder={
+                      filteredPickupList.length === 0
+                        ? 'No drivers in selected zone...'
+                        : 'Search by name or employee ID...'
+                    }
+                    emptyMessage="No active pickup/delivery staff found for selected zone."
+                    onChange={(selected) => {
+                      if (selected) {
+                        setAssignedPickupPersonId(selected.uniqueId || '');
+                        setAssignedPickupPerson(selected.name || '');
+                      } else {
+                        setAssignedPickupPersonId('');
+                        setAssignedPickupPerson('');
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -800,7 +833,7 @@ export default function CustomerForm({
             <line x1="9" y1="21" x2="9" y2="9"></line>
           </svg>
           <span className="details-label">
-            {isOrderFlow ? 'Clothes Selection, Services & Additional Details' : 'Additional Customer Details'}
+            {isOrderFlow ? 'Additional Details' : 'Additional Customer Details'}
           </span>
           <span className="expand-label" id="expandLabel">
             {detailsOpen ? 'Hide' : 'Expand'}
@@ -815,18 +848,6 @@ export default function CustomerForm({
         {detailsOpen && (
           <div className="details-content" id="detailsContent">
             <div className="details-fields">
-              {/* ── Cloth Selection & Cart Section (Inside Expanding Panel) ── */}
-              {isOrderFlow && (
-                <div style={{ gridColumn: '1 / -1', width: '100%' }}>
-                  <ClothSelectionCart
-                    initialCart={initialCustomer?.customer_history?.items || initialCustomer?.items || []}
-                    initialCareNotes={orderPreferenceNotes}
-                    isTaxExempt={Boolean(taxExemption)}
-                    onChange={(cData) => setCartData(cData)}
-                  />
-                </div>
-              )}
-
               {/* ── 1. Address Details Card (Collapsible) ── */}
               <div className="addr-section-card">
                 <div className="addr-card-header">

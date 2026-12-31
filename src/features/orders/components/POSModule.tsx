@@ -1,4 +1,4 @@
-// src/components/POSModule.jsx
+﻿// src/components/POSModule.jsx
 // Washdoor Orders & POS Counter Intake & Management Module
 // Matches the exact Orders & POS design with Orders List Table and Counter Intake Register
 
@@ -12,6 +12,10 @@ import ViewOrderModal from '@/components/ViewOrderModal';
 import ThermalReceiptModal from '@/features/thermal-receipt';
 import ScheduleDeliveryModal from '@/components/ScheduleDeliveryModal';
 import DriverAssignModal from '@/components/DriverAssignModal';
+import WeightUpdateModal from '@/components/WeightUpdateModal';
+import PaymentUpdateModal from '@/components/PaymentUpdateModal';
+import GstUpdateModal from '@/components/GstUpdateModal';
+import { OrdersNewModule } from '@/features/orders-new';
 import ServiceTypeSelect from '@/components/ServiceTypeSelect';
 import { StaffSearchDropdown } from '@/features/staff-management/staff';
 import { formatServiceBreakdown } from '@/config/businessRules';
@@ -1271,6 +1275,38 @@ export default function POSModule({
   // Static Side Edit Panel Target Order
   const [sideEditTargetOrder, setSideEditTargetOrder] = useState(null);
 
+  // Dedicated Weight Update Modal Target Order
+  const [weightModalTarget, setWeightModalTarget] = useState(null);
+
+  // Dedicated Payment Update Modal Target Order
+  const [paymentModalTarget, setPaymentModalTarget] = useState(null);
+
+  // Dedicated GST Update Modal Target Order
+  const [gstModalTarget, setGstModalTarget] = useState(null);
+
+  // Inline Change Status Dropdown open state (rendered via portal to avoid table clipping)
+  const [openChangeStatusMenu, setOpenChangeStatusMenu] = useState<{
+    rowKey: string;
+    order: any;
+    workStatus: string;
+    top: number;
+    left: number;
+    minWidth: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!openChangeStatusMenu) return;
+    const handleOutside = () => setOpenChangeStatusMenu(null);
+    window.addEventListener('click', handleOutside);
+    window.addEventListener('scroll', handleOutside, true);
+    window.addEventListener('resize', handleOutside);
+    return () => {
+      window.removeEventListener('click', handleOutside);
+      window.removeEventListener('scroll', handleOutside, true);
+      window.removeEventListener('resize', handleOutside);
+    };
+  }, [openChangeStatusMenu]);
+
   // Quick View Order Modal Target Order
   const [viewOrderTarget, setViewOrderTarget] = useState(null);
 
@@ -1887,9 +1923,68 @@ export default function POSModule({
     setEditFormData(null);
   };
 
-  const handleAssignDriverSubmit = ({ order, selectedDriver, selectedDriverRecord }) => {
+  const handleDirectRowStatusChange = (ord, newStatus) => {
+    if (!ord || !newStatus) return;
+    const normalizedNext = normalizeOrderStatus(newStatus);
+    const nowIso = new Date().toISOString();
+    const staffActor = (ord.attend_staff_name || ord.assigned_staff || 'Counter Staff').trim();
+    const prevHistory = Array.isArray(ord.activity_history) && ord.activity_history.length > 0
+      ? ord.activity_history
+      : (Array.isArray(ord.audit_logs) ? ord.audit_logs : []);
+
+    const newEntry = {
+      id: `act_st_${Date.now()}`,
+      type: 'status',
+      title: `Status updated to ${normalizedNext}`,
+      detail: `Changed via Change Status column (${normalizedNext})`,
+      staff: staffActor,
+      timestamp: nowIso,
+    };
+
+    const updatedOrder = {
+      ...ord,
+      status: normalizedNext,
+      order_status: normalizedNext,
+      status_updated_at: nowIso,
+      status_updated_by: staffActor,
+      delivered_at: normalizedNext === 'Delivered' ? (ord.delivered_at || nowIso) : ord.delivered_at,
+      activity_history: [newEntry, ...prevHistory],
+    };
+
+    if (onUpdateOrder) {
+      onUpdateOrder(updatedOrder);
+    } else {
+      try {
+        const cached = localStorage.getItem('washdoor_orders_cache');
+        if (cached) {
+          const list = JSON.parse(cached);
+          const nextList = list.map((o) =>
+            (o.id === updatedOrder.id || o.order_number === updatedOrder.order_number) ? updatedOrder : o
+          );
+          localStorage.setItem('washdoor_orders_cache', JSON.stringify(nextList));
+        }
+      } catch {}
+      onOrderCreated?.(updatedOrder);
+    }
+
+    const saveKey = updatedOrder.order_number || updatedOrder.id || updatedOrder.work_number;
+    if (saveKey) {
+      updateOrderInSupabase(saveKey, {
+        status: normalizedNext,
+        order_status: normalizedNext,
+        status_updated_at: nowIso,
+        status_updated_by: staffActor,
+      }).catch(() => {});
+    }
+
+    setOpenChangeStatusMenu(null);
+    showToast?.(`⚡ Order ${updatedOrder.order_number || updatedOrder.order_id || ''} status updated to ${normalizedNext}`);
+  };
+
+  const handleAssignDriverSubmit = ({ order, selectedDriver, selectedDriverRecord, driverZone }) => {
     const driverName = selectedDriverRecord?.name || selectedDriver.split(' (')[0] || selectedDriver;
     const driverId = selectedDriverRecord?.uniqueId || null;
+    const effectiveZone = driverZone || selectedDriverRecord?.zone || order.driver_zone || order.zone || '';
     const nowFormatted = new Date().toLocaleDateString('en-IN', {
       day: '2-digit',
       month: 'short',
@@ -1919,6 +2014,8 @@ export default function POSModule({
       assigned_pickup_delivery_person: driverName,
       assigned_driver: driverName,
       assigned_driver_full: selectedDriver,
+      driver_zone: effectiveZone,
+      zone: effectiveZone,
       pickup_delivery: `Assigned: ${driverName}`,
       audit_logs: updatedLogs,
       logs: updatedLogs,
@@ -3395,9 +3492,11 @@ export default function POSModule({
                                  col.id === 'customer' ? t('th_customer', col.label) :
                                  col.id === 'address' ? t('address_label', col.label) :
                                  col.id === 'services' ? t('th_services', col.label) :
-                                 col.id === 'status' ? t('th_status', col.label) :
+                                 col.id === 'weight' ? t('th_weight', col.label) :
+                                 col.id === 'status' ? t('th_status_details', 'Order Details') :
                                  col.id === 'payment' ? t('th_payment', col.label) :
-                                 col.id === 'order_details' ? t('th_order_details', col.label) :
+                                 col.id === 'gst' ? t('th_gst', col.label) :
+                                 col.id === 'order_details' ? t('th_change_status', 'Change Status') :
                                  col.id === 'pickup_delivery' ? t('th_pickup_delivery', col.label) :
                                  col.id === 'actions' ? t('th_actions', col.label) :
                                  col.label}
@@ -3540,10 +3639,39 @@ export default function POSModule({
                               className={`pos-order-row ${isEditingThisOrder ? 'pos-order-row-editing' : ''}`}
                               style={isEditingThisOrder ? { background: '#f8fafc' } : {}}
                             >
-                            {/* 1. Order ID Column (Prominent ID, Walk-In/On-Call Badge + Factory/In-Store Badge directly below) */}
+                            {/* 1. Order ID Column (Expand Chevron + Prominent ID, Walk-In/On-Call Badge + Factory/In-Store Badge) */}
                             {isColVisible('order_id') && (
-                              <td className="col-order_id" style={{ borderLeft: isEditingThisOrder ? '4px solid #2563eb' : `4px solid ${accentColor}`, paddingLeft: '14px', verticalAlign: 'top', paddingTop: '14px' }}>
-                                <div className="pos-ticket-cell" style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                              <td className="col-order_id" style={{ borderLeft: isEditingThisOrder ? '4px solid #2563eb' : `4px solid ${accentColor}`, paddingLeft: '10px', verticalAlign: 'top', paddingTop: '14px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <button
+                                    type="button"
+                                    className={`pos-row-expand-btn ${isEditingThisOrder ? 'expanded' : ''}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenEditModal(ord);
+                                    }}
+                                    aria-expanded={isEditingThisOrder}
+                                    title={isEditingThisOrder ? `Collapse Inline Edit (${orderNum})` : `Expand Inline Edit (${orderNum})`}
+                                    aria-label={isEditingThisOrder ? 'Collapse order edit' : 'Expand order edit'}
+                                  >
+                                    <svg
+                                      width="13"
+                                      height="13"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2.5"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      style={{
+                                        transform: isEditingThisOrder ? 'rotate(90deg)' : 'rotate(0deg)',
+                                        transition: 'transform 0.18s ease',
+                                      }}
+                                    >
+                                      <polyline points="9 18 15 12 9 6" />
+                                    </svg>
+                                  </button>
+                                  <div className="pos-ticket-cell" style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                                   <span
                                     className="pos-ticket-num"
                                     onClick={() => setViewOrderTarget(ord)}
@@ -3616,6 +3744,7 @@ export default function POSModule({
                                       </span>
                                     )}
                                   </div>
+                                </div>
                                 </div>
                               </td>
                             )}
@@ -3827,6 +3956,37 @@ export default function POSModule({
                               </td>
                             )}
 
+                            {/* 4b. Weight (Mandatory Field Column - Click to Update Weight Dialog) */}
+                            {isColVisible('weight') && (
+                              <td
+                                className="col-weight pos-td-editable"
+                                style={{ verticalAlign: 'top', paddingTop: '14px', whiteSpace: 'nowrap' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setWeightModalTarget(ord);
+                                }}
+                                title={`Click to update weight for ${orderNum}`}
+                              >
+                                {(() => {
+                                  const rawWeight = ord.weight_kg ?? ord.product_weight;
+                                  const hasWeight = rawWeight !== undefined && rawWeight !== null && rawWeight !== '' && Number(rawWeight) > 0;
+                                  return (
+                                    <button
+                                      type="button"
+                                      className={`pos-weight-pill-btn ${hasWeight ? 'has-weight' : 'needs-weight'}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setWeightModalTarget(ord);
+                                      }}
+                                    >
+                                      <span>⚖️</span>
+                                      <span>{hasWeight ? `${Number(rawWeight).toFixed(1)} kg` : 'Add Weight *'}</span>
+                                    </button>
+                                  );
+                                })()}
+                              </td>
+                            )}
+
                             {/* 5. Status (Clickable dot + label, update date/time, and staff name matching reference image) */}
                             {isColVisible('status') && (
                               <td className="col-status" style={{ verticalAlign: 'top', paddingTop: '12px' }}>
@@ -3874,7 +4034,15 @@ export default function POSModule({
 
                             {/* 6. Payment (Total Bill, Payment Status Pill, and Mode) */}
                             {isColVisible('payment') && (
-                              <td className="col-payment" style={{ verticalAlign: 'top', paddingTop: '14px', whiteSpace: 'nowrap' }}>
+                              <td
+                                className="col-payment pos-td-editable"
+                                style={{ verticalAlign: 'top', paddingTop: '14px', whiteSpace: 'nowrap' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPaymentModalTarget(ord);
+                                }}
+                                title={`Click to update payment for ${orderNum}`}
+                              >
                                 {(() => {
                                   const rawTotal = Number(ord.total_amount || ord.grand_total || ord.bill_amount || ord.amount || 0);
                                   const rawAdvance = Number(ord.advance_paid || ord.payment?.advance || 0);
@@ -3922,47 +4090,138 @@ export default function POSModule({
                               </td>
                             )}
 
-                            {/* 7. Order Details (Order timestamp and audit log) */}
+                            {/* 6b. GST Column (Click to open GST Update Dialog) */}
+                            {isColVisible('gst') && (
+                              <td
+                                className="col-gst pos-td-editable"
+                                style={{ verticalAlign: 'top', paddingTop: '14px', whiteSpace: 'nowrap' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setGstModalTarget(ord);
+                                }}
+                                title={`Click to update GST for ${orderNum}`}
+                              >
+                                {(() => {
+                                  const isExempt = Boolean(ord.tax_exemption);
+                                  const gstRateVal =
+                                    ord.gst_rate !== undefined && ord.gst_rate !== null
+                                      ? Number(ord.gst_rate)
+                                      : isExempt
+                                      ? 0
+                                      : 5;
+                                  const rawTotal = Number(ord.total_amount || ord.grand_total || ord.bill_amount || ord.amount || 0);
+                                  const baseSub =
+                                    ord.subtotal !== undefined && ord.subtotal !== null && Number(ord.subtotal) > 0
+                                      ? Number(ord.subtotal)
+                                      : gstRateVal > 0
+                                      ? rawTotal / (1 + gstRateVal / 100)
+                                      : rawTotal;
+                                  const gstAmt =
+                                    ord.gst_amount !== undefined && ord.gst_amount !== null
+                                      ? Number(ord.gst_amount)
+                                      : Number(((baseSub * gstRateVal) / 100).toFixed(2));
+
+                                  return (
+                                    <button
+                                      type="button"
+                                      className={`pos-gst-cell-btn ${gstRateVal === 0 ? 'exempt' : ''}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setGstModalTarget(ord);
+                                      }}
+                                    >
+                                      <span>
+                                        {gstRateVal === 0
+                                          ? 'Exempt (0%)'
+                                          : `${gstRateVal}% (${currencySymbol}${gstAmt.toFixed(2)})`}
+                                      </span>
+                                      <span style={{ fontSize: '10px', opacity: 0.7 }}>✎</span>
+                                    </button>
+                                  );
+                                })()}
+                              </td>
+                            )}
+
+                            {/* 7. Change Status Column (Dynamic Status Dropdown + Order Timestamp & Audit Log) */}
                             {isColVisible('order_details') && (
-                              <td className="col-order_details" style={{ verticalAlign: 'top', paddingTop: '14px' }}>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                  {/* Date and time together on one horizontal line */}
-                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 650, color: '#0f172a', whiteSpace: 'nowrap' }}>
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                                      <circle cx="12" cy="12" r="10" />
-                                      <polyline points="12 6 12 12 16 14" />
-                                    </svg>
-                                    <span>{capturedDateStr}</span>
-                                    <span style={{ color: '#94a3b8', fontSize: '10px' }}>•</span>
-                                    <span style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 500 }}>{capturedTimeStr}</span>
-                                  </div>
-                                  <div
-                                    style={{
-                                      marginTop: '2px',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                      padding: '2px 7px',
-                                      borderRadius: '5px',
-                                      background: '#f1f5f9',
-                                      border: '1px solid #e2e8f0',
-                                      fontSize: '10.5px',
-                                      fontWeight: 650,
-                                      color: '#475569',
-                                      width: 'fit-content'
-                                    }}
-                                    title={`Audit Log Trail: Order intake recorded on ${capturedDateStr}. Current status: ${workStatus}`}
-                                  >
-                                    <span style={{ color: '#16a34a', fontSize: '8px' }}>●</span>
-                                    <span>Audit: {workStatus === 'Received' ? 'Intake Logged' : `${workStatus} Logged`}</span>
-                                  </div>
-                                </div>
+                              <td
+                                className="col-order_details"
+                                style={{ verticalAlign: 'top', paddingTop: '12px' }}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {(() => {
+                                  const rowKey = String(ord.id || ord.order_number || ord.order_id || '');
+                                  const isMenuOpen = openChangeStatusMenu?.rowKey === rowKey;
+                                  const statusChoices = [
+                                    { value: 'Order Received', label: 'Order Received', dot: '#2563eb' },
+                                    { value: 'In Progress', label: 'In Progress', dot: '#f59e0b' },
+                                    { value: 'Ready', label: 'Ready', dot: '#10b981' },
+                                    { value: 'Delivered', label: 'Delivered', dot: '#0284c7' },
+                                    { value: 'Cancelled', label: 'Cancelled', dot: '#ef4444' },
+                                  ];
+                                  const currentChoice = statusChoices.find((c) => c.value === workStatus) || statusChoices[0];
+
+                                  return (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', position: 'relative' }}>
+                                      <div className="pos-row-status-dd-wrap">
+                                        <button
+                                          type="button"
+                                          className={`pos-row-status-dd-btn ${isMenuOpen ? 'open' : ''}`}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (isMenuOpen) {
+                                              setOpenChangeStatusMenu(null);
+                                              return;
+                                            }
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            const menuHeight = 195;
+                                            const spaceBelow = window.innerHeight - rect.bottom;
+                                            const top =
+                                              spaceBelow < menuHeight && rect.top > menuHeight
+                                                ? rect.top - menuHeight - 4
+                                                : rect.bottom + 4;
+                                            setOpenChangeStatusMenu({
+                                              rowKey,
+                                              order: ord,
+                                              workStatus,
+                                              top,
+                                              left: Math.min(rect.left, window.innerWidth - 190),
+                                              minWidth: Math.max(rect.width, 180),
+                                            });
+                                          }}
+                                          aria-expanded={isMenuOpen}
+                                          title={`Change Status for ${orderNum}`}
+                                        >
+                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                            <span
+                                              className="pos-qe-status-dot"
+                                              style={{ background: currentChoice.dot }}
+                                            />
+                                            <span>{currentChoice.label}</span>
+                                          </span>
+                                          <span style={{ fontSize: '10px', opacity: 0.7 }}>▾</span>
+                                        </button>
+                                      </div>
+
+                                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 550, color: '#64748b', whiteSpace: 'nowrap' }}>
+                                        <span>{capturedDateStr}</span>
+                                        <span style={{ color: '#94a3b8', fontSize: '9px' }}>•</span>
+                                        <span>{capturedTimeStr}</span>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
                               </td>
                             )}
 
                             {/* 8. Pickup & Delivery (Compact Action Buttons & Assigned status) */}
                             {isColVisible('pickup_delivery') && (
-                              <td className="col-pickup_delivery" style={{ verticalAlign: 'top', paddingTop: '14px' }}>
+                              <td
+                                className="col-pickup_delivery pos-td-editable"
+                                style={{ verticalAlign: 'top', paddingTop: '14px' }}
+                                onClick={() => setAssignDriverTarget(ord)}
+                                title={`Click to Assign / Change Driver (${orderNum})`}
+                              >
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '120px' }}>
                                   {isPickupAssigned ? (
                                     <>
@@ -4173,7 +4432,12 @@ export default function POSModule({
 
                             {/* 10. Driver */}
                             {isColVisible('driver') && (
-                              <td className="col-driver" style={{ verticalAlign: 'top', paddingTop: '14px' }}>
+                              <td
+                                className="col-driver pos-td-editable"
+                                style={{ verticalAlign: 'top', paddingTop: '14px' }}
+                                onClick={() => setAssignDriverTarget(ord)}
+                                title={`Click to Assign / Change Driver (${orderNum})`}
+                              >
                                 {(() => {
                                   const driverName = ord.assigned_driver || ord.assigned_driver_full || ord.assigned_staff || (isOnCall ? 'Karthik S. (Fleet #2)' : 'Ramesh (Store Driver)');
                                   return (
@@ -4349,2017 +4613,47 @@ export default function POSModule({
                                   style={tableViewportWidth && typeof window !== 'undefined' && window.innerWidth > 768 ? { width: `${Math.max(320, tableViewportWidth - 28)}px`, maxWidth: 'calc(100% - 24px)' } : undefined}
                                 >
                                   <div className="pos-inline-edit-card">
-                                    {/* ── Header ── */}
-                                  <div className="pos-edit-header-bar">
-                                    <div className="pos-edit-header-title">
-                                      <div className="pos-edit-header-brand">
-                                        <span style={{ color: '#2563eb', fontSize: '15px', fontWeight: 800 }}>◆</span>
-                                        <span>
-                                          Edit Order — {editFormData.order_number}
-                                        </span>
-                                      </div>
-                                      <div className="pos-edit-header-pills">
-                                        <span className="pos-edit-status-pill">
-                                          ● Status: {normalizeOrderStatus(editFormData.status || editFormData.order_status)}
-                                        </span>
-                                        <span className="pos-edit-status-pill" style={{ background: '#f8fafc', color: '#475569', borderColor: '#e2e8f0' }}>
-                                          🧺 {editCartTotalPieces} Pieces
-                                        </span>
-                                        <span className="pos-edit-status-pill" style={{ background: '#f0fdf4', color: '#16a34a', borderColor: '#bbf7d0' }}>
-                                          ₹{editCartGrandTotal.toFixed(2)}
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingOrderRecord(null);
-                                        setEditFormData(null);
-                                      }}
-                                      title="Collapse Edit Form"
-                                      className="pos-edit-collapse-btn"
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', width: 'auto', padding: '0 14px', fontSize: '12px', whiteSpace: 'nowrap' }}
-                                    >
-                                      <span>▲</span>
-                                      <span>Close Form</span>
-                                    </button>
-                                  </div>
-
-                                  <form onSubmit={handleSaveOrderEdit}>
-                                    {/* ══════════════════════════════════════════════════════════════════
-                                        SECTION 1: TWO COLUMN TOP GRID
-                                        Col 1 (Left): Customer & Order Information (Balanced 2-Column Inputs)
-                                        Col 2 (Right): Services Allocated & Garment Selection (Catalog + Cart)
-                                       ══════════════════════════════════════════════════════════════════ */}
-                                    <div className="pos-inline-edit-top-grid">
-                                      {/* Left Column: Customer & Order Information */}
-                                      <div className="pos-edit-section-card">
-                                        <div className="pos-edit-section-title">
-                                          <span style={{ color: '#2563eb' }}>◆</span>
-                                          <span>Customer &amp; Order Information</span>
-                                        </div>
-
-                                        <div className="pos-edit-customer-form-grid">
-                                          {/* Customer Name */}
-                                          <div>
-                                            <label className="pos-edit-label">
-                                              Customer Name <span className="required">*</span>
-                                            </label>
-                                            <input
-                                              type="text"
-                                              className="pos-edit-field"
-                                              value={editFormData.customer_name || ''}
-                                              onChange={(e) => setEditFormData({ ...editFormData, customer_name: e.target.value })}
-                                              required
-                                            />
-                                          </div>
-
-                                          {/* Mobile Number */}
-                                          <div>
-                                            <label className="pos-edit-label">
-                                              Mobile Number <span className="required">*</span>
-                                            </label>
-                                            <input
-                                              type="text"
-                                              className="pos-edit-field"
-                                              value={editFormData.mobile_number || ''}
-                                              onChange={(e) => setEditFormData({ ...editFormData, mobile_number: e.target.value })}
-                                              required
-                                            />
-                                          </div>
-
-                                          {/* Address (Spans 2 columns) */}
-                                          <div style={{ gridColumn: '1 / -1' }}>
-                                            <label className="pos-edit-label">
-                                              Delivery Address <span className="required">*</span>
-                                            </label>
-                                            <input
-                                              type="text"
-                                              className="pos-edit-field"
-                                              value={editFormData.address || ''}
-                                              onChange={(e) => setEditFormData({ ...editFormData, address: e.target.value })}
-                                              required
-                                            />
-                                          </div>
-
-                                          {/* Status */}
-                                          <div>
-                                            <label className="pos-edit-label">
-                                              Status <span className="required">*</span>
-                                            </label>
-                                            <select
-                                              className="pos-edit-field"
-                                              value={normalizeOrderStatus(editFormData.status || editFormData.order_status)}
-                                              onChange={(e) => {
-                                                const val = e.target.value;
-                                                setEditFormData({ ...editFormData, status: val, order_status: val });
-                                                handleQuickStatusUpdate(val);
-                                              }}
-                                            >
-                                              <option value="Order Received">Order Received</option>
-                                              <option value="In Progress">In Progress</option>
-                                              <option value="Ready">Ready</option>
-                                              <option value="Delivered">Delivered</option>
-                                              <option value="Cancelled">Cancelled</option>
-                                            </select>
-                                          </div>
-
-                                          {/* Order Type */}
-                                          <div>
-                                            <label className="pos-edit-label">
-                                              Order Type <span className="required">*</span>
-                                            </label>
-                                            <select
-                                              className="pos-edit-field"
-                                              value={isOnCallOrderType(editFormData.order_type) ? 'On-Call' : (editFormData.order_type || 'Walk-in')}
-                                              onChange={(e) => {
-                                                setEditFormData({ ...editFormData, order_type: e.target.value });
-                                                setEditScheduleErrors({});
-                                              }}
-                                            >
-                                              <option value="Walk-in">Walk-in</option>
-                                              <option value="On-Call">On-Call (Pickup)</option>
-                                              <option value="Home Delivery">Home Delivery</option>
-                                              <option value="Express 24H">Express 24H</option>
-                                            </select>
-                                          </div>
-
-                                          {/* On-Call Scheduling Fields (On-Call Orders Only) */}
-                                          {isOnCallOrderType(editFormData.order_type) && (
-                                            <div className="oncall-schedule-grid oncall-schedule-grid--stacked" style={{ gridColumn: '1 / -1' }}>
-                                              <div>
-                                                <label className="pos-edit-label">
-                                                  Scheduled Pickup Date &amp; Time <span className="required">*</span>
-                                                </label>
-                                                <div className="oncall-datetime-pair">
-                                                  <input
-                                                    type="date"
-                                                    className="pos-edit-field"
-                                                    value={editFormData.scheduled_pickup_date || ''}
-                                                    onChange={(e) => {
-                                                      setEditFormData({ ...editFormData, scheduled_pickup_date: e.target.value });
-                                                      if (editScheduleErrors.scheduled_pickup_at) {
-                                                        setEditScheduleErrors((prev) => ({ ...prev, scheduled_pickup_at: '' }));
-                                                      }
-                                                    }}
-                                                    aria-label="Scheduled Pickup Date"
-                                                  />
-                                                  <input
-                                                    type="time"
-                                                    className="pos-edit-field"
-                                                    value={editFormData.scheduled_pickup_time || ''}
-                                                    onChange={(e) => {
-                                                      setEditFormData({ ...editFormData, scheduled_pickup_time: e.target.value });
-                                                      if (editScheduleErrors.scheduled_pickup_at) {
-                                                        setEditScheduleErrors((prev) => ({ ...prev, scheduled_pickup_at: '' }));
-                                                      }
-                                                    }}
-                                                    aria-label="Scheduled Pickup Time"
-                                                  />
-                                                </div>
-                                                {editScheduleErrors.scheduled_pickup_at && (
-                                                  <div className="oncall-field-error">{editScheduleErrors.scheduled_pickup_at}</div>
-                                                )}
-                                              </div>
-
-                                              <div>
-                                                <label className="pos-edit-label">
-                                                  Scheduled Delivery Date &amp; Time
-                                                </label>
-                                                <div className="oncall-datetime-pair">
-                                                  <input
-                                                    type="date"
-                                                    className="pos-edit-field"
-                                                    value={editFormData.scheduled_delivery_date || ''}
-                                                    min={editFormData.scheduled_pickup_date || undefined}
-                                                    onChange={(e) => {
-                                                      setEditFormData({ ...editFormData, scheduled_delivery_date: e.target.value });
-                                                      if (editScheduleErrors.scheduled_delivery_at) {
-                                                        setEditScheduleErrors((prev) => ({ ...prev, scheduled_delivery_at: '' }));
-                                                      }
-                                                    }}
-                                                    aria-label="Scheduled Delivery Date"
-                                                  />
-                                                  <input
-                                                    type="time"
-                                                    className="pos-edit-field"
-                                                    value={editFormData.scheduled_delivery_time || ''}
-                                                    onChange={(e) => {
-                                                      setEditFormData({ ...editFormData, scheduled_delivery_time: e.target.value });
-                                                      if (editScheduleErrors.scheduled_delivery_at) {
-                                                        setEditScheduleErrors((prev) => ({ ...prev, scheduled_delivery_at: '' }));
-                                                      }
-                                                    }}
-                                                    aria-label="Scheduled Delivery Time"
-                                                  />
-                                                </div>
-                                                {editScheduleErrors.scheduled_delivery_at && (
-                                                  <div className="oncall-field-error">{editScheduleErrors.scheduled_delivery_at}</div>
-                                                )}
-                                              </div>
-                                            </div>
-                                          )}
-
-                                          {/* Expected Delivery (Spans 2 columns) */}
-                                          <div style={{ gridColumn: '1 / -1' }}>
-                                            <label className="pos-edit-label">
-                                              Expected Delivery Date &amp; Time <span className="required">*</span>
-                                            </label>
-                                            <div style={{ position: 'relative' }}>
-                                              <input
-                                                type="text"
-                                                className="pos-edit-field"
-                                                style={{ paddingLeft: '34px' }}
-                                                value={editFormData.expected_delivery || ''}
-                                                onChange={(e) => setEditFormData({ ...editFormData, expected_delivery: e.target.value })}
-                                                placeholder="e.g. 30 Oct 2026, 05:00 PM"
-                                                required
-                                              />
-                                              
-                                            </div>
-                                          </div>
-
-                                          {/* Attend Staff Name & Assigned Pickup / Delivery Person */}
-                                          <div style={{ gridColumn: '1 / -1' }}>
-                                            <label className="pos-edit-label">
-                                              Attend Staff Name
-                                            </label>
-                                            <StaffSearchDropdown
-                                              id="posEditAttendStaffName"
-                                              variant="staff"
-                                              options={editStaffList}
-                                              value={editFormData.attend_staff_id || ''}
-                                              fallbackName={editFormData.attend_staff_name || ''}
-                                              loading={editStaffLoading}
-                                              error={editStaffError}
-                                              onRetry={loadEditStaffMaster}
-                                              placeholder="Search by staff name or ID..."
-                                              emptyMessage="No active staff found in Staff Master."
-                                              onChange={(selected) => setEditFormData((prev) => ({
-                                                ...prev,
-                                                attend_staff_id: selected ? (selected.uniqueId || '') : '',
-                                                attend_staff_name: selected ? (selected.name || '') : '',
-                                              }))}
-                                            />
-                                          </div>
-
-                                          <div style={{ gridColumn: '1 / -1' }}>
-                                            <label className="pos-edit-label">
-                                              Assigned Pickup &amp; Delivery Person
-                                            </label>
-                                            <StaffSearchDropdown
-                                              id="posEditAssignedPickupPerson"
-                                              variant="pickup"
-                                              options={editPickupList}
-                                              value={editFormData.assigned_pickup_person_id || ''}
-                                              fallbackName={editFormData.assigned_pickup_delivery_person || ''}
-                                              loading={editPickupLoading}
-                                              error={editPickupError}
-                                              onRetry={loadEditPickupMaster}
-                                              placeholder="Search by name or employee ID..."
-                                              emptyMessage="No active pickup/delivery staff found."
-                                              onChange={(selected) => setEditFormData((prev) => ({
-                                                ...prev,
-                                                assigned_pickup_person_id: selected ? (selected.uniqueId || '') : '',
-                                                assigned_pickup_delivery_person: selected ? (selected.name || '') : '',
-                                                assigned_driver: selected ? (selected.name || '') : '',
-                                              }))}
-                                            />
-                                          </div>
-
-                                          {/* Comments Textarea (Spans 2 columns) */}
-                                          <div style={{ gridColumn: '1 / -1' }}>
-                                            <label className="pos-edit-label">
-                                              Comments / Special Instructions
-                                            </label>
-                                            <textarea
-                                              rows={2}
-                                              className="pos-edit-textarea"
-                                              value={editFormData.comments || ''}
-                                              onChange={(e) => setEditFormData({ ...editFormData, comments: e.target.value })}
-                                              placeholder="Customer special notes, delicate fabric instructions, or delivery directions..."
-                                            />
-                                          </div>
-
-                                          {/* Live Status Quick Action & Pills (Spans 2 columns) */}
-                                          <div className="pos-edit-sub-panel" style={{ gridColumn: '1 / -1', marginTop: '2px', gap: '8px' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                              <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-primary)' }}>Live Status Actions</span>
-                                              <button
-                                                type="button"
-                                                onClick={() => handleQuickStatusUpdate(editFormData.status || editFormData.order_status)}
-                                                style={{
-                                                  height: '28px',
-                                                  padding: '0 10px',
-                                                  background: '#2563eb',
-                                                  color: '#ffffff',
-                                                  border: 'none',
-                                                  borderRadius: '5px',
-                                                  fontSize: '11px',
-                                                  fontWeight: 700,
-                                                  cursor: 'pointer',
-                                                  display: 'inline-flex',
-                                                  alignItems: 'center',
-                                                  gap: '4px'
-                                                }}
-                                              >
-                                                <span>⚡</span>
-                                                <span>Apply Status</span>
-                                              </button>
-                                            </div>
-
-                                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                              {[
-                                                { label: 'Order Received', color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
-                                                { label: 'In Progress', color: '#b45309', bg: '#fef3c7', border: '#fde68a' },
-                                                { label: 'Ready', color: '#15803d', bg: '#dcfce7', border: '#bbf7d0' },
-                                                { label: 'Delivered', color: '#0369a1', bg: '#e0f2fe', border: '#bae6fd' },
-                                                { label: 'Cancelled', color: '#b91c1c', bg: '#fee2e2', border: '#fecaca' },
-                                              ].map((st) => {
-                                                const isCur = normalizeOrderStatus(editFormData.status || editFormData.order_status) === st.label;
-                                                return (
-                                                  <button
-                                                    key={st.label}
-                                                    type="button"
-                                                    onClick={() => {
-                                                      setEditFormData({ ...editFormData, status: st.label, order_status: st.label });
-                                                      handleQuickStatusUpdate(st.label);
-                                                    }}
-                                                    style={{
-                                                      padding: '3px 9px',
-                                                      borderRadius: '12px',
-                                                      fontSize: '11px',
-                                                      fontWeight: 700,
-                                                      cursor: 'pointer',
-                                                      border: isCur ? `2px solid ${st.color}` : `1px solid ${st.border}`,
-                                                      background: isCur ? st.color : st.bg,
-                                                      color: isCur ? '#ffffff' : st.color,
-                                                      transition: 'all 0.15s ease',
-                                                      display: 'inline-flex',
-                                                      alignItems: 'center',
-                                                      gap: '3px'
-                                                    }}
-                                                  >
-                                                    <span>{isCur ? '✓' : '●'}</span>
-                                                    <span>{st.label}</span>
-                                                  </button>
-                                                );
-                                              })}
-                                            </div>
-                                          </div>
-                                        </div>
-                                      </div>
-
-                                      {/* Right Column: Services Allocated & Garment Selection */}
-                                      <div className="pos-edit-section-card">
-                                        <div className="pos-edit-section-title">
-                                          <span style={{ color: '#2563eb' }}>◆</span>
-                                          <span>Services Allocated &amp; Garment Selection</span>
-                                        </div>
-
-                                        <div className="pos-inline-edit-services-grid">
-                                          {/* Sub-col 1: Cloth Selection & Catalog */}
-                                          <div className="pos-edit-sub-panel" style={{ height: '100%', boxSizing: 'border-box' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                                              <div style={{ fontSize: '13px', fontWeight: 750, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                                <span style={{ color: '#2563eb' }}>◆</span>
-                                                <span>{t('pos_cloth_selection', 'Cloth Selection & Catalog')}</span>
-                                              </div>
-                                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                <button
-                                                  type="button"
-                                                  className="pos-edit-collapse-btn"
-                                                  style={{ width: '26px', height: '26px', fontSize: '11px' }}
-                                                  onClick={() => {
-                                                    const el = document.getElementById('pos-edit-cloth-grid');
-                                                    if (el) el.scrollBy({ top: -140, behavior: 'smooth' });
-                                                  }}
-                                                  title="Scroll Up"
-                                                >
-                                                  ▲
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  className="pos-edit-collapse-btn"
-                                                  style={{ width: '26px', height: '26px', fontSize: '11px' }}
-                                                  onClick={() => {
-                                                    const el = document.getElementById('pos-edit-cloth-grid');
-                                                    if (el) el.scrollBy({ top: 140, behavior: 'smooth' });
-                                                  }}
-                                                  title="Scroll Down"
-                                                >
-                                                  ▼
-                                                </button>
-                                              </div>
-                                            </div>
-
-                                            {/* Search box with flex layout */}
-                                            <div
-                                              className="pos-edit-field"
-                                              style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                height: '38px',
-                                                padding: '0 12px',
-                                                gap: '10px',
-                                                marginBottom: '10px'
-                                              }}
-                                            >
-                                              <svg
-                                                width="15"
-                                                height="15"
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                strokeWidth="2.2"
-                                                style={{ flexShrink: 0, opacity: 0.6 }}
-                                              >
-                                                <circle cx="11" cy="11" r="8"></circle>
-                                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                                              </svg>
-                                              <input
-                                                type="text"
-                                                value={editCatalogSearch}
-                                                onChange={(e) => setEditCatalogSearch(e.target.value)}
-                                                placeholder="Search clothes (e.g. shirt, saree)..."
-                                                style={{
-                                                  flex: 1,
-                                                  border: 'none',
-                                                  background: 'transparent',
-                                                  outline: 'none',
-                                                  fontSize: '12.5px',
-                                                  color: 'inherit',
-                                                  padding: 0
-                                                }}
-                                              />
-                                              {editCatalogSearch && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setEditCatalogSearch('')}
-                                                  style={{
-                                                    border: 'none',
-                                                    background: 'transparent',
-                                                    color: 'var(--text-muted, #94a3b8)',
-                                                    cursor: 'pointer',
-                                                    fontSize: '13px',
-                                                    padding: '0 4px',
-                                                    lineHeight: 1
-                                                  }}
-                                                >
-                                                  ✕
-                                                </button>
-                                              )}
-                                            </div>
-
-                                            {/* Category filter pills */}
-                                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                                              {['All', 'Men', 'Women', 'Home Linen', 'Accessories'].map((cat) => {
-                                                const isActive = editCatalogCategory === cat;
-                                                return (
-                                                  <button
-                                                    key={cat}
-                                                    type="button"
-                                                    className={`pos-edit-cat-pill ${isActive ? 'active' : ''}`}
-                                                    onClick={() => setEditCatalogCategory(cat)}
-                                                  >
-                                                    {cat}
-                                                  </button>
-                                                );
-                                              })}
-                                            </div>
-
-                                            {/* 3-Column Spacious Garment Cards Grid for Desktop */}
-                                            <div
-                                              id="pos-edit-cloth-grid"
-                                              className="pos-cloth-catalog-scroller"
-                                              style={{
-                                                display: 'grid',
-                                                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                                                gap: '10px',
-                                                flex: '1 1 0',
-                                                minHeight: '260px',
-                                                overflowY: 'auto',
-                                                overflowX: 'hidden',
-                                                paddingRight: '4px',
-                                                scrollbarGutter: 'stable'
-                                              }}
-                                            >
-                                              {EDIT_CATALOG_ITEMS.filter((item) => {
-                                                const matchesCat =
-                                                  editCatalogCategory === 'All' ||
-                                                  item.category === editCatalogCategory ||
-                                                  item.secondaryCategory === editCatalogCategory;
-                                                const matchesSearch =
-                                                  !editCatalogSearch.trim() ||
-                                                  item.name.toLowerCase().includes(editCatalogSearch.toLowerCase());
-                                                return matchesCat && matchesSearch;
-                                              }).map((item) => {
-                                                const isSelected = editSelectedItem?.id === item.id;
-                                                return (
-                                                  <div
-                                                    key={item.id}
-                                                    className={`pos-edit-garment-card ${isSelected ? 'selected' : ''}`}
-                                                    onClick={() => {
-                                                      setEditSelectedItem(item);
-                                                      setEditSelectedRate(item.price);
-                                                    }}
-                                                  >
-                                                    <div style={{ height: '38px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '4px' }}>
-                                                      <ClothIllustration itemId={item.id} size={36} />
-                                                    </div>
-                                                    <div className="pos-edit-garment-name" title={item.name}>
-                                                      {item.name}
-                                                    </div>
-                                                    <div className="pos-edit-garment-rate">
-                                                      ₹{item.price} / {item.unit || 'piece'}
-                                                    </div>
-                                                    <button
-                                                      type="button"
-                                                      className="pos-edit-garment-btn"
-                                                      onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setEditSelectedItem(item);
-                                                        setEditSelectedRate(item.price);
-                                                        handleAddEditItemToCart(item, item.price);
-                                                      }}
-                                                    >
-                                                      + Add
-                                                    </button>
-                                                  </div>
-                                                );
-                                              })}
-                                            </div>
-
-                                            {/* Scroller bottom indicator */}
-                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', fontSize: '11px', color: 'var(--text-muted, #64748b)', marginTop: 'auto', paddingTop: '8px' }}>
-                                              <span>↕</span>
-                                              <span>Scroll up / down to view all 12 garments</span>
-                                            </div>
-                                          </div>
-
-                                          {/* Sub-col 2: Selected Item Details & Cart Items */}
-                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', height: '100%' }}>
-                                            {/* Selected Item Details */}
-                                            <div className="pos-edit-section-card">
-                                              <div className="pos-edit-section-title" style={{ fontSize: '12.5px', marginBottom: '10px' }}>
-                                                <span style={{ color: '#2563eb' }}>◆</span>
-                                                <span>{t('pos_selected_item_details', 'Selected Item Details')}</span>
-                                              </div>
-
-                                              {/* Active Item Banner */}
-                                              <div className="pos-edit-active-banner">
-                                                <div style={{ width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                                  <ClothIllustration itemId={editSelectedItem?.id || 'shirt'} size={28} />
-                                                </div>
-                                                <div>
-                                                  <div style={{ fontWeight: 700, fontSize: '13px', color: 'inherit' }}>
-                                                    {editSelectedItem?.name || 'Shirt'}
-                                                  </div>
-                                                  <div style={{ fontSize: '11px', opacity: 0.9, fontWeight: 600 }}>
-                                                    ₹{editSelectedItem?.price || 15} / {editSelectedItem?.unit || 'piece'}
-                                                  </div>
-                                                </div>
-                                                <span style={{ fontSize: '11px', fontWeight: 650, background: 'rgba(37, 99, 235, 0.15)', color: '#2563eb', padding: '3px 8px', borderRadius: '4px', marginLeft: 'auto' }}>
-                                                  {editSelectedItem?.category || 'Men'}
-                                                </span>
-                                              </div>
-
-                                              {/* Service Type Dropdown */}
-                                              <div style={{ marginBottom: '8px' }}>
-                                                <ServiceTypeSelect
-                                                  label={t('pos_service_type', 'Service Type')}
-                                                  labelClassName="pos-edit-label"
-                                                  selectClassName="pos-edit-field"
-                                                  value={editSelectedService}
-                                                  onChange={setEditSelectedService}
-                                                  onServiceAdded={(added, isNew) => {
-                                                    if (isNew) showToast?.(`✅ Added service type "${added}"`);
-                                                  }}
-                                                />
-                                              </div>
-
-                                              {/* Quantity & Rate Row */}
-                                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginBottom: '8px' }}>
-                                                <div>
-                                                  <label className="pos-edit-label">{t('pos_quantity', 'Quantity')}</label>
-                                                  <div className="pos-edit-qty-group">
-                                                    <button
-                                                      type="button"
-                                                      className="pos-edit-qty-btn"
-                                                      onClick={() => setEditSelectedQty((q) => Math.max(1, q - 1))}
-                                                    >
-                                                      -
-                                                    </button>
-                                                    <span className="pos-edit-qty-val">
-                                                      {editSelectedQty}
-                                                    </span>
-                                                    <button
-                                                      type="button"
-                                                      className="pos-edit-qty-btn"
-                                                      onClick={() => setEditSelectedQty((q) => q + 1)}
-                                                    >
-                                                      +
-                                                    </button>
-                                                  </div>
-                                                </div>
-
-                                                <div>
-                                                  <label className="pos-edit-label">{t('pos_rate_per_piece', 'Rate per piece')} (₹)</label>
-                                                  <input
-                                                    type="number"
-                                                    min="1"
-                                                    className="pos-edit-field"
-                                                    value={editSelectedRate}
-                                                    onChange={(e) => setEditSelectedRate(e.target.value)}
-                                                  />
-                                                </div>
-                                              </div>
-
-                                              <div style={{ fontSize: '10.5px', color: 'var(--text-muted, #64748b)', marginBottom: '10px' }}>
-                                                Standard laundry rate applied. Change if custom fabric.
-                                              </div>
-
-                                              <button
-                                                type="button"
-                                                className="pos-edit-save-btn"
-                                                style={{ width: '100%', justifyContent: 'center' }}
-                                                onClick={() => handleAddEditItemToCart()}
-                                              >
-                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                                                  <circle cx="9" cy="21" r="1"></circle>
-                                                  <circle cx="20" cy="21" r="1"></circle>
-                                                  <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
-                                                </svg>
-                                                <span>{t('btn_add_to_cart', 'Add to Cart')}</span>
-                                              </button>
-                                            </div>
-
-                                            {/* Cart Items List & Totals */}
-                                            <div className="pos-edit-section-card" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                                              <div className="pos-edit-section-title" style={{ fontSize: '12.5px', marginBottom: '8px' }}>
-                                                <span style={{ color: '#2563eb' }}>◆</span>
-                                                <span>Cart Items ({editCart.length})</span>
-                                              </div>
-
-                                              <div style={{ flex: '1 1 0', minHeight: '120px', overflowY: 'auto', marginBottom: '10px', paddingRight: '2px' }}>
-                                                {editCart.map((it, idx) => (
-                                                  <div
-                                                    key={`${it.id}_${it.serviceType}_${idx}`}
-                                                    style={{
-                                                      display: 'flex',
-                                                      alignItems: 'center',
-                                                      justifyContent: 'space-between',
-                                                      padding: '6px 0',
-                                                      borderBottom: '1px solid var(--border, #f1f5f9)',
-                                                      fontSize: '12px'
-                                                    }}
-                                                  >
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                                                      <div style={{ width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                                        <ClothIllustration itemId={it.id} size={20} />
-                                                      </div>
-                                                      <div>
-                                                        <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{it.name}</div>
-                                                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                                                          {it.serviceType} x {it.qty}
-                                                        </div>
-                                                      </div>
-                                                    </div>
-
-                                                    <div className="pos-status-actions-bar" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                      <span style={{ fontWeight: 750, color: 'var(--text-primary)' }}>
-                                                        ₹{(Number(it.rate || 0) * Number(it.qty || 1)).toFixed(2)}
-                                                      </span>
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => handleRemoveEditCartItem(idx)}
-                                                        title="Remove item"
-                                                        style={{
-                                                          border: 'none',
-                                                          background: 'transparent',
-                                                          color: '#ef4444',
-                                                          cursor: 'pointer',
-                                                          fontSize: '12px',
-                                                          fontWeight: 700,
-                                                          padding: '0 3px'
-                                                        }}
-                                                      >
-                                                        ✕
-                                                      </button>
-                                                    </div>
-                                                  </div>
-                                                ))}
-                                                {editCart.length === 0 && (
-                                                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>
-                                                    No garments added yet.
-                                                  </div>
-                                                )}
-                                              </div>
-
-                                              {/* Subtotal & Taxes */}
-                                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-secondary)', marginBottom: '4px' }}>
-                                                <span>Subtotal:</span>
-                                                <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>₹{editCartSubtotal.toFixed(2)}</span>
-                                              </div>
-                                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
-                                                <span>GST / Tax (5%):</span>
-                                                <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>₹{editCartTax.toFixed(2)}</span>
-                                              </div>
-
-                                              {/* Grand Total Bar */}
-                                              <div
-                                                style={{
-                                                  background: '#2563eb',
-                                                  color: '#ffffff',
-                                                  borderRadius: '6px',
-                                                  padding: '8px 12px',
-                                                  display: 'flex',
-                                                  alignItems: 'center',
-                                                  justifyContent: 'space-between',
-                                                  fontWeight: 750,
-                                                  fontSize: '12.5px'
-                                                }}
-                                              >
-                                                <span>Grand Total: ₹{editCartGrandTotal.toFixed(2)}</span>
-                                                <span style={{ fontSize: '11px', opacity: 0.95 }}>
-                                                  ({editCartTotalPieces} pieces)
-                                                </span>
-                                              </div>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    {/* ══════════════════════════════════════════════════════════════════
-                                        SECTION 2: DYNAMIC GARMENT-BY-GARMENT INSPECTION & CARE
-                                       ══════════════════════════════════════════════════════════════════ */}
-                                    <div style={{ marginBottom: '16px' }}>
-                                      <GarmentInspectionSection
-                                        cart={editCart}
-                                        inspections={editInspections}
-                                        onChangeInspections={setEditInspections}
-                                        showToast={showToast}
-                                      />
-                                    </div>
-
-                                    {/* ══════════════════════════════════════════════════════════════════
-                                        SECTION 3: 6 TABS & TAB CONTENT
-                                        1. Order Information, 2. Laundry Processing, 3. Order Status,
-                                        4. Payments & Billing, 5. Customer Messages, 6. Notes & History
-                                       ══════════════════════════════════════════════════════════════════ */}
-                                    {(() => {
-                                      const orderEditTabs = [
-                                        { id: 'details', step: 1, icon: '📋', title: t('tab_order_info', '1. Order Information'), desc: t('tab_order_info_sub', 'Intake & Metadata') },
-                                        { id: 'logistics', step: 2, icon: '🏭', title: t('tab_processing', '2. Laundry Processing'), desc: t('tab_processing_sub', 'Factory & Tracking') },
-                                        { id: 'status', step: 3, icon: '🔄', title: t('tab_status_pipeline', '3. Order Status'), desc: t('tab_status_pipeline_sub', 'Progress & Milestones') },
-                                        { id: 'payments', step: 4, icon: '💳', title: t('tab_payments_billing', '4. Payments & Billing'), desc: t('tab_payments_billing_sub', 'GST, Totals & Balance') },
-                                        { id: 'messages', step: 5, icon: '💬', title: t('tab_customer_alerts', '5. Customer Messages'), desc: t('tab_customer_alerts_sub', 'WhatsApp & SMS Alerts') },
-                                        { id: 'audit', step: 6, icon: '📜', title: t('tab_notes_history', '6. Notes & History'), desc: t('tab_notes_history_sub', 'Staff Notes & Audit Log') }
-                                      ];
-                                      const currentEditTabIndex = orderEditTabs.findIndex((tb) => tb.id === editActiveTab);
-
-                                      return (
-                                        <div className="pos-edit-section-card" style={{ marginBottom: '18px' }}>
-                                          {/* Professional Stepper Tabs Navigation Bar */}
-                                          <div className="pos-edit-stepper-bar">
-                                            {orderEditTabs.map((tab, idx) => {
-                                              const isActive = editActiveTab === tab.id;
-                                              const isCompleted = currentEditTabIndex > idx;
-                                              return (
-                                                <button
-                                                  key={tab.id}
-                                                  type="button"
-                                                  onClick={() => setEditActiveTab(tab.id)}
-                                                  className={`pos-edit-stepper-tab ${isActive ? 'active' : ''} ${isCompleted ? 'completed' : ''}`}
-                                                >
-                                                  <div className="pos-edit-tab-step-circle">
-                                                    {isCompleted ? '✓' : tab.step}
-                                                  </div>
-                                                  <div className="pos-edit-tab-info">
-                                                    <div className="pos-edit-tab-header-row">
-                                                      <span style={{ fontSize: '12px' }}>{tab.icon}</span>
-                                                      <span className="pos-edit-tab-title">{tab.title}</span>
-                                                    </div>
-                                                    <span className="pos-edit-tab-desc">{tab.desc}</span>
-                                                  </div>
-                                                </button>
+                                    <OrdersNewModule
+                                      currencySymbol={currencySymbol}
+                                      embeddedEditOnly
+                                      editingOrder={editingOrderRecord}
+                                      showToast={showToast}
+                                      onCloseEdit={() => setEditingOrderRecord(null)}
+                                      onSaveEditedOrder={(updatedOrder) => {
+                                        if (onUpdateOrder) {
+                                          onUpdateOrder(updatedOrder);
+                                        } else {
+                                          try {
+                                            const cached = localStorage.getItem('washdoor_orders_cache');
+                                            if (cached) {
+                                              const list = JSON.parse(cached);
+                                              const nextList = list.map((o) =>
+                                                o.id === updatedOrder.id || o.order_number === updatedOrder.order_number ? updatedOrder : o
                                               );
-                                            })}
-                                          </div>
-
-                                          {/* Tab 1 Content: Order Information */}
-                                          {editActiveTab === 'details' && (
-                                            <div>
-                                              {/* Subcard A: Order Summary */}
-                                              <div className="pos-edit-subcard">
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>📋</span>
-                                                  <span>Order Summary &amp; Intake Metadata</span>
-                                                </div>
-                                                <div className="pos-edit-grid-3" style={{ marginBottom: '14px' }}>
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Order ID (Database Generated)
-                                                    </label>
-                                                    <div className="pos-edit-field" style={{ display: 'flex', alignItems: 'center', fontWeight: 750, color: '#2563eb', gap: '6px' }}>
-                                                      <span>🔒</span>
-                                                      <span>{editFormData.order_number || ''}</span>
-                                                    </div>
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Created Timestamp (Captured)
-                                                    </label>
-                                                    <div className="pos-edit-field" style={{ display: 'flex', alignItems: 'center', fontWeight: 650, gap: '6px' }}>
-                                                      <span>🕒</span>
-                                                      <span>{editFormData.captured_date || '2026-10-28'} {editFormData.captured_time || '10:15 AM'}</span>
-                                                    </div>
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Current Status
-                                                    </label>
-                                                    <div className="pos-edit-field" style={{ display: 'flex', alignItems: 'center', fontWeight: 750, color: '#2563eb', gap: '6px' }}>
-                                                      <span>●</span>
-                                                      <span>{normalizeOrderStatus(editFormData.status || editFormData.order_status)}</span>
-                                                    </div>
-                                                  </div>
-                                                </div>
-
-                                                <div className="pos-edit-grid-3">
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Garment Pieces Count
-                                                    </label>
-                                                    <input
-                                                      type="text"
-                                                      disabled
-                                                      className="pos-edit-field"
-                                                      style={{ fontWeight: 750 }}
-                                                      value={`${editCartTotalPieces} Pieces in Order`}
-                                                    />
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Order Intake Type
-                                                    </label>
-                                                    <select
-                                                      className="pos-edit-field"
-                                                      value={isOnCallOrderType(editFormData.order_type) ? 'On-Call' : (editFormData.order_type || 'Walk-in')}
-                                                      onChange={(e) => {
-                                                        setEditFormData({ ...editFormData, order_type: e.target.value });
-                                                        setEditScheduleErrors({});
-                                                      }}
-                                                    >
-                                                      <option value="Walk-in">Walk-in</option>
-                                                      <option value="Pickup &amp; Delivery">Pickup &amp; Delivery</option>
-                                                      <option value="On-Call">On-Call</option>
-                                                      <option value="Express 24H">Express 24H</option>
-                                                    </select>
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Expected Delivery Date &amp; Time
-                                                    </label>
-                                                    <input
-                                                      type="text"
-                                                      className="pos-edit-field"
-                                                      value={editFormData.expected_delivery || ''}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, expected_delivery: e.target.value })}
-                                                      placeholder="30 Oct 2026, 05:00 PM"
-                                                    />
-                                                  </div>
-                                                </div>
-                                                {isOnCallOrderType(editFormData.order_type) && (
-                                                  <div className="oncall-schedule-grid" style={{ marginTop: '10px' }}>
-                                                    <div>
-                                                      <label className="pos-edit-label">
-                                                        Scheduled Pickup Date &amp; Time <span className="required">*</span>
-                                                      </label>
-                                                      <div className="oncall-datetime-pair">
-                                                        <input
-                                                          type="date"
-                                                          className="pos-edit-field"
-                                                          value={editFormData.scheduled_pickup_date || ''}
-                                                          onChange={(e) => {
-                                                            setEditFormData({ ...editFormData, scheduled_pickup_date: e.target.value });
-                                                            if (editScheduleErrors.scheduled_pickup_at) {
-                                                              setEditScheduleErrors((prev) => ({ ...prev, scheduled_pickup_at: '' }));
-                                                            }
-                                                          }}
-                                                          aria-label="Scheduled Pickup Date"
-                                                        />
-                                                        <input
-                                                          type="time"
-                                                          className="pos-edit-field"
-                                                          value={editFormData.scheduled_pickup_time || ''}
-                                                          onChange={(e) => {
-                                                            setEditFormData({ ...editFormData, scheduled_pickup_time: e.target.value });
-                                                            if (editScheduleErrors.scheduled_pickup_at) {
-                                                              setEditScheduleErrors((prev) => ({ ...prev, scheduled_pickup_at: '' }));
-                                                            }
-                                                          }}
-                                                          aria-label="Scheduled Pickup Time"
-                                                        />
-                                                      </div>
-                                                      {editScheduleErrors.scheduled_pickup_at && (
-                                                        <div className="oncall-field-error">{editScheduleErrors.scheduled_pickup_at}</div>
-                                                      )}
-                                                    </div>
-                                                    <div>
-                                                      <label className="pos-edit-label">
-                                                        Scheduled Delivery Date &amp; Time
-                                                      </label>
-                                                      <div className="oncall-datetime-pair">
-                                                        <input
-                                                          type="date"
-                                                          className="pos-edit-field"
-                                                          value={editFormData.scheduled_delivery_date || ''}
-                                                          min={editFormData.scheduled_pickup_date || undefined}
-                                                          onChange={(e) => {
-                                                            setEditFormData({ ...editFormData, scheduled_delivery_date: e.target.value });
-                                                            if (editScheduleErrors.scheduled_delivery_at) {
-                                                              setEditScheduleErrors((prev) => ({ ...prev, scheduled_delivery_at: '' }));
-                                                            }
-                                                          }}
-                                                          aria-label="Scheduled Delivery Date"
-                                                        />
-                                                        <input
-                                                          type="time"
-                                                          className="pos-edit-field"
-                                                          value={editFormData.scheduled_delivery_time || ''}
-                                                          onChange={(e) => {
-                                                            setEditFormData({ ...editFormData, scheduled_delivery_time: e.target.value });
-                                                            if (editScheduleErrors.scheduled_delivery_at) {
-                                                              setEditScheduleErrors((prev) => ({ ...prev, scheduled_delivery_at: '' }));
-                                                            }
-                                                          }}
-                                                          aria-label="Scheduled Delivery Time"
-                                                        />
-                                                      </div>
-                                                      {editScheduleErrors.scheduled_delivery_at && (
-                                                        <div className="oncall-field-error">{editScheduleErrors.scheduled_delivery_at}</div>
-                                                      )}
-                                                    </div>
-                                                  </div>
-                                                )}
-                                              </div>
-
-                                              {/* Subcard B: Customer Information Snapshot */}
-                                              <div className="pos-edit-subcard" style={{ marginBottom: 0 }}>
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>👤</span>
-                                                  <span>Customer Information Snapshot</span>
-                                                </div>
-                                                <div className="pos-edit-grid-3">
-                                                  <div>
-                                                    <label className="pos-edit-label">Customer Name</label>
-                                                    <div className="pos-edit-field" style={{ fontWeight: 650 }}>
-                                                      {editFormData.customer_name || 'Counter Customer'}
-                                                    </div>
-                                                  </div>
-                                                  <div>
-                                                    <label className="pos-edit-label">Mobile Number</label>
-                                                    <div className="pos-edit-field" style={{ fontWeight: 650 }}>
-                                                      <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>+91 {editFormData.mobile_number || '9876543210'}</span>
-                                                    </div>
-                                                  </div>
-                                                  <div>
-                                                    <label className="pos-edit-label">Delivery Address</label>
-                                                    <div className="pos-edit-field" style={{ fontWeight: 650 }}>
-                                                      {editFormData.address || 'Counter Walk-In'}
-                                                    </div>
-                                                  </div>
-                                                </div>
-                                              </div>
-                                            </div>
-                                          )}
-
-                                          {/* Tab 2: Laundry Processing & Factory */}
-                                          {editActiveTab === 'logistics' && (() => {
-                                            const isFactoryOrderMode = editFormData.routing_type !== 'in_store';
-
-                                            return (
-                                            <div>
-                                              {/* Routing Mode Banner & Toggle: Factory Order vs Normal In-Store Order */}
-                                              <div style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'space-between',
-                                                gap: '12px',
-                                                padding: '12px 16px',
-                                                background: isFactoryOrderMode ? '#eff6ff' : '#f0fdf4',
-                                                border: `1.5px solid ${isFactoryOrderMode ? '#bfdbfe' : '#bbf7d0'}`,
-                                                borderRadius: '10px',
-                                                marginBottom: '14px',
-                                                flexWrap: 'wrap'
-                                              }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                                  <span style={{ fontSize: '22px' }}>{isFactoryOrderMode ? '🏭' : '🏪'}</span>
-                                                  <div>
-                                                    <div style={{ fontSize: '13.5px', fontWeight: 800, color: isFactoryOrderMode ? '#1e40af' : '#166534' }}>
-                                                      {isFactoryOrderMode ? 'Factory Order (Central Plant Transit & Processing)' : 'Normal / In-Store Order (Local Branch Workshop)'}
-                                                    </div>
-                                                    <div style={{ fontSize: '11.5px', color: isFactoryOrderMode ? '#3b82f6' : '#15803d', fontWeight: 500 }}>
-                                                      {isFactoryOrderMode
-                                                        ? 'High-capacity industrial processing • Inter-branch van transit, batch manifest #, driver & gate timestamps required'
-                                                        : 'On-site counter processing • No inter-branch van transport, driver or manifest required'}
-                                                    </div>
-                                                  </div>
-                                                </div>
-
-                                                <div style={{ display: 'inline-flex', background: '#ffffff', padding: '3px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
-                                                  <button
-                                                    type="button"
-                                                    style={{
-                                                      padding: '6px 14px',
-                                                      fontSize: '12px',
-                                                      fontWeight: 700,
-                                                      borderRadius: '6px',
-                                                      border: 'none',
-                                                      cursor: 'pointer',
-                                                      background: isFactoryOrderMode ? '#2563eb' : 'transparent',
-                                                      color: isFactoryOrderMode ? '#ffffff' : '#64748b',
-                                                      boxShadow: isFactoryOrderMode ? '0 1px 3px rgba(37,99,235,0.3)' : 'none',
-                                                      display: 'inline-flex',
-                                                      alignItems: 'center',
-                                                      gap: '5px'
-                                                    }}
-                                                    onClick={() => setEditFormData({
-                                                      ...editFormData,
-                                                      routing_type: 'factory',
-                                                      factory_outlet: editFormData.factory_outlet && !editFormData.factory_outlet.includes('In-Store') ? editFormData.factory_outlet : 'Factory Outlet Unit 1 (Main Processing Plant)'
-                                                    })}
-                                                  >
-                                                    <span>🏭 Factory Order</span>
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    style={{
-                                                      padding: '6px 14px',
-                                                      fontSize: '12px',
-                                                      fontWeight: 700,
-                                                      borderRadius: '6px',
-                                                      border: 'none',
-                                                      cursor: 'pointer',
-                                                      background: !isFactoryOrderMode ? '#16a34a' : 'transparent',
-                                                      color: !isFactoryOrderMode ? '#ffffff' : '#64748b',
-                                                      boxShadow: !isFactoryOrderMode ? '0 1px 3px rgba(22,163,74,0.3)' : 'none',
-                                                      display: 'inline-flex',
-                                                      alignItems: 'center',
-                                                      gap: '5px'
-                                                    }}
-                                                    onClick={() => setEditFormData({
-                                                      ...editFormData,
-                                                      routing_type: 'in_store',
-                                                      factory_outlet: 'In-Store Local Counter Workshop',
-                                                      assigned_driver: 'None (Counter Staff)',
-                                                      vehicle_name: 'N/A (Local In-Store)',
-                                                      mode_of_transport: 'N/A (In-Store)',
-                                                      route_from_to: 'Store Front Counter ➔ In-House Pressing Station',
-                                                      route_return: 'In-House Pressing Station ➔ Store Delivery Rack'
-                                                    })}
-                                                  >
-                                                    <span>🏪 Normal / In-Store Order</span>
-                                                  </button>
-                                                </div>
-                                              </div>
-
-                                              {/* ── MODE 1: FACTORY ORDER VIEW ── */}
-                                              {isFactoryOrderMode ? (
-                                                <>
-                                                  {/* Subcard A: Factory Assignment & Routing */}
-                                                  <div className="pos-edit-subcard">
-                                                 <div className="pos-edit-subcard-title">
-                                                   <span>🏭</span>
-                                                   <span>Factory Outlet Assignment &amp; Routing</span>
-                                                 </div>
-
-                                                 {/* Row 1: Outlets & Manifest Reference */}
-                                                 <div className="pos-edit-grid-3" style={{ marginBottom: '14px' }}>
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Origin Store Outlet Branch
-                                                     </label>
-                                                     <select
-                                                       className="pos-edit-field"
-                                                       value={editFormData.store_outlet || 'Store Outlet #1 (Central Vellore Main)'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, store_outlet: e.target.value })}
-                                                     >
-                                                       <option value="Store Outlet #1 (Central Vellore Main)">Store Outlet #1 (Central Vellore Main)</option>
-                                                       <option value="Store Outlet #2 (Katpadi Junction Branch)">Store Outlet #2 (Katpadi Junction Branch)</option>
-                                                       <option value="Store Outlet #3 (Gandhi Nagar Branch)">Store Outlet #3 (Gandhi Nagar Branch)</option>
-                                                       <option value="Store Outlet #4 (Bagayam Counter)">Store Outlet #4 (Bagayam Counter)</option>
-                                                     </select>
-                                                   </div>
-
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Destination Factory Outlet / Processing Plant
-                                                     </label>
-                                                     <select
-                                                       className="pos-edit-field"
-                                                       value={editFormData.factory_outlet || editFormData.factory_hub || 'Factory Outlet Unit 1 (Main Processing Plant)'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, factory_outlet: e.target.value, factory_hub: e.target.value })}
-                                                     >
-                                                       <option value="Factory Outlet Unit 1 (Main Processing Plant)">Factory Outlet Unit 1 (Main Processing Plant - Washer &amp; Pressing)</option>
-                                                       <option value="Factory Outlet Unit 2 (Express 24H Facility)">Factory Outlet Unit 2 (Express 24H Quick Turnaround Hub)</option>
-                                                       <option value="Factory Outlet Unit 3 (Central Dry Clean Facility)">Factory Outlet Unit 3 (Central Dry Clean &amp; Silk Delicate Facility)</option>
-                                                     </select>
-                                                   </div>
-
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Factory Manifest / Batch Reference
-                                                     </label>
-                                                     <div className="pos-edit-field" style={{ display: 'flex', alignItems: 'center', fontWeight: 700, gap: '6px' }}>
-                                                       <span>📦</span>
-                                                       <span>{editFormData.factory_manifest_no || ('MF-' + (editFormData.order_number || '00108').replace(/\D/g, '').padStart(5, '0'))}</span>
-                                                       <span style={{ fontSize: '11px', color: '#64748b', marginLeft: 'auto' }}>
-                                                         [🏷 BAG-{(editFormData.order_number || '00108').replace(/\D/g, '').padStart(5, '0')}]
-                                                       </span>
-                                                     </div>
-                                                   </div>
-                                                 </div>
-
-                                                 {/* Row 2: Personnel & Timestamps */}
-                                                 <div className="pos-edit-grid-3" style={{ marginBottom: '14px' }}>
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Factory Outlet Supervisor / Incharge
-                                                     </label>
-                                                     <input
-                                                       type="text"
-                                                       className="pos-edit-field"
-                                                       value={editFormData.factory_supervisor || 'Murugan (Plant Supervisor)'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, factory_supervisor: e.target.value })}
-                                                       placeholder="Factory Incharge name"
-                                                     />
-                                                   </div>
-
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Store Outlet Collecting Staff
-                                                     </label>
-                                                     <input
-                                                       type="text"
-                                                       className="pos-edit-field"
-                                                       value={editFormData.collected_by_staff || 'Karthik (Store Executive)'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, collected_by_staff: e.target.value })}
-                                                       placeholder="Store Staff name"
-                                                     />
-                                                   </div>
-
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Assigned Transit Driver
-                                                     </label>
-                                                     <select
-                                                       className="pos-edit-field"
-                                                       value={editFormData.assigned_driver || 'Ramesh Kumar (Route 4)'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, assigned_driver: e.target.value })}
-                                                     >
-                                                       <option value="Ramesh Kumar (Route 4)">Ramesh Kumar (Route 4 - Downtown)</option>
-                                                       <option value="Suresh Babu (Route 2)">Suresh Babu (Route 2 - Residential)</option>
-                                                       <option value="Anand Raj (Express Transit)">Anand Raj (Express Transit)</option>
-                                                       <option value="Self Pickup">Counter Self-Pickup</option>
-                                                     </select>
-                                                   </div>
-                                                 </div>
-
-                                                 {/* Row 3: Logistics & Vehicle Transport */}
-                                                 <div className="pos-edit-grid-3" style={{ marginBottom: '14px' }}>
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Vehicle Name &amp; Reg. Number
-                                                     </label>
-                                                     <input
-                                                       type="text"
-                                                       className="pos-edit-field"
-                                                       value={editFormData.vehicle_name || 'TN-23-AX-8910 (Tata Ace Mini Van)'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, vehicle_name: e.target.value })}
-                                                       placeholder="e.g. TN-23-AX-8910 (Tata Ace)"
-                                                     />
-                                                   </div>
-
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Mode of Transport
-                                                     </label>
-                                                     <select
-                                                       className="pos-edit-field"
-                                                       value={editFormData.mode_of_transport || 'Mini Van'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, mode_of_transport: e.target.value })}
-                                                     >
-                                                       <option value="Mini Van">Mini Van (Tata Ace / Omni)</option>
-                                                       <option value="Two-Wheeler (Bike)">Two-Wheeler (Bike / Scooter)</option>
-                                                       <option value="Electric Cargo">Electric Cargo 3-Wheeler</option>
-                                                       <option value="Auto Rickshaw">Auto Rickshaw</option>
-                                                       <option value="Heavy Carrier">Heavy Carrier Truck</option>
-                                                     </select>
-                                                   </div>
-
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Laundry Collection Weight (per kg)
-                                                     </label>
-                                                     <div style={{ position: 'relative' }}>
-                                                       <input
-                                                         type="number"
-                                                         step="0.1"
-                                                         min="0"
-                                                         className="pos-edit-field"
-                                                         value={editFormData.weight_kg !== undefined ? editFormData.weight_kg : 3.8}
-                                                         onChange={(e) => setEditFormData({ ...editFormData, weight_kg: Number(e.target.value) || 0 })}
-                                                       />
-                                                       <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: '#64748b', fontWeight: 600 }}>kg</span>
-                                                     </div>
-                                                   </div>
-                                                 </div>
-
-                                                 {/* Row 4: Route Locations */}
-                                                 <div className="pos-edit-grid-2" style={{ marginBottom: '14px' }}>
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Forward Route (Store Outlet ➔ Factory Outlet)
-                                                     </label>
-                                                     <input
-                                                       type="text"
-                                                       className="pos-edit-field"
-                                                       value={editFormData.route_from_to || 'Store Outlet #1 (Central) ➔ Factory Outlet Unit 1'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, route_from_to: e.target.value })}
-                                                       placeholder="Store Outlet ➔ Factory Outlet"
-                                                     />
-                                                   </div>
-
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Return Route after Completed (Factory Outlet ➔ Store Outlet)
-                                                     </label>
-                                                     <input
-                                                       type="text"
-                                                       className="pos-edit-field"
-                                                       value={editFormData.route_return || 'Factory Outlet Unit 1 ➔ Store Outlet #1 (Central)'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, route_return: e.target.value })}
-                                                       placeholder="Factory Outlet ➔ Store Outlet"
-                                                     />
-                                                   </div>
-                                                 </div>
-
-                                                 {/* Row 5: Gate Timestamps */}
-                                                 <div className="pos-edit-grid-2">
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Factory Gate-In Time (Intake Timestamp)
-                                                     </label>
-                                                     <input
-                                                       type="text"
-                                                       className="pos-edit-field"
-                                                       value={editFormData.factory_gate_in || `${editFormData.captured_date || '2026-10-28'} ${editFormData.captured_time || '10:15 AM'}`}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, factory_gate_in: e.target.value })}
-                                                       placeholder="Gate-In Timestamp"
-                                                     />
-                                                   </div>
-
-                                                   <div>
-                                                     <label className="pos-edit-label">
-                                                       Factory Gate-Out Time (Target Dispatch)
-                                                     </label>
-                                                     <input
-                                                       type="text"
-                                                       className="pos-edit-field"
-                                                       value={editFormData.factory_gate_out || editFormData.expected_delivery || '30 Oct 2026, 05:00 PM'}
-                                                       onChange={(e) => setEditFormData({ ...editFormData, factory_gate_out: e.target.value })}
-                                                       placeholder="Gate-Out Target Timestamp"
-                                                     />
-                                                   </div>
-                                                 </div>
-                                               </div>
-
-                                               {/* Subcard B: Washing Progress Stepper */}
-                                              <div className="pos-edit-subcard">
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>🧺</span>
-                                                  <span>Washing Progress & Factory Stage Tracker</span>
-                                                </div>
-
-                                                <div className="pos-laundry-stepper">
-                                                  {[
-                                                    { label: 'Received at Factory', stageKey: 'Intake Complete' },
-                                                    { label: 'Washing & Sorting', stageKey: 'Washing in Progress' },
-                                                    { label: 'Drying', stageKey: 'Drying' },
-                                                    { label: 'Ironing & Finishing', stageKey: 'Pressed & Quality Checked' },
-                                                    { label: 'Quality Check', stageKey: 'Quality Check' },
-                                                    { label: 'Ready for Dispatch', stageKey: 'Ready for Dispatch to Store' }
-                                                  ].map((step, sIdx) => {
-                                                    const currentTransit = editFormData.plant_transit_status || 'Washing in Progress';
-                                                    const stageIdx = ['Intake Complete', 'In Transit to Factory', 'Washing in Progress', 'Drying', 'Pressed & Quality Checked', 'Quality Check', 'Ready for Dispatch to Store'].indexOf(currentTransit);
-                                                    const isCompleted = sIdx < stageIdx;
-                                                    const isActive = sIdx === stageIdx || (stageIdx === -1 && sIdx === 1);
-                                                    const nodeStatus = isCompleted ? 'completed' : isActive ? 'active' : 'pending';
-
-                                                    return (
-                                                      <div
-                                                        key={step.label}
-                                                        className={`pos-laundry-step-node ${nodeStatus}`}
-                                                        style={{ cursor: 'pointer' }}
-                                                        title="Click to update factory stage"
-                                                        onClick={() => {
-                                                          setEditFormData({ ...editFormData, plant_transit_status: step.stageKey });
-                                                          showToast?.(`🏭 Factory stage updated to: ${step.label}`);
-                                                        }}
-                                                      >
-                                                        <span>{isCompleted ? '✓' : sIdx + 1}</span>
-                                                        <span>{step.label}</span>
-                                                      </div>
-                                                    );
-                                                  })}
-                                                </div>
-
-                                                <div className="pos-edit-grid-2">
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Plant Transit &amp; Packaging Status
-                                                    </label>
-                                                    <select
-                                                      className="pos-edit-field"
-                                                      value={editFormData.plant_transit_status || 'Washing in Progress'}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, plant_transit_status: e.target.value })}
-                                                    >
-                                                      <option value="Intake Complete">Intake Complete - Bagged</option>
-                                                      <option value="In Transit to Factory">In Transit to Factory</option>
-                                                      <option value="Washing in Progress">Washing in Progress</option>
-                                                      <option value="Drying">Drying &amp; Tumbling</option>
-                                                      <option value="Pressed &amp; Quality Checked">Pressed &amp; Quality Checked</option>
-                                                      <option value="Quality Check">Quality Inspection Passed</option>
-                                                      <option value="Ready for Dispatch to Store">Ready for Dispatch to Store</option>
-                                                      <option value="In Transit to Store">In Transit to Store</option>
-                                                      <option value="Received at Store">Received at Store</option>
-                                                    </select>
-                                                  </div>
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Factory Bin / Storage Shelf
-                                                    </label>
-                                                    <input
-                                                      type="text"
-                                                      className="pos-edit-field"
-                                                      value={editFormData.rack_shelf_location || 'Bin B-14 (Hanger Rail 2)'}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, rack_shelf_location: e.target.value })}
-                                                      placeholder="e.g. Bin B-14 (Hanger Rail 2)"
-                                                    />
-                                                  </div>
-                                                </div>
-                                              </div>
-
-                                              {/* Subcard C: Factory Notes & Special Handling */}
-                                              <div className="pos-edit-subcard" style={{ marginBottom: 0 }}>
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>🏷️</span>
-                                                  <span>Factory Handling Remarks</span>
-                                                </div>
-                                                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: 0 }}>
-                                                  {[
-                                                    { label: '🌱 Eco-Friendly Wash', text: '[Eco-Friendly Wash] ' },
-                                                    { label: '⚠️ Color Bleed Alert', text: '[Color Bleed Alert] ' },
-                                                    { label: '👔 Heavy Starch on Collars', text: '[Heavy Starch on Collars] ' },
-                                                    { label: '✨ Silk Delicate Care', text: '[Silk Delicate Care] ' },
-                                                    { label: '⚡ Express 24h Rush', text: '[Express 24h Rush] ' },
-                                                  ].map((chip) => (
-                                                    <button
-                                                      key={chip.label}
-                                                      type="button"
-                                                      className="pos-note-tag-chip"
-                                                      style={{ cursor: 'pointer' }}
-                                                      onClick={() => {
-                                                        const current = editFormData.comments || '';
-                                                        setEditFormData({
-                                                          ...editFormData,
-                                                          comments: current.includes(chip.text) ? current : `${current} ${chip.text}`.trim()
-                                                        });
-                                                        showToast?.(`Added remark: ${chip.label}`);
-                                                      }}
-                                                    >
-                                                      {chip.label}
-                                                    </button>
-                                                  ))}
-                                                </div>
-                                              </div>
-                                            </>
-                                          ) : (
-                                            <>
-                                              {/* ── MODE 2: NORMAL / IN-STORE ORDER VIEW ── */}
-                                              <div className="pos-edit-subcard">
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>🏪</span>
-                                                  <span>In-Store Workshop Station &amp; Local Assignment</span>
-                                                </div>
-
-                                                <div className="pos-edit-grid-3" style={{ marginBottom: '14px' }}>
-                                                  <div>
-                                                    <label className="pos-edit-label">Store Branch</label>
-                                                    <select
-                                                      className="pos-edit-field"
-                                                      value={editFormData.store_outlet || 'Store Outlet #1 (Central Vellore Main)'}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, store_outlet: e.target.value })}
-                                                    >
-                                                      <option value="Store Outlet #1 (Central Vellore Main)">Store Outlet #1 (Central Vellore Main)</option>
-                                                      <option value="Store Outlet #2 (Katpadi Junction Branch)">Store Outlet #2 (Katpadi Junction Branch)</option>
-                                                      <option value="Store Outlet #3 (Gandhi Nagar Branch)">Store Outlet #3 (Gandhi Nagar Branch)</option>
-                                                      <option value="Store Outlet #4 (Bagayam Counter)">Store Outlet #4 (Bagayam Counter)</option>
-                                                    </select>
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">In-House Workshop Station</label>
-                                                    <select
-                                                      className="pos-edit-field"
-                                                      value={editFormData.workshop_station || 'Pressing Table #1 (Steam Iron Station)'}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, workshop_station: e.target.value })}
-                                                    >
-                                                      <option value="Pressing Table #1 (Steam Iron Station)">Pressing Table #1 (Heavy Steam Press)</option>
-                                                      <option value="Pressing Table #2 (Delicate Iron Station)">Pressing Table #2 (Delicate Hand Iron)</option>
-                                                      <option value="Front Mini-Washer Station">Front Mini-Washer Station (Quick 15-min Wash)</option>
-                                                      <option value="Spotting &amp; Stain Removal Table">Spotting &amp; Stain Removal Table</option>
-                                                    </select>
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">Store Incharge / Operator</label>
-                                                    <input
-                                                      type="text"
-                                                      className="pos-edit-field"
-                                                      value={editFormData.collected_by_staff || 'Karthik (Store Executive)'}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, collected_by_staff: e.target.value })}
-                                                      placeholder="Staff Incharge"
-                                                    />
-                                                  </div>
-                                                </div>
-
-                                                <div className="pos-edit-grid-2">
-                                                  <div>
-                                                    <label className="pos-edit-label">Handling Protocol</label>
-                                                    <div className="pos-edit-field" style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#f8fafc', color: '#166534', fontWeight: 650 }}>
-                                                      <span>✅</span>
-                                                      <span>Direct Store Processing • Zero Van Transit • Same-Day / Express</span>
-                                                    </div>
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">Store Ready Shelf / Counter Hanger</label>
-                                                    <input
-                                                      type="text"
-                                                      className="pos-edit-field"
-                                                      value={editFormData.rack_shelf_location || 'Store Rack A-1 (Front Delivery Hanger)'}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, rack_shelf_location: e.target.value })}
-                                                      placeholder="e.g. Store Rack A-1"
-                                                    />
-                                                  </div>
-                                                </div>
-                                              </div>
-
-                                              {/* In-Store Progress Stepper */}
-                                              <div className="pos-edit-subcard">
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>🧺</span>
-                                                  <span>In-Store Progress Tracker</span>
-                                                </div>
-
-                                                <div className="pos-laundry-stepper">
-                                                  {[
-                                                    { label: 'Received at Counter', stageKey: 'Intake Complete' },
-                                                    { label: 'Garment Tagging', stageKey: 'Sorting & Tagging' },
-                                                    { label: 'In-House Steam Pressing', stageKey: 'Washing in Progress' },
-                                                    { label: 'Quality Check', stageKey: 'Quality Check' },
-                                                    { label: 'Ready on Store Shelf', stageKey: 'Ready for Dispatch to Store' }
-                                                  ].map((step, sIdx) => {
-                                                    const currentTransit = editFormData.plant_transit_status || 'Washing in Progress';
-                                                    const stageIdx = ['Intake Complete', 'Sorting & Tagging', 'Washing in Progress', 'Quality Check', 'Ready for Dispatch to Store'].indexOf(currentTransit);
-                                                    const isCompleted = sIdx < stageIdx;
-                                                    const isActive = sIdx === stageIdx || (stageIdx === -1 && sIdx === 2);
-                                                    const nodeStatus = isCompleted ? 'completed' : isActive ? 'active' : 'pending';
-
-                                                    return (
-                                                      <div
-                                                        key={step.label}
-                                                        className={`pos-laundry-step-node ${nodeStatus}`}
-                                                        style={{ cursor: 'pointer' }}
-                                                        title="Click to update in-store stage"
-                                                        onClick={() => {
-                                                          setEditFormData({ ...editFormData, plant_transit_status: step.stageKey });
-                                                          showToast?.(`🏪 In-Store stage updated to: ${step.label}`);
-                                                        }}
-                                                      >
-                                                        <span>{isCompleted ? '✓' : sIdx + 1}</span>
-                                                        <span>{step.label}</span>
-                                                      </div>
-                                                    );
-                                                  })}
-                                                </div>
-                                              </div>
-
-                                              {/* Subcard C: In-Store Remarks */}
-                                              <div className="pos-edit-subcard" style={{ marginBottom: 0 }}>
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>🏷️</span>
-                                                  <span>In-Store Counter Remarks</span>
-                                                </div>
-                                                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: 0 }}>
-                                                  {[
-                                                    { label: '⚡ Express 2-Hour Pickup', text: '[Express 2h Pickup] ' },
-                                                    { label: '👔 Crisp Steam Iron', text: '[Crisp Steam Iron] ' },
-                                                    { label: '🛍️ Hanger Packaging', text: '[Hanger Packaging] ' },
-                                                    { label: '📦 Fold & Bag', text: '[Fold & Bag] ' },
-                                                    { label: '⏳ Customer Waiting', text: '[Customer Waiting] ' },
-                                                  ].map((chip) => (
-                                                    <button
-                                                      key={chip.label}
-                                                      type="button"
-                                                      className="pos-note-tag-chip"
-                                                      style={{ cursor: 'pointer' }}
-                                                      onClick={() => {
-                                                        const current = editFormData.comments || '';
-                                                        setEditFormData({
-                                                          ...editFormData,
-                                                          comments: current.includes(chip.text) ? current : `${current} ${chip.text}`.trim()
-                                                        });
-                                                        showToast?.(`Added remark: ${chip.label}`);
-                                                      }}
-                                                    >
-                                                      {chip.label}
-                                                    </button>
-                                                  ))}
-                                                </div>
-                                              </div>
-                                            </>
-                                          )}
-                                        </div>
-                                        );
-                                      })()}
-                                          {/* Tab 3: Order Status Updates */}
-                                          {editActiveTab === 'status' && (
-                                            <div>
-                                              {/* Subcard A: Current Status & Progression Timeline */}
-                                              <div className="pos-edit-subcard">
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>🔄</span>
-                                                  <span>Order Lifecycle &amp; Milestone Timeline</span>
-                                                </div>
-
-                                                {/* Visual Milestone Progression Bar */}
-                                                <div className="pos-edit-sub-panel" style={{ flexDirection: 'row', alignItems: 'center', gap: '10px', fontSize: '12.5px', flexWrap: 'wrap', marginBottom: '16px', padding: '12px' }}>
-                                                  {['Order Received', 'In Progress', 'Ready', 'Delivered'].map((step, idx) => {
-                                                    const currentNorm = normalizeOrderStatus(editFormData.status || editFormData.order_status);
-                                                    const isDone = ['Order Received', 'In Progress', 'Ready', 'Delivered'].indexOf(currentNorm) >= idx;
-                                                    return (
-                                                      <React.Fragment key={step}>
-                                                        {idx > 0 && <span style={{ color: 'var(--text-muted)' }}>➔</span>}
-                                                        <span
-                                                          style={{
-                                                            padding: '6px 12px',
-                                                            borderRadius: '6px',
-                                                            background: isDone ? (step === 'Ready' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(37, 99, 235, 0.15)') : 'var(--bg-surface)',
-                                                            color: isDone ? (step === 'Ready' ? '#16a34a' : '#2563eb') : 'var(--text-muted)',
-                                                            fontWeight: isDone ? 750 : 500,
-                                                            border: isDone ? '1px solid rgba(37, 99, 235, 0.3)' : '1px solid var(--border)'
-                                                          }}
-                                                        >
-                                                          {isDone ? '✓ ' : '○ '}{step}
-                                                        </span>
-                                                      </React.Fragment>
-                                                    );
-                                                  })}
-                                                </div>
-
-                                                {/* Interactive Status Selector Row */}
-                                                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-                                                  <label style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                                                    Update Status:
-                                                  </label>
-                                                  <select
-                                                    className="pos-edit-field"
-                                                    style={{ minWidth: '190px', width: 'auto' }}
-                                                    value={normalizeOrderStatus(editFormData.status || editFormData.order_status)}
-                                                    onChange={(e) => {
-                                                      const val = e.target.value;
-                                                      setEditFormData({ ...editFormData, status: val, order_status: val });
-                                                      handleQuickStatusUpdate(val);
-                                                    }}
-                                                  >
-                                                    <option value="Order Received">🔵 Order Received</option>
-                                                    <option value="In Progress">🟡 In Progress</option>
-                                                    <option value="Ready">🟢 Ready for Pickup</option>
-                                                    <option value="Delivered">🔷 Delivered</option>
-                                                    <option value="Cancelled">🔴 Cancelled</option>
-                                                  </select>
-
-                                                  <button
-                                                    type="button"
-                                                    className="pos-edit-save-btn"
-                                                    style={{ height: '36px', padding: '0 16px', fontSize: '12px' }}
-                                                    onClick={() => handleQuickStatusUpdate(editFormData.status || editFormData.order_status)}
-                                                  >
-                                                    <span>⚡</span>
-                                                    <span>Apply &amp; Save Status</span>
-                                                  </button>
-                                                </div>
-                                              </div>
-                                            </div>
-                                          )}
-
-                                          {/* Tab 4: Payments & Billing */}
-                                          {editActiveTab === 'payments' && (
-                                            <div>
-                                              {/* 4 Summary Cards */}
-                                              <div
-                                                style={{
-                                                  display: 'grid',
-                                                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                                                  gap: '12px',
-                                                  marginBottom: '16px'
-                                                }}
-                                              >
-                                                <div className="pos-edit-metric-card">
-                                                  <span className="metric-label">Subtotal</span>
-                                                  <span className="metric-val">₹{editCartSubtotal.toFixed(2)}</span>
-                                                </div>
-                                                <div className="pos-edit-metric-card">
-                                                  <span className="metric-label">Tax (5% GST)</span>
-                                                  <span className="metric-val">₹{editCartTax.toFixed(2)}</span>
-                                                </div>
-                                                <div className="pos-edit-metric-card" style={{ borderColor: 'rgba(37, 99, 235, 0.4)', background: 'rgba(37, 99, 235, 0.08)' }}>
-                                                  <span className="metric-label" style={{ color: '#2563eb' }}>Grand Total</span>
-                                                  <span className="metric-val" style={{ color: '#2563eb' }}>₹{editCartGrandTotal.toFixed(2)}</span>
-                                                </div>
-                                                <div className="pos-edit-metric-card" style={{ borderColor: 'rgba(234, 179, 8, 0.4)', background: 'rgba(234, 179, 8, 0.08)' }}>
-                                                  <span className="metric-label" style={{ color: '#d97706' }}>Balance Due</span>
-                                                  <span className="metric-val" style={{ color: '#d97706' }}>
-                                                    ₹{Math.max(0, editCartGrandTotal - Number(editFormData.advance_paid || 0)).toFixed(2)}
-                                                  </span>
-                                                </div>
-                                              </div>
-
-                                              {/* Subcard A: Payment Configuration */}
-                                              <div className="pos-edit-subcard" style={{ marginBottom: 0 }}>
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>💳</span>
-                                                  <span>Payment &amp; Gateway Configuration</span>
-                                                </div>
-                                                <div className="pos-edit-grid-3" style={{ marginBottom: '14px' }}>
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Payment Status
-                                                    </label>
-                                                    <select
-                                                      className="pos-edit-field"
-                                                      value={editFormData.payment_status || 'Unpaid'}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, payment_status: e.target.value })}
-                                                    >
-                                                      <option value="Paid">🟢 Fully Paid</option>
-                                                      <option value="Partially Paid">🟡 Partially Paid</option>
-                                                      <option value="Unpaid">🔴 Unpaid</option>
-                                                    </select>
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Payment Mode / Gateway
-                                                    </label>
-                                                    <select
-                                                      className="pos-edit-field"
-                                                      value={editFormData.payment_method || "UPI / QR Code"}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, payment_method: e.target.value })}
-                                                    >
-                                                      <option value="Cash">Cash at Counter</option>
-                                                      <option value="UPI / QR Code">UPI (GPay / PhonePe / Paytm)</option>
-                                                      <option value="Credit / Debit Card">Credit / Debit Card</option>
-                                                      <option value="Net Banking">Net Banking</option>
-                                                      <option value="Store Credit">Store Credit / Wallet</option>
-                                                    </select>
-                                                  </div>
-
-                                                  <div>
-                                                    <label className="pos-edit-label">
-                                                      Advance Paid (₹)
-                                                    </label>
-                                                    <input
-                                                      type="number"
-                                                      min="0"
-                                                      className="pos-edit-field"
-                                                      value={editFormData.advance_paid || 0}
-                                                      onChange={(e) => setEditFormData({ ...editFormData, advance_paid: e.target.value })}
-                                                    />
-                                                  </div>
-                                                </div>
-
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
-                                                  <div style={{ minWidth: '220px', flex: '0 1 280px' }}>
-                                                    <label className="pos-edit-label">UPI Instant Pay</label>
-                                                    <button
-                                                      type="button"
-                                                      className="btn-show-qr"
-                                                      onClick={() => setShowEditQRModal(true)}
-                                                      title="Display UPI QR code to scan and pay"
-                                                    >
-                                                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                                        <rect x="3" y="3" width="7" height="7"></rect>
-                                                        <rect x="14" y="3" width="7" height="7"></rect>
-                                                        <rect x="14" y="14" width="7" height="7"></rect>
-                                                        <rect x="3" y="14" width="7" height="7"></rect>
-                                                        <path d="M7 7h.01"></path>
-                                                        <path d="M17 7h.01"></path>
-                                                        <path d="M7 17h.01"></path>
-                                                      </svg>
-                                                      <span>SHOW QR</span>
-                                                    </button>
-                                                  </div>
-
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                      setEditFormData({
-                                                        ...editFormData,
-                                                        advance_paid: editCartGrandTotal,
-                                                        payment_status: 'Paid'
-                                                      });
-                                                      showToast?.('✅ Marked order as fully paid!');
-                                                    }}
-                                                    className="pos-edit-save-btn"
-                                                    style={{ height: '38px', fontSize: '12px', background: '#16a34a', borderColor: '#16a34a' }}
-                                                  >
-                                                    ✓ Mark as Fully Paid
-                                                  </button>
-                                                </div>
-                                              </div>
-                                            </div>
-                                          )}
-
-                                          {/* Tab 5: Customer Messages */}
-                                          {editActiveTab === 'messages' && (
-                                            <div>
-                                              {/* Subcard A: Customer Contact Snapshot */}
-                                              <div className="pos-edit-subcard">
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>💬</span>
-                                                  <span>Customer Notification Hub</span>
-                                                </div>
-
-                                                <div className="pos-edit-sub-panel" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', padding: '12px 14px' }}>
-                                                  <div>
-                                                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                                                      {editFormData.customer_name || 'Customer'}
-                                                    </div>
-                                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                                                      📱 <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>+91 {editFormData.mobile_number || '9876543210'}</span> • {editFormData.address || 'MG Road, Vellore'}
-                                                    </div>
-                                                  </div>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => showToast?.(`💬 WhatsApp opened for +91 ${editFormData.mobile_number || '9876543210'}`)}
-                                                    style={{
-                                                      padding: '6px 14px',
-                                                      borderRadius: '6px',
-                                                      border: '1px solid #22c55e',
-                                                      background: 'rgba(34, 197, 94, 0.1)',
-                                                      color: '#16a34a',
-                                                      fontSize: '12px',
-                                                      fontWeight: 700,
-                                                      cursor: 'pointer',
-                                                      display: 'inline-flex',
-                                                      alignItems: 'center',
-                                                      gap: '6px'
-                                                    }}
-                                                  >
-                                                    <span>💬</span>
-                                                    <span>WhatsApp Customer</span>
-                                                  </button>
-                                                </div>
-
-                                                {/* Notification Template Preview */}
-                                                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', background: 'rgba(34, 197, 94, 0.08)', padding: '12px 14px', borderRadius: '6px', border: '1px solid rgba(34, 197, 94, 0.25)', lineHeight: 1.5, marginBottom: '12px' }}>
-                                                  <span style={{ fontWeight: 700, color: '#16a34a', display: 'block', marginBottom: '4px' }}>
-                                                    Automated WhatsApp &amp; SMS Template:
-                                                  </span>
-                                                  {t('msg_order_status_template', 'Hello {name}, your laundry order #{orderNumber} with Washdoor is now {status} ({pieces} pieces). Total Bill: ₹{total}. Expected delivery: {delivery}.')
-                                                    .replace('{name}', editFormData.customer_name || 'Customer')
-                                                    .replace('{orderNumber}', editFormData.order_number || '')
-                                                    .replace('{status}', normalizeOrderStatus(editFormData.status || editFormData.order_status))
-                                                    .replace('{pieces}', editCartTotalPieces)
-                                                    .replace('{total}', editCartGrandTotal.toFixed(2))
-                                                    .replace('{delivery}', editFormData.expected_delivery || '30 Oct 2026, 05:00 PM')}
-                                                </div>
-
-                                                <div style={{ display: 'flex', gap: '8px' }}>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => showToast?.(`✅ WhatsApp notification sent to ${editFormData.customer_name}!`)}
-                                                    style={{ padding: '7px 14px', borderRadius: '6px', border: 'none', background: '#16a34a', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                                                  >
-                                                    Send WhatsApp Alert
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => showToast?.(`✅ SMS alert dispatched to +91 ${editFormData.mobile_number}!`)}
-                                                    className="pos-edit-cancel-btn"
-                                                    style={{ padding: '7px 14px', fontSize: '12px' }}
-                                                  >
-                                                    Send SMS Alert
-                                                  </button>
-                                                </div>
-                                              </div>
-                                            </div>
-                                          )}
-
-                                          {/* Tab 6: Notes & History */}
-                                          {editActiveTab === 'audit' && (
-                                            <div>
-                                              {/* Subcard A: Operator Notes & Quick Chips */}
-                                              <div className="pos-edit-subcard">
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>📝</span>
-                                                  <span>Internal Store Instructions &amp; Operator Remarks</span>
-                                                </div>
-
-                                                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
-                                                  {[
-                                                    { label: '📌 Fabric Care', text: '[Fabric Care: Use Gentle Cycle] ' },
-                                                    { label: '⚠️ Stain Alert', text: '[Stain Alert: Collar stain requires pre-treatment] ' },
-                                                    { label: '🚚 Delivery Direction', text: '[Delivery: Call customer before arrival] ' },
-                                                    { label: '⭐ VIP Customer', text: '[VIP Customer: Priority Express Handling] ' }
-                                                  ].map((chip) => (
-                                                    <button
-                                                      key={chip.label}
-                                                      type="button"
-                                                      className="pos-note-tag-chip"
-                                                      onClick={() => {
-                                                        const current = editFormData.comments || '';
-                                                        setEditFormData({
-                                                          ...editFormData,
-                                                          comments: current ? `${current} ${chip.text}` : chip.text
-                                                        });
-                                                      }}
-                                                    >
-                                                      {chip.label}
-                                                    </button>
-                                                  ))}
-                                                </div>
-
-                                                <textarea
-                                                  rows={3}
-                                                  className="pos-edit-textarea"
-                                                  value={editFormData.comments || ''}
-                                                  onChange={(e) => setEditFormData({ ...editFormData, comments: e.target.value })}
-                                                  placeholder="Internal notes for laundry wash technician or rider..."
-                                                />
-                                              </div>
-
-                                              {/* Subcard B: System Audit Trail Timeline */}
-                                              <div className="pos-edit-subcard" style={{ marginBottom: 0 }}>
-                                                <div className="pos-edit-subcard-title">
-                                                  <span>📜</span>
-                                                  <span>Immutable System Audit Trail</span>
-                                                </div>
-                                                <div className="pos-edit-sub-panel" style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.8 }}>
-                                                  <div>• <strong>Order Created:</strong> {editFormData.captured_date || '2026-10-28'} at {editFormData.captured_time || '10:15 AM'} by Counter Operator</div>
-                                                  {editFormData.assigned_driver && (
-                                                    <div style={{ color: '#16a34a', fontWeight: 650 }}>
-                                                      • <strong>Assigned for Pickup:</strong> {editFormData.assigned_driver} {editFormData.assigned_driver_full ? `(${editFormData.assigned_driver_full})` : ''}
-                                                    </div>
-                                                  )}
-                                                  {(editFormData.audit_logs || editFormData.logs || []).map((l, idx) => (
-                                                    <div key={l.id || idx} style={{ color: l.type === 'pickup' ? '#16a34a' : 'inherit' }}>
-                                                      • <strong>{l.title}:</strong> {l.detail} <span style={{ fontSize: '11px', color: '#64748b' }}>({l.time})</span>
-                                                    </div>
-                                                  ))}
-                                                  <div>• <strong>Current Work Status:</strong> {normalizeOrderStatus(editFormData.status || editFormData.order_status)}</div>
-                                                  <div>• <strong>Items Logged:</strong> {editCartTotalPieces} pieces allocated across {editCart.length} service line(s)</div>
-                                                  <div>• <strong>Garment Inspection:</strong> {editInspection.garment} ({editInspection.color || 'Standard'}) — {editInspectionPhotos.length} photo evidence image(s) attached</div>
-                                                  <div>• <strong>Financial Status:</strong> {editFormData.payment_status || 'Unpaid'} — Total ₹{editCartGrandTotal.toFixed(2)}</div>
-                                                </div>
-                                              </div>
-                                            </div>
-                                          )}
-                                        </div>
-                                      );
-                                    })()}
-
-                                    {/* Lightbox Modal for Photo Preview */}
-                                    {photoPreviewModal && (
-                                      <div
-                                        onClick={() => setPhotoPreviewModal(null)}
-                                        style={{
-                                          position: 'fixed',
-                                          inset: 0,
-                                          background: 'rgba(0, 0, 0, 0.75)',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          zIndex: 9999,
-                                          padding: '20px'
-                                        }}
-                                      >
-                                        <div
-                                          onClick={(e) => e.stopPropagation()}
-                                          className="pos-edit-section-card"
-                                          style={{
-                                            maxWidth: '540px',
-                                            width: '100%',
-                                            padding: 0,
-                                            overflow: 'hidden',
-                                            boxShadow: '0 20px 40px rgba(0,0,0,0.5)'
-                                          }}
-                                        >
-                                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
-                                            <div>
-                                              <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text-primary)' }}>{photoPreviewModal.name}</div>
-                                              <div style={{ fontSize: '11px', color: '#2563eb', fontWeight: 600 }}>{photoPreviewModal.tag}</div>
-                                            </div>
-                                            <button
-                                              type="button"
-                                              onClick={() => setPhotoPreviewModal(null)}
-                                              style={{ border: 'none', background: 'transparent', fontSize: '16px', cursor: 'pointer', color: 'var(--text-muted)' }}
-                                            >
-                                              ✕
-                                            </button>
-                                          </div>
-                                          <div style={{ padding: '16px', display: 'flex', justifyContent: 'center', background: '#0a101d' }}>
-                                            <img
-                                              src={photoPreviewModal.url}
-                                              alt={photoPreviewModal.name}
-                                              style={{ maxWidth: '100%', maxHeight: '380px', objectFit: 'contain', borderRadius: '4px' }}
-                                            />
-                                          </div>
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    {/* ══════════════════════════════════════════════════════════════════
-                                        FOOTER ACTION BUTTONS (Tab Stepper Navigation + Save)
-                                       ══════════════════════════════════════════════════════════════════ */}
-                                    {(() => {
-                                      const tabSequence = ['details', 'logistics', 'status', 'payments', 'messages', 'audit'];
-                                      const currentTabIdx = tabSequence.indexOf(editActiveTab);
-
-                                      return (
-                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border)' }}>
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                            <button
-                                              type="button"
-                                              className="pos-nav-prev-btn"
-                                              disabled={currentTabIdx <= 0}
-                                              onClick={() => {
-                                                if (currentTabIdx > 0) {
-                                                  setEditActiveTab(tabSequence[currentTabIdx - 1]);
-                                                }
-                                              }}
-                                            >
-                                              ← Previous Tab
-                                            </button>
-                                            <button
-                                              type="button"
-                                              className="pos-nav-next-btn"
-                                              disabled={currentTabIdx >= tabSequence.length - 1}
-                                              onClick={() => {
-                                                if (currentTabIdx < tabSequence.length - 1) {
-                                                  setEditActiveTab(tabSequence[currentTabIdx + 1]);
-                                                }
-                                              }}
-                                            >
-                                              Next Tab →
-                                            </button>
-                                          </div>
-
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                            <button
-                                              type="button"
-                                              className="pos-edit-cancel-btn"
-                                              onClick={() => {
-                                                setEditingOrderRecord(null);
-                                                setEditFormData(null);
-                                              }}
-                                            >
-                                              Cancel
-                                            </button>
-                                            <button
-                                              type="submit"
-                                              className="pos-edit-save-btn"
-                                            >
-                                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                                                <polyline points="20 6 9 17 4 12" />
-                                              </svg>
-                                              <span>Save Changes</span>
-                                            </button>
-                                          </div>
-                                        </div>
-                                      );
-                                    })()}
-                                  </form>
+                                              localStorage.setItem('washdoor_orders_cache', JSON.stringify(nextList));
+                                            }
+                                          } catch {}
+                                          onOrderCreated?.(updatedOrder);
+                                        }
+                                        setEditingOrderRecord(updatedOrder);
+                                        const saveKey = updatedOrder.order_number || updatedOrder.id || updatedOrder.work_number;
+                                        if (saveKey) {
+                                          updateOrderInSupabase(saveKey, {
+                                            status: updatedOrder.status,
+                                            order_status: updatedOrder.order_status,
+                                            total_amount: updatedOrder.total_amount,
+                                            items: updatedOrder.items,
+                                            customer_name: updatedOrder.customer_name,
+                                            mobile_number: updatedOrder.mobile_number,
+                                            address: updatedOrder.address,
+                                            payment_status: updatedOrder.payment_status,
+                                            payment_method: updatedOrder.payment_method,
+                                            advance_paid: updatedOrder.advance_paid,
+                                          }).catch(() => {});
+                                        }
+                                        showToast?.(`✅ Order ${updatedOrder.order_number || ''} updated!`);
+                                      }}
+                                    />
                                 </div>
                               </div>
                             </td>
@@ -7012,6 +5306,162 @@ export default function POSModule({
         order={assignDriverTarget}
         onClose={() => setAssignDriverTarget(null)}
         onAssignDriver={handleAssignDriverSubmit}
+      />
+
+      {/* ── Portal for Inline Change Status Dropdown (prevents table overflow clipping) ── */}
+      {openChangeStatusMenu &&
+        createPortal(
+          <div
+            className="pos-row-status-dd-menu pos-row-status-dd-portal"
+            style={{
+              position: 'fixed',
+              top: `${openChangeStatusMenu.top}px`,
+              left: `${openChangeStatusMenu.left}px`,
+              minWidth: `${openChangeStatusMenu.minWidth}px`,
+              zIndex: 9999,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {[
+              { value: 'Order Received', label: 'Order Received', dot: '#2563eb' },
+              { value: 'In Progress', label: 'In Progress', dot: '#f59e0b' },
+              { value: 'Ready', label: 'Ready', dot: '#10b981' },
+              { value: 'Delivered', label: 'Delivered', dot: '#0284c7' },
+              { value: 'Cancelled', label: 'Cancelled', dot: '#ef4444' },
+            ].map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                className={`pos-row-status-dd-item ${openChangeStatusMenu.workStatus === choice.value ? 'active' : ''}`}
+                onClick={() => handleDirectRowStatusChange(openChangeStatusMenu.order, choice.value)}
+              >
+                <span
+                  className="pos-qe-status-dot"
+                  style={{ background: choice.dot }}
+                />
+                <span>
+                  {choice.label}
+                  {openChangeStatusMenu.workStatus === choice.value ? ' (Current)' : ''}
+                </span>
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
+
+      {/* ── Dedicated Weight Update Modal ── */}
+      <WeightUpdateModal
+        isOpen={Boolean(weightModalTarget)}
+        order={weightModalTarget}
+        onClose={() => setWeightModalTarget(null)}
+        onSaveWeight={(updatedOrder) => {
+          if (onUpdateOrder) {
+            onUpdateOrder(updatedOrder);
+          } else {
+            try {
+              const cached = localStorage.getItem('washdoor_orders_cache');
+              if (cached) {
+                const list = JSON.parse(cached);
+                const nextList = list.map((o) =>
+                  o.id === updatedOrder.id || o.order_number === updatedOrder.order_number
+                    ? updatedOrder
+                    : o
+                );
+                localStorage.setItem('washdoor_orders_cache', JSON.stringify(nextList));
+              }
+            } catch {}
+            onOrderCreated?.(updatedOrder);
+          }
+
+          const saveKey = updatedOrder.order_number || updatedOrder.id || updatedOrder.work_number;
+          if (saveKey) {
+            updateOrderInSupabase(saveKey, {
+              weight_kg: updatedOrder.weight_kg,
+              product_weight: updatedOrder.product_weight,
+            }).catch(() => {});
+          }
+          showToast?.(
+            `⚖️ Weight updated to ${updatedOrder.weight_kg} kg for ${updatedOrder.order_number || 'Order'}`
+          );
+        }}
+      />
+
+      {/* ── Dedicated Payment Update Modal ── */}
+      <PaymentUpdateModal
+        isOpen={Boolean(paymentModalTarget)}
+        order={paymentModalTarget}
+        currencySymbol={currencySymbol}
+        onClose={() => setPaymentModalTarget(null)}
+        onSavePayment={(updatedOrder) => {
+          if (onUpdateOrder) {
+            onUpdateOrder(updatedOrder);
+          } else {
+            try {
+              const cached = localStorage.getItem('washdoor_orders_cache');
+              if (cached) {
+                const list = JSON.parse(cached);
+                const nextList = list.map((o) =>
+                  o.id === updatedOrder.id || o.order_number === updatedOrder.order_number
+                    ? updatedOrder
+                    : o
+                );
+                localStorage.setItem('washdoor_orders_cache', JSON.stringify(nextList));
+              }
+            } catch {}
+            onOrderCreated?.(updatedOrder);
+          }
+
+          const saveKey = updatedOrder.order_number || updatedOrder.id || updatedOrder.work_number;
+          if (saveKey) {
+            updateOrderInSupabase(saveKey, {
+              payment_status: updatedOrder.payment_status,
+              payment_method: updatedOrder.payment_method,
+              advance_paid: updatedOrder.advance_paid,
+              balance_due: updatedOrder.balance_due,
+            }).catch(() => {});
+          }
+          showToast?.(
+            `💳 Payment updated (${updatedOrder.payment_status} via ${updatedOrder.payment_method}) for ${updatedOrder.order_number || 'Order'}`
+          );
+        }}
+      />
+
+      {/* ── Dedicated GST Update Modal ── */}
+      <GstUpdateModal
+        isOpen={Boolean(gstModalTarget)}
+        order={gstModalTarget}
+        currencySymbol={currencySymbol}
+        onClose={() => setGstModalTarget(null)}
+        onSaveGst={(updatedOrder) => {
+          if (onUpdateOrder) {
+            onUpdateOrder(updatedOrder);
+          } else {
+            try {
+              const cached = localStorage.getItem('washdoor_orders_cache');
+              if (cached) {
+                const list = JSON.parse(cached);
+                const nextList = list.map((o) =>
+                  o.id === updatedOrder.id || o.order_number === updatedOrder.order_number
+                    ? updatedOrder
+                    : o
+                );
+                localStorage.setItem('washdoor_orders_cache', JSON.stringify(nextList));
+              }
+            } catch {}
+            onOrderCreated?.(updatedOrder);
+          }
+
+          const saveKey = updatedOrder.order_number || updatedOrder.id || updatedOrder.work_number;
+          if (saveKey) {
+            updateOrderInSupabase(saveKey, {
+              total_amount: updatedOrder.total_amount,
+              tax_exemption: updatedOrder.tax_exemption,
+            }).catch(() => {});
+          }
+          showToast?.(
+            `🧾 GST updated (${updatedOrder.gst_rate === 0 ? 'Exempt 0%' : `${updatedOrder.gst_rate}%`}) for ${updatedOrder.order_number || 'Order'}`
+          );
+        }}
       />
 
       {/* ── Standalone Static Side Edit Panel (matching reference mockup) ── */}
