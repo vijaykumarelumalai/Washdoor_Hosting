@@ -15,6 +15,8 @@ import { ExpensesPage } from './features/expenses';
 import { StaffManagementPage } from './features/staff-management';
 import type { StaffTab } from './features/staff-management';
 import { InventoryManagementPage } from './features/inventory';
+import { ComplaintTrackerPage } from './features/complaint-tracker';
+import { TaskManagementPage } from './features/task-management';
 import { getOrders, updateOrderInSupabase, deleteOrderFromSupabase } from './services/customerService';
 import { getStoredSettings } from './config/businessRules';
 import { fetchStoreSettingsFromDB } from './services/storeSettingsService';
@@ -205,6 +207,29 @@ const NAV_ITEMS = [
         <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
         <path d="m3.3 7 8.7 5 8.7-5"></path>
         <path d="M12 22V12"></path>
+      </svg>
+    ),
+  },
+  {
+    id: 'complaints',
+    label: 'Complaint Tracker',
+    title: 'Complaint Tracker',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+        <path d="M12 7v4"></path>
+        <path d="M12 15h.01"></path>
+      </svg>
+    ),
+  },
+  {
+    id: 'tasks',
+    label: 'Task Management',
+    title: 'Task Management',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 11l3 3L22 4"></path>
+        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
       </svg>
     ),
   },
@@ -1385,6 +1410,10 @@ export default function App() {
             currencySymbol={currentCurrency?.symbol || '₹'}
             showToast={showToast}
           />
+        ) : activeTab === 'complaints' ? (
+          <ComplaintTrackerPage showToast={showToast} />
+        ) : activeTab === 'tasks' ? (
+          <TaskManagementPage showToast={showToast} />
         ) : activeTab === 'orders-v2' ? (
           <OrdersV2
             orders={orders}

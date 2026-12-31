@@ -54,7 +54,7 @@ export const SearchFiltersPage: React.FC = () => {
       </Box>
       <InventoryDataTable
         rows={filtered as (InventoryItem & Record<string, unknown>)[]} columns={columns} getRowId={(r) => r.id}
-        searchPlaceholder="Search by item name or SKU..." exportFileName="washdoor-inventory-search"
+        showSearch searchPlaceholder="Search by item name or SKU..." exportFileName="washdoor-inventory-search"
         toolbarFilters={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             <Select size="small" displayEmpty value={cat} onChange={(e) => setCat(e.target.value)} sx={{ minWidth: 150 }}><MenuItem value="">All categories</MenuItem>{categories.map((c) => <MenuItem key={c.id} value={c.name}>{c.name}</MenuItem>)}</Select>
