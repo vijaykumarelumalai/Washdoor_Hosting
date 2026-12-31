@@ -14,7 +14,6 @@ import { formatMoney, getStockStatus } from '../utils/inventoryExport';
 export const ItemsPage: React.FC = () => {
   const { items, categories, suppliers, branches, settings, selectedBranch, globalCategory, currencySymbol, permissions, saveItem, toggleItemStatus, deleteItem, notify } = useInventory();
   const [tab, setTab] = useState('All');
-  const [catFilter, setCatFilter] = useState('');
   const [supFilter, setSupFilter] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | null>(null);
@@ -41,15 +40,14 @@ export const ItemsPage: React.FC = () => {
     try { saveItem(form, editing?.id); setDialogOpen(false); } catch (err) { notify((err as Error).message, 'error'); }
   };
 
-  const effectiveCat = catFilter || globalCategory;
   const filtered = useMemo(() => items.filter((item) => {
     if (selectedBranch && item.branch !== selectedBranch) return false;
-    if (effectiveCat && item.category !== effectiveCat) return false;
+    if (globalCategory && item.category !== globalCategory) return false;
     if (supFilter && item.supplier !== supFilter) return false;
     if (tab === 'Inactive') return item.status === 'Inactive';
     if (tab !== 'All') return getStockStatus(item) === tab;
     return true;
-  }), [items, selectedBranch, effectiveCat, supFilter, tab]);
+  }), [items, selectedBranch, globalCategory, supFilter, tab]);
 
   const columns: InvTableColumn<InventoryItem & Record<string, unknown>>[] = [
     { id: 'name', label: 'Item / SKU', sortValue: (r) => r.name, exportValue: (r) => `${r.name} (${r.sku})`, render: (r) => (<Box><Typography variant="body2" fontWeight={600}>{r.name}</Typography><Typography variant="caption" color="text.secondary">{r.sku}</Typography></Box>) },
@@ -69,10 +67,10 @@ export const ItemsPage: React.FC = () => {
         rows={filtered as (InventoryItem & Record<string, unknown>)[]} columns={columns} getRowId={(r) => r.id} exportFileName="washdoor-inventory-items"
         tabs={<Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ px: 2, borderBottom: '1px solid', borderColor: 'divider' }}>{['All', 'In Stock', 'Low Stock', 'Out of Stock', 'Inactive'].map((t) => <Tab key={t} value={t} label={t} />)}</Tabs>}
         toolbarFilters={
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            <Select size="small" displayEmpty value={catFilter} onChange={(e) => setCatFilter(e.target.value)} sx={{ minWidth: 160 }}><MenuItem value="">All categories</MenuItem>{categories.map((c) => <MenuItem key={c.id} value={c.name}>{c.name}</MenuItem>)}</Select>
-            <Select size="small" displayEmpty value={supFilter} onChange={(e) => setSupFilter(e.target.value)} sx={{ minWidth: 150 }}><MenuItem value="">All suppliers</MenuItem>{suppliers.map((s) => <MenuItem key={s.id} value={s.name}>{s.name}</MenuItem>)}</Select>
-          </Stack>
+          <Select size="small" displayEmpty value={supFilter} onChange={(e) => setSupFilter(e.target.value)} sx={{ minWidth: 170 }}>
+            <MenuItem value="">All suppliers</MenuItem>
+            {suppliers.map((s) => <MenuItem key={s.id} value={s.name}>{s.name}</MenuItem>)}
+          </Select>
         }
         renderActions={(row) => (
           <Stack direction="row" spacing={0.5} justifyContent="flex-end">

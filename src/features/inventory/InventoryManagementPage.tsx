@@ -94,6 +94,8 @@ const InventoryShell: React.FC = () => {
   useEffect(() => { try { localStorage.setItem(INV_SIDE_KEY, String(isSideCollapsed)); } catch { /* ignore */ } }, [isSideCollapsed]);
 
   const activeMeta = TAB_META[tab];
+  const showGlobalSearch = tab !== 'settings' && tab !== 'search';
+  const showGlobalCategory = ['dashboard', 'items', 'categories', 'stock', 'branches', 'reordering', 'batches', 'alerts'].includes(tab);
 
   const renderPage = () => {
     switch (tab) {
@@ -196,35 +198,37 @@ const InventoryShell: React.FC = () => {
         <div className="staff-filter-bar" style={{ marginBottom: 16 }}>
           <div className="staff-filter-top">
             <div className="staff-filter-controls">
-              <div className="att-fld grow">
-                <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.4 }}>
-                  Search
-                </Typography>
-                <TextField
-                  size="small"
-                  fullWidth
-                  value={globalSearch}
-                  onChange={(e) => setGlobalSearch(e.target.value)}
-                  placeholder="Search items, SKU, PO, supplier..."
-                  sx={{ bgcolor: 'background.paper' }}
-                  slotProps={{
-                    input: {
-                      startAdornment: (
-                        <InputAdornment position="start">
-                          <SearchIcon sx={{ fontSize: 17, color: 'text.secondary' }} />
-                        </InputAdornment>
-                      ),
-                      endAdornment: globalSearch ? (
-                        <InputAdornment position="end">
-                          <IconButton size="small" onClick={() => setGlobalSearch('')} aria-label="Clear search">
-                            <ClearIcon sx={{ fontSize: 15 }} />
-                          </IconButton>
-                        </InputAdornment>
-                      ) : null,
-                    },
-                  }}
-                />
-              </div>
+              {showGlobalSearch && (
+                <div className="att-fld grow">
+                  <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.4 }}>
+                    Search
+                  </Typography>
+                  <TextField
+                    size="small"
+                    fullWidth
+                    value={globalSearch}
+                    onChange={(e) => setGlobalSearch(e.target.value)}
+                    placeholder="Search items, SKU, PO, supplier..."
+                    sx={{ bgcolor: 'background.paper' }}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <SearchIcon sx={{ fontSize: 17, color: 'text.secondary' }} />
+                          </InputAdornment>
+                        ),
+                        endAdornment: globalSearch ? (
+                          <InputAdornment position="end">
+                            <IconButton size="small" onClick={() => setGlobalSearch('')} aria-label="Clear search">
+                              <ClearIcon sx={{ fontSize: 15 }} />
+                            </IconButton>
+                          </InputAdornment>
+                        ) : null,
+                      },
+                    }}
+                  />
+                </div>
+              )}
 
               <div className="att-fld">
                 <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.4 }}>
@@ -248,26 +252,28 @@ const InventoryShell: React.FC = () => {
                 </Select>
               </div>
 
-              <div className="att-fld">
-                <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.4 }}>
-                  Category
-                </Typography>
-                <Select
-                  size="small"
-                  fullWidth
-                  value={globalCategory}
-                  displayEmpty
-                  onChange={(e) => setGlobalCategory(e.target.value)}
-                  sx={{ bgcolor: 'background.paper' }}
-                >
-                  <MenuItem value="">All categories</MenuItem>
-                  {categories.map((c) => (
-                    <MenuItem key={c.id} value={c.name}>
-                      {c.name}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </div>
+              {showGlobalCategory && (
+                <div className="att-fld">
+                  <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.4 }}>
+                    Category
+                  </Typography>
+                  <Select
+                    size="small"
+                    fullWidth
+                    value={globalCategory}
+                    displayEmpty
+                    onChange={(e) => setGlobalCategory(e.target.value)}
+                    sx={{ bgcolor: 'background.paper' }}
+                  >
+                    <MenuItem value="">All categories</MenuItem>
+                    {categories.map((c) => (
+                      <MenuItem key={c.id} value={c.name}>
+                        {c.name}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </div>
+              )}
 
               <div className="att-fld">
                 <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ display: 'block', mb: 0.4 }}>
@@ -350,8 +356,13 @@ export const InventoryManagementPage: React.FC<InventoryManagementPageProps> = (
         },
         shape: { borderRadius: 8 },
         typography: {
-          fontFamily: 'inherit',
-          button: { textTransform: 'none', fontWeight: 600 },
+          fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+          fontSize: 13.5,
+          h5: { fontSize: '22px', fontWeight: 700, letterSpacing: '-0.015em', lineHeight: 1.2 },
+          subtitle1: { fontSize: '15px', fontWeight: 700, letterSpacing: '-0.01em' },
+          body2: { fontSize: '13.5px' },
+          caption: { fontSize: '12px' },
+          button: { textTransform: 'none', fontWeight: 600, fontSize: '13px' },
         },
         components: {
           MuiButton: { defaultProps: { disableElevation: true } },
@@ -361,10 +372,13 @@ export const InventoryManagementPage: React.FC<InventoryManagementPageProps> = (
               head: {
                 backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.03)' : '#f8fafc',
                 color: mode === 'dark' ? '#94a3b8' : '#64748b',
-                fontSize: '0.74rem',
+                fontSize: '11px',
                 fontWeight: 700,
                 textTransform: 'uppercase',
                 letterSpacing: '0.04em',
+              },
+              body: {
+                fontSize: '13px',
               },
             },
           },

@@ -50,6 +50,7 @@ interface InventoryDataTableProps<T> {
   columns: InvTableColumn<T>[];
   getRowId: (row: T) => string;
   searchPlaceholder?: string;
+  showSearch?: boolean;
   toolbarFilters?: React.ReactNode;
   tabs?: React.ReactNode;
   renderActions?: (row: T) => React.ReactNode;
@@ -62,6 +63,7 @@ export function InventoryDataTable<T extends Record<string, unknown>>({
   columns,
   getRowId,
   searchPlaceholder = 'Search in table...',
+  showSearch = false,
   toolbarFilters,
   tabs,
   renderActions,
@@ -192,52 +194,76 @@ export function InventoryDataTable<T extends Record<string, unknown>>({
   const stickyActionHeadBg = isDark ? '#243247' : '#f8fafc';
 
   return (
-    <Card variant="outlined" sx={{ borderRadius: '14px', overflow: 'hidden' }}>
+    <Card
+      variant="outlined"
+      sx={{
+        borderRadius: '14px',
+        overflow: 'hidden',
+        minWidth: 0,
+        width: '100%',
+        boxShadow: isDark ? 'none' : '0 1px 3px rgba(15, 23, 42, 0.04)',
+      }}
+    >
       {tabs}
       <Box
         sx={{
-          p: 2,
+          px: 2,
+          py: 1.5,
           display: 'flex',
           flexWrap: 'wrap',
           gap: 1.25,
           alignItems: 'center',
+          justifyContent: showSearch || toolbarFilters ? 'space-between' : 'flex-end',
           borderBottom: '1px solid',
           borderColor: 'divider',
         }}
       >
-        <TextField
-          size="small"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setPage(0);
-          }}
-          placeholder={searchPlaceholder}
-          sx={{ minWidth: { xs: '100%', sm: 210 }, flex: 1 }}
-          slotProps={{
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-              endAdornment: query ? (
-                <InputAdornment position="end">
-                  <IconButton size="small" onClick={() => setQuery('')} aria-label="Clear table search">
-                    <ClearIcon sx={{ fontSize: 15 }} />
-                  </IconButton>
-                </InputAdornment>
-              ) : null,
-            },
-          }}
-        />
-        {toolbarFilters}
-        <Stack direction="row" spacing={1} alignItems="center">
+        {(showSearch || toolbarFilters) && (
+          <Stack
+            direction="row"
+            spacing={1.25}
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            sx={{ flex: 1, minWidth: { xs: '100%', md: 240 } }}
+          >
+            {showSearch && (
+              <TextField
+                size="small"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(0);
+                }}
+                placeholder={searchPlaceholder}
+                sx={{ minWidth: { xs: '100%', sm: 220 }, flex: '1 1 220px' }}
+                slotProps={{
+                  input: {
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon fontSize="small" />
+                      </InputAdornment>
+                    ),
+                    endAdornment: query ? (
+                      <InputAdornment position="end">
+                        <IconButton size="small" onClick={() => setQuery('')} aria-label="Clear table search">
+                          <ClearIcon sx={{ fontSize: 15 }} />
+                        </IconButton>
+                      </InputAdornment>
+                    ) : null,
+                  },
+                }}
+              />
+            )}
+            {toolbarFilters}
+          </Stack>
+        )}
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <Chip
             label={`${sortedRows.length} records`}
             size="small"
             variant="outlined"
-            sx={{ fontWeight: 600, display: { xs: 'none', sm: 'inline-flex' } }}
+            sx={{ fontWeight: 600 }}
           />
           <Button
             size="small"
