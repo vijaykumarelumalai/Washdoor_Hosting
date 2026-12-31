@@ -306,14 +306,20 @@ export function SpotPicker({
     <>
       <Tooltip
         title={tooltipContent}
-        placement="left"
+        placement="top"
         enterTouchDelay={0}
         leaveTouchDelay={3000}
         leaveDelay={150}
+        PopperProps={{
+          modifiers: [
+            { name: 'preventOverflow', options: { boundary: 'viewport', padding: 8 } },
+            { name: 'flip', options: { fallbackPlacements: ['bottom', 'left', 'right'] } },
+          ],
+        }}
         slotProps={{
           tooltip: {
             sx: {
-              maxWidth: 'none',
+              maxWidth: 'calc(100vw - 24px)',
               p: 1,
               bgcolor: '#fff',
               color: '#0f172a',

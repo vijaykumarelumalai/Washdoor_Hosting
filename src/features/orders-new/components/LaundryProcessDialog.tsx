@@ -262,8 +262,8 @@ export const LaundryProcessDialog: React.FC<LaundryProcessDialogProps> = ({
       onClose={onClose}
       maxWidth="lg"
       fullWidth
-      PaperProps={{
-        sx: {
+      sx={{
+        '& .MuiDialog-paper': {
           m: { xs: 1, sm: 2, md: 3 },
           width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 32px)', md: '100%' },
           maxHeight: { xs: '94vh', sm: '90vh' },
@@ -271,22 +271,28 @@ export const LaundryProcessDialog: React.FC<LaundryProcessDialogProps> = ({
         },
       }}
     >
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, px: { xs: 2, sm: 3 }, py: 2, borderBottom: '1px solid #e2e8f0' }}>
-        <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap" useFlexGap>
-          <Typography variant="h6" fontWeight={800} sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}>
+      <DialogTitle sx={{ px: { xs: 2, sm: 3 }, py: { xs: 1.5, sm: 2 }, borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <Typography
+            variant="h6"
+            fontWeight={800}
+            sx={{ fontSize: { xs: '0.98rem', sm: '1.2rem' }, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+          >
             🏭 Laundry Process — {orderNum}
           </Typography>
-          <Chip label={`● ${status}`} size="small" color="primary" variant="outlined" />
-          <Chip label={`🧺 ${totalPieces} Pieces`} size="small" variant="outlined" />
-          <Chip label={`${currencySymbol}${grandTotal.toFixed(2)}`} size="small" color="success" variant="outlined" />
+          <IconButton size="small" onClick={onClose} aria-label="Close" sx={{ flexShrink: 0 }}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Box>
+        <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+          <Chip label={`● ${status}`} size="small" color="primary" variant="outlined" sx={{ height: 22 }} />
+          <Chip label={`🧺 ${totalPieces} Pieces`} size="small" variant="outlined" sx={{ height: 22 }} />
+          <Chip label={`${currencySymbol}${grandTotal.toFixed(2)}`} size="small" color="success" variant="outlined" sx={{ height: 22 }} />
         </Stack>
-        <IconButton size="small" onClick={onClose} aria-label="Close" sx={{ flexShrink: 0 }}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
       </DialogTitle>
 
       {/* 6 Clean Stepper Tabs matching reference */}
-      <Box sx={{ px: 2.5, py: 1.5, borderBottom: '1px solid #e2e8f0', bgcolor: '#ffffff', overflowX: 'auto' }}>
+      <Box sx={{ px: 2.5, py: 1.5, borderBottom: '1px solid #e2e8f0', bgcolor: '#ffffff', overflowX: 'auto', flexShrink: 0 }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 'max-content' }}>
           {SIX_TABS.map((t, idx) => {
             const active = tabIdx === idx;

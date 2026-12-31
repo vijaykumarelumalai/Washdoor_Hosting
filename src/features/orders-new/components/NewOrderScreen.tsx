@@ -369,59 +369,92 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
       <Paper
         variant="outlined"
         sx={{
-          p: 1.5,
+          p: { xs: 1.5, sm: 2 },
           mb: 2,
           borderRadius: 2.5,
           display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
+          flexDirection: { xs: 'column', lg: 'row' },
+          alignItems: { xs: 'stretch', lg: 'center' },
           justifyContent: 'space-between',
           gap: 1.5,
           bgcolor: '#f8fafc',
           borderColor: '#e2e8f0',
+          height: 'auto',
+          overflow: 'visible',
         }}
       >
-        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-          <Typography variant="caption" sx={{ fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 1,
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
+          <Typography
+            variant="caption"
+            sx={{
+              fontWeight: 800,
+              color: '#334155',
+              textTransform: 'uppercase',
+              width: { xs: '100%', sm: 'auto' },
+              mr: { sm: 0.5 },
+            }}
+          >
             {editingOrder
               ? `Edit Order — ${editingOrder.order_number || editingOrder.order_id || 'ORDER'}`
               : 'Live Status Actions:'}
           </Typography>
-          {['Order Received', 'In Progress', 'Ready', 'Delivered', 'Cancelled'].map((st) => {
-            const isActive = liveStatus.toLowerCase() === st.toLowerCase();
-            return (
-              <Button
-                key={st}
-                size="small"
-                variant={isActive ? 'contained' : 'outlined'}
-                onClick={() => {
-                  setLiveStatus(st);
-                  if (editingOrder && onSaveEditedOrder) {
-                    onSaveEditedOrder({
-                      ...editingOrder,
-                      ...processUpdates,
-                      status: st,
-                      order_status: st,
-                    });
-                  }
-                  showToast?.(`⚡ Status updated to ${st}`);
-                }}
-                sx={{
-                  textTransform: 'none',
-                  fontWeight: 700,
-                  fontSize: '0.75rem',
-                  borderRadius: '999px',
-                  py: 0.35,
-                  px: 1.5,
-                }}
-              >
-                {st}
-              </Button>
-            );
-          })}
-        </Stack>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center', width: { xs: '100%', sm: 'auto' } }}>
+            {['Order Received', 'In Progress', 'Ready', 'Delivered', 'Cancelled'].map((st) => {
+              const isActive = liveStatus.toLowerCase() === st.toLowerCase();
+              return (
+                <Button
+                  key={st}
+                  size="small"
+                  variant={isActive ? 'contained' : 'outlined'}
+                  onClick={() => {
+                    setLiveStatus(st);
+                    if (editingOrder && onSaveEditedOrder) {
+                      onSaveEditedOrder({
+                        ...editingOrder,
+                        ...processUpdates,
+                        status: st,
+                        order_status: st,
+                      });
+                    }
+                    showToast?.(`⚡ Status updated to ${st}`);
+                  }}
+                  sx={{
+                    textTransform: 'none',
+                    fontWeight: 700,
+                    fontSize: '0.75rem',
+                    borderRadius: '999px',
+                    py: 0.45,
+                    px: 1.5,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  {st}
+                </Button>
+              );
+            })}
+          </Box>
+        </Box>
 
-        <Stack direction="row" spacing={1} alignItems="center">
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 1,
+            alignItems: 'center',
+            justifyContent: { xs: 'stretch', lg: 'flex-end' },
+            flexShrink: 0,
+          }}
+        >
           <Button
             size="small"
             variant="contained"
@@ -431,6 +464,9 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
               fontWeight: 700,
               borderRadius: '999px',
               px: 2,
+              py: 0.65,
+              whiteSpace: 'nowrap',
+              flex: { xs: '1 1 auto', sm: '0 0 auto' },
               bgcolor: '#4f46e5',
               '&:hover': { bgcolor: '#4338ca' },
             }}
@@ -443,12 +479,20 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
               variant="outlined"
               color="inherit"
               onClick={onCloseEdit}
-              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '999px' }}
+              sx={{
+                textTransform: 'none',
+                fontWeight: 700,
+                borderRadius: '999px',
+                px: 2,
+                py: 0.65,
+                whiteSpace: 'nowrap',
+                flex: { xs: '0 0 auto', sm: '0 0 auto' },
+              }}
             >
               Close Form
             </Button>
           )}
-        </Stack>
+        </Box>
       </Paper>
 
       <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#1e293b', mb: 1, px: 0.5 }}>
@@ -1637,6 +1681,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
             </Paper>
             */}
 
+            {/*
             {store.orderCustomerType === 'On-Call' && (
               <Paper
                 elevation={0}
@@ -1688,6 +1733,7 @@ export const NewOrderScreen: React.FC<NewOrderScreenProps> = ({
                 </Stack>
               </Paper>
             )}
+            */}
 
             <Box
               className="orders-new-scroll"

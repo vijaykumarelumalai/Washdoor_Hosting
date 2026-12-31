@@ -413,7 +413,10 @@ export const GarmentInspectionModal: React.FC<GarmentInspectionModalProps> = ({
       slotProps={{
         paper: {
           sx: {
-            borderRadius: 3,
+            m: { xs: 1, sm: 2 },
+            width: { xs: 'calc(100% - 16px)', sm: '100%' },
+            maxHeight: { xs: '94vh', sm: '92vh' },
+            borderRadius: { xs: 2, sm: 3 },
             overflow: 'hidden',
             bgcolor: '#ffffff',
             border: '1px solid #e2e8f0',
@@ -447,43 +450,59 @@ export const GarmentInspectionModal: React.FC<GarmentInspectionModalProps> = ({
       {/* Modal Header */}
       <DialogTitle
         sx={{
-          px: 2.5,
-          py: 1.75,
+          px: { xs: 1.75, sm: 2.5 },
+          py: { xs: 1.25, sm: 1.75 },
           borderBottom: '1px solid #e2e8f0',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 2,
-          flexWrap: 'wrap',
+          flexDirection: 'column',
+          gap: 1,
+          flexShrink: 0,
         }}
       >
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
-          <Box
-            sx={{
-              width: 38,
-              height: 38,
-              borderRadius: 2,
-              bgcolor: '#eff6ff',
-              color: '#1d4ed8',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <CheckroomOutlinedIcon />
-          </Box>
-          <Box sx={{ minWidth: 0 }}>
-            <Typography variant="subtitle1" noWrap sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.25 }}>
-              {issueTitle.includes('Damage') ? `${issueTitle} Inspection: ${itemName}` : `${issueTitle} & Damage Inspection: ${itemName}`}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-              Upload garment photo or take live shot, then click anywhere to mark exact issue locations
-            </Typography>
-          </Box>
-        </Stack>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0, flex: 1 }}>
+            <Box
+              sx={{
+                width: { xs: 32, sm: 38 },
+                height: { xs: 32, sm: 38 },
+                borderRadius: 2,
+                bgcolor: '#eff6ff',
+                color: '#1d4ed8',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <CheckroomOutlinedIcon sx={{ fontSize: { xs: 18, sm: 22 } }} />
+            </Box>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography
+                variant="subtitle1"
+                sx={{
+                  fontWeight: 800,
+                  color: '#0f172a',
+                  lineHeight: 1.25,
+                  fontSize: { xs: '0.92rem', sm: '1rem' },
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {issueTitle.includes('Damage') ? `${issueTitle} Inspection: ${itemName}` : `${issueTitle} & Damage Inspection: ${itemName}`}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>
+                Upload garment photo or take live shot, then click anywhere to mark exact issue locations
+              </Typography>
+            </Box>
+          </Stack>
 
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <IconButton size="small" aria-label="Close inspection modal" onClick={onClose} sx={{ flexShrink: 0 }}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Box>
+
+        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }} useFlexGap>
           <Chip
             size="small"
             icon={
@@ -513,14 +532,27 @@ export const GarmentInspectionModal: React.FC<GarmentInspectionModalProps> = ({
               borderRadius: 99,
             }}
           />
-          <IconButton size="small" aria-label="Close inspection modal" onClick={onClose}>
-            <CloseIcon fontSize="small" />
-          </IconButton>
         </Stack>
       </DialogTitle>
 
       {/* Two-Column Layout */}
-      <DialogContent sx={{ p: 0, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1.35fr 1fr' }, bgcolor: '#f8fafc' }}>
+      <DialogContent
+        sx={{
+          p: 0,
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', md: '1.35fr 1fr' },
+          bgcolor: '#f8fafc',
+          flex: '1 1 auto',
+          minHeight: 0,
+          overflowY: 'auto',
+          scrollbarWidth: 'thin',
+          scrollbarColor: '#94a3b8 #f1f5f9',
+          '&::-webkit-scrollbar': { width: '7px' },
+          '&::-webkit-scrollbar-track': { background: '#f1f5f9', borderRadius: '999px' },
+          '&::-webkit-scrollbar-thumb': { background: '#94a3b8', borderRadius: '999px' },
+          '&::-webkit-scrollbar-thumb:hover': { background: '#64748b' },
+        }}
+      >
         {/* Left Panel: Image Canvas & Marking Tools */}
         <Box
           sx={{
@@ -1245,11 +1277,15 @@ export const GarmentInspectionModal: React.FC<GarmentInspectionModalProps> = ({
       {/* Modal Footer */}
       <DialogActions
         sx={{
-          px: 2.5,
+          px: { xs: 1.75, sm: 2.5 },
           py: 1.5,
           borderTop: '1px solid #e2e8f0',
+          flexDirection: { xs: 'column-reverse', sm: 'row' },
           justifyContent: 'space-between',
+          alignItems: { xs: 'stretch', sm: 'center' },
+          gap: { xs: 1, sm: 1.5 },
           bgcolor: '#ffffff',
+          flexShrink: 0,
         }}
       >
         <Button
@@ -1262,16 +1298,30 @@ export const GarmentInspectionModal: React.FC<GarmentInspectionModalProps> = ({
             setMarkers([]);
             setSelectedMarkerId(null);
           }}
-          sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}
+          sx={{
+            textTransform: 'none',
+            fontWeight: 700,
+            borderRadius: 2,
+            whiteSpace: 'nowrap',
+            width: { xs: '100%', sm: 'auto' },
+          }}
         >
           Clear All Markers
         </Button>
 
-        <Stack direction="row" spacing={1.25}>
+        <Stack direction="row" spacing={1.25} sx={{ width: { xs: '100%', sm: 'auto' } }}>
           <Button
             variant="outlined"
             onClick={onClose}
-            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, borderColor: '#cbd5e1', color: '#334155' }}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 700,
+              borderRadius: 2,
+              borderColor: '#cbd5e1',
+              color: '#334155',
+              whiteSpace: 'nowrap',
+              flex: { xs: 1, sm: 'none' },
+            }}
           >
             Cancel
           </Button>
@@ -1279,7 +1329,14 @@ export const GarmentInspectionModal: React.FC<GarmentInspectionModalProps> = ({
             variant="contained"
             startIcon={<SaveOutlinedIcon />}
             onClick={handleSave}
-            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, bgcolor: '#1a56db' }}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 700,
+              borderRadius: 2,
+              bgcolor: '#1a56db',
+              whiteSpace: 'nowrap',
+              flex: { xs: 2, sm: 'none' },
+            }}
           >
             Save &amp; Update Card
           </Button>

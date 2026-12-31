@@ -15,6 +15,7 @@ import DriverAssignModal from '@/components/DriverAssignModal';
 import WeightUpdateModal from '@/components/WeightUpdateModal';
 import PaymentUpdateModal from '@/components/PaymentUpdateModal';
 import GstUpdateModal from '@/components/GstUpdateModal';
+import CustomerMessageModal from '@/components/CustomerMessageModal';
 import { OrdersNewModule } from '@/features/orders-new';
 import ServiceTypeSelect from '@/components/ServiceTypeSelect';
 import { StaffSearchDropdown } from '@/features/staff-management/staff';
@@ -152,7 +153,8 @@ export function getServiceItemIcon(item: Record<string, unknown> = {}) {
 }
 
 function ServicesPopoverPortal({ popoverData, onClose, popoverRef }) {
-  const [activeTab, setActiveTab] = useState('hidden'); // 'hidden' | 'all'
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'hidden'
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [positionStyle, setPositionStyle] = useState({});
 
   const {
@@ -163,29 +165,45 @@ function ServicesPopoverPortal({ popoverData, onClose, popoverRef }) {
     orderServiceCategory,
   } = popoverData || {};
 
+  useEffect(() => {
+    setCollapsedGroups({});
+  }, [orderNum, popoverData]);
+
+  const toggleGroup = (groupTitle: string) => {
+    setCollapsedGroups((prev) => ({
+      ...prev,
+      [groupTitle]: !prev[groupTitle],
+    }));
+  };
+
   const hiddenServices = services.slice(1);
   const displayedServices = activeTab === 'all' ? services : (hiddenServices.length > 0 ? hiddenServices : services);
   const grouped = groupServicesByType(displayedServices, { service_category: orderServiceCategory });
+
+  const [bodyMaxHeight, setBodyMaxHeight] = useState<number>(260);
 
   useEffect(() => {
     if (!popoverData || typeof document === 'undefined' || !anchorRect) return;
     const isMobile = window.innerWidth <= 640;
     if (isMobile) {
       setPositionStyle({});
+      setBodyMaxHeight(Math.round(window.innerHeight * 0.52));
       return;
     }
 
     const { top, bottom, left, right } = anchorRect;
-    const popoverWidth = 320;
-    const popoverHeight = popoverRef?.current ? popoverRef.current.offsetHeight : 240;
+    const popoverWidth = 330;
     const viewportHeight = window.innerHeight;
     const viewportWidth = window.innerWidth;
 
-    // Position directly below button if space permits; otherwise flip above
-    const spaceBelow = viewportHeight - bottom;
-    const fitsBelow = spaceBelow >= popoverHeight + 8;
+    const spaceBelow = viewportHeight - bottom - 12;
+    const spaceAbove = top - 12;
+    const openBelow = spaceBelow >= 220 || spaceBelow >= spaceAbove;
 
-    const calculatedTop = fitsBelow ? (bottom + 6) : Math.max(12, top - popoverHeight - 6);
+    const availableHeight = openBelow ? (viewportHeight - (bottom + 6) - 12) : (top - 18);
+    const chromeHeight = 135; // header + tabs + footer
+    const nextBodyMax = Math.max(120, Math.min(340, availableHeight - chromeHeight));
+    setBodyMaxHeight(nextBodyMax);
 
     let calculatedLeft = left;
     if (calculatedLeft + popoverWidth > viewportWidth - 16) {
@@ -197,9 +215,14 @@ function ServicesPopoverPortal({ popoverData, onClose, popoverRef }) {
     }
 
     setPositionStyle({
-      top: `${Math.round(calculatedTop)}px`,
+      ...(openBelow
+        ? { top: `${Math.round(bottom + 6)}px` }
+        : { bottom: `${Math.round(viewportHeight - top + 6)}px` }),
       left: `${Math.round(calculatedLeft)}px`,
       width: `${popoverWidth}px`,
+      maxHeight: `${Math.round(Math.max(180, availableHeight))}px`,
+      display: 'flex',
+      flexDirection: 'column',
     });
   }, [popoverData, anchorRect, activeTab, displayedServices.length, popoverRef]);
 
@@ -277,41 +300,153 @@ function ServicesPopoverPortal({ popoverData, onClose, popoverRef }) {
           </div>
         )}
 
-        {/* Grouped Services Body */}
-        <div className="pos-services-popover-body">
+        {/* Grouped Services Body (Expand/Collapse Accordions with Exact Garment Icons + Scrollbar) */}
+        <div
+          className="pos-services-popover-body"
+          style={{
+            padding: '10px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            flex: '1 1 auto',
+            minHeight: 0,
+            maxHeight: `${bodyMaxHeight}px`,
+            overflowY: 'auto',
+            scrollbarWidth: 'thin',
+            scrollbarColor: '#94a3b8 #f1f5f9',
+          }}
+        >
           {Object.keys(grouped).length === 0 ? (
             <div style={{ padding: '16px', textAlign: 'center', color: '#64748b', fontSize: '12px' }}>
               No services to display
             </div>
           ) : (
             Object.entries(grouped).map(([groupTitle, itemsList]) => {
-              const groupPieces = itemsList.reduce(
+              const typedList = Array.isArray(itemsList) ? itemsList : [];
+              const groupPieces = typedList.reduce(
                 (acc, it) => acc + (Number(it.count || it.qty || it.quantity) || 1),
                 0
               );
+              const isCollapsed = Boolean(collapsedGroups[groupTitle]);
+              const serviceIcon = getServiceItemIcon({ name: groupTitle });
               return (
-                <div key={groupTitle} className="pos-services-group">
-                  <div className="pos-services-group-header">
-                    <span>{groupTitle}</span>
-                    <span className="pos-services-group-count">
-                      {itemsList.length} {itemsList.length === 1 ? 'item' : 'items'} • {groupPieces} pcs
+                <div
+                  key={groupTitle}
+                  className="pos-services-group"
+                  style={{
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    background: '#ffffff',
+                    marginBottom: 0,
+                    flexShrink: 0,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(groupTitle)}
+                    aria-expanded={!isCollapsed}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      padding: '8px 10px',
+                      background: '#f8fafc',
+                      border: 'none',
+                      borderBottom: isCollapsed ? 'none' : '1px solid #e2e8f0',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                      <span style={{ fontSize: '11px', color: '#2563eb', fontWeight: 800, width: '12px', textAlign: 'center' }}>
+                        {isCollapsed ? '▸' : '▾'}
+                      </span>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          background: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          color: '#1d4ed8',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <span>{serviceIcon}</span>
+                        <span>{groupTitle}</span>
+                      </span>
                     </span>
-                  </div>
-                  <div className="pos-services-items-list">
-                    {itemsList.map((item, idx) => (
-                      <div key={`${item.name}-${idx}`} className="pos-services-item-row">
-                        <div className="pos-services-item-left">
-                          <span className="pos-services-item-icon">{getServiceItemIcon(item)}</span>
-                          <span className="pos-services-item-name" title={item.name}>
-                            {item.name}
+                    <span style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                      {groupPieces} {groupPieces === 1 ? 'garment' : 'garments'}
+                    </span>
+                  </button>
+
+                  {!isCollapsed && (
+                    <div className="pos-services-items-list" style={{ padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {typedList.map((item, idx) => (
+                        <div
+                          key={`${item.name}-${idx}`}
+                          className="pos-services-item-row"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            padding: '5px 8px',
+                            borderRadius: '8px',
+                            background: '#f8fafc',
+                            border: '1px solid #f1f5f9',
+                          }}
+                        >
+                          <div className="pos-services-item-left" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                            <span
+                              style={{
+                                width: '26px',
+                                height: '26px',
+                                borderRadius: '6px',
+                                background: '#ffffff',
+                                border: '1px solid #e2e8f0',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <ClothIllustration itemName={item.name} size={20} />
+                            </span>
+                            <span
+                              className="pos-services-item-name"
+                              title={item.name}
+                              style={{ fontSize: '12px', fontWeight: 600, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                            >
+                              {item.name}
+                            </span>
+                          </div>
+                          <span
+                            className="pos-services-item-badge"
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              color: '#1d4ed8',
+                              background: '#dbeafe',
+                              padding: '2px 7px',
+                              borderRadius: '999px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            ×{item.count || item.qty || 1}
                           </span>
                         </div>
-                        <span className="pos-services-item-badge">
-                          x{item.count || item.qty || 1}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -1283,6 +1418,9 @@ export default function POSModule({
 
   // Dedicated GST Update Modal Target Order
   const [gstModalTarget, setGstModalTarget] = useState(null);
+
+  // Dedicated Customer Message Modal Target Order
+  const [customerMsgModalTarget, setCustomerMsgModalTarget] = useState(null);
 
   // Inline Change Status Dropdown open state (rendered via portal to avoid table clipping)
   const [openChangeStatusMenu, setOpenChangeStatusMenu] = useState<{
@@ -3497,6 +3635,7 @@ export default function POSModule({
                                  col.id === 'payment' ? t('th_payment', col.label) :
                                  col.id === 'gst' ? t('th_gst', col.label) :
                                  col.id === 'order_details' ? t('th_change_status', 'Change Status') :
+                                 col.id === 'customer_msg' ? t('th_customer_msg', col.label) :
                                  col.id === 'pickup_delivery' ? t('th_pickup_delivery', col.label) :
                                  col.id === 'actions' ? t('th_actions', col.label) :
                                  col.label}
@@ -3862,30 +4001,46 @@ export default function POSModule({
                                       {/* 1. First service name with quantity badge */}
                                       {(() => {
                                         const srvItem = servicesAllocated[0];
+                                        const orderKey = ord.id ? String(ord.id) : (ord.order_number || '');
+                                        const resolvedTotalPieces = Math.max(
+                                          itemCount,
+                                          servicesAllocated.reduce((sum, s) => sum + (Number(s.count || s.qty || 1)), 0)
+                                        );
                                         return (
-                                          <div style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '5px',
-                                            background: '#f8fafc',
-                                            border: '1px solid #e2e8f0',
-                                            borderRadius: '6px',
-                                            padding: '2.5px 7px',
-                                            fontSize: '12px',
-                                            color: '#1e293b',
-                                            whiteSpace: 'nowrap',
-                                            lineHeight: 1.25,
-                                            maxWidth: '135px',
-                                            boxSizing: 'border-box'
-                                          }}>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleToggleServicesPopover(e, ord, servicesAllocated, resolvedTotalPieces, orderKey);
+                                            }}
+                                            title="Click to view service & garment details"
+                                            style={{
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              gap: '5px',
+                                              background: '#f8fafc',
+                                              border: '1px solid #e2e8f0',
+                                              borderRadius: '6px',
+                                              padding: '2.5px 7px',
+                                              fontSize: '12px',
+                                              color: '#1e293b',
+                                              whiteSpace: 'nowrap',
+                                              lineHeight: 1.25,
+                                              maxWidth: '135px',
+                                              boxSizing: 'border-box',
+                                              cursor: 'pointer',
+                                            }}
+                                          >
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                              <span style={{ flexShrink: 0 }}>{srvItem.icon || '👕'}</span>
+                                              <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                                                <ClothIllustration itemName={srvItem.name} size={18} />
+                                              </span>
                                               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={srvItem.name}>{srvItem.name}</span>
                                             </span>
                                             <span style={{ fontWeight: 700, color: '#2563eb', background: '#dbeafe', padding: '1px 5px', borderRadius: '4px', fontSize: '11px', lineHeight: 1.2, flexShrink: 0 }}>
                                               ×{srvItem.count}
                                             </span>
-                                          </div>
+                                          </button>
                                         );
                                       })()}
 
@@ -4214,6 +4369,30 @@ export default function POSModule({
                               </td>
                             )}
 
+                            {/* 7b. Customer Message Column (Click to open Customer Message Dialog) */}
+                            {isColVisible('customer_msg') && (
+                              <td
+                                className="col-customer_msg pos-td-editable"
+                                style={{ verticalAlign: 'top', paddingTop: '14px', whiteSpace: 'nowrap' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCustomerMsgModalTarget(ord);
+                                }}
+                                title={`Click to send customer message for ${orderNum}`}
+                              >
+                                <button
+                                  type="button"
+                                  className="pos-gst-cell-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCustomerMsgModalTarget(ord);
+                                  }}
+                                >
+                                  <span>💬 Send Msg</span>
+                                </button>
+                              </td>
+                            )}
+
                             {/* 8. Pickup & Delivery (Compact Action Buttons & Assigned status) */}
                             {isColVisible('pickup_delivery') && (
                               <td
@@ -4351,6 +4530,23 @@ export default function POSModule({
                               </td>
                             )}
 
+                            {/* 8b. Comments */}
+                            {isColVisible('comments') && (
+                              <td className="col-comments" style={{ verticalAlign: 'top', paddingTop: '14px', minWidth: '250px', maxWidth: '340px' }}>
+                                {(() => {
+                                  const commentText = ord.internal_notes || ord.comments || ord.notes || ord.special_instructions || ord.preference_notes || (isOnCall ? 'Gate delivery; call before arrival' : 'Handle with care - steam press');
+                                  return (
+                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '5px', minWidth: '200px' }}>
+                                      <span style={{ fontSize: '12px', marginTop: '1px', flexShrink: 0 }}>💬</span>
+                                      <span style={{ fontSize: '12px', color: '#475569', lineHeight: 1.4, whiteSpace: 'normal', wordBreak: 'normal', overflowWrap: 'break-word' }} title={commentText}>
+                                        {commentText}
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
+                              </td>
+                            )}
+
                             {/* 9. Actions (2x2 Grid: 1. Bill, 2. WhatsApp / 1. Normal Edit, 2. Side Edit) */}
                             {isColVisible('actions') && (
                               <td className="col-actions" style={{ textAlign: 'right', paddingRight: '14px', verticalAlign: 'top', paddingTop: '14px' }}>
@@ -4445,23 +4641,6 @@ export default function POSModule({
                                       <span style={{ fontSize: '13px', flexShrink: 0 }}>🚚</span>
                                       <span style={{ fontSize: '12.5px', fontWeight: 650, color: '#0f172a', whiteSpace: 'nowrap' }}>
                                         {driverName}
-                                      </span>
-                                    </div>
-                                  );
-                                })()}
-                              </td>
-                            )}
-
-                            {/* 11. Comments */}
-                            {isColVisible('comments') && (
-                              <td className="col-comments" style={{ verticalAlign: 'top', paddingTop: '14px', minWidth: '250px', maxWidth: '340px' }}>
-                                {(() => {
-                                  const commentText = ord.internal_notes || ord.comments || ord.notes || ord.special_instructions || ord.preference_notes || (isOnCall ? 'Gate delivery; call before arrival' : 'Handle with care - steam press');
-                                  return (
-                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '5px', minWidth: '200px' }}>
-                                      <span style={{ fontSize: '12px', marginTop: '1px', flexShrink: 0 }}>💬</span>
-                                      <span style={{ fontSize: '12px', color: '#475569', lineHeight: 1.4, whiteSpace: 'normal', wordBreak: 'normal', overflowWrap: 'break-word' }} title={commentText}>
-                                        {commentText}
                                       </span>
                                     </div>
                                   );
@@ -5462,6 +5641,15 @@ export default function POSModule({
             `🧾 GST updated (${updatedOrder.gst_rate === 0 ? 'Exempt 0%' : `${updatedOrder.gst_rate}%`}) for ${updatedOrder.order_number || 'Order'}`
           );
         }}
+      />
+
+      {/* ── Dedicated Customer Message Modal ── */}
+      <CustomerMessageModal
+        isOpen={Boolean(customerMsgModalTarget)}
+        order={customerMsgModalTarget}
+        currencySymbol={currencySymbol}
+        onClose={() => setCustomerMsgModalTarget(null)}
+        showToast={showToast}
       />
 
       {/* ── Standalone Static Side Edit Panel (matching reference mockup) ── */}
