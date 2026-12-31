@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const apiProxy = {
     '/api': {
-      target: 'https://latest-backend---washdoor-api-gfjfwip3pa-el.a.run.app',
+      target: env.VITE_API_PROXY_TARGET || 'http://localhost:18081',
       changeOrigin: true,
       secure: false,
     },

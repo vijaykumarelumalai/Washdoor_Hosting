@@ -44,13 +44,14 @@ import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SearchIcon from '@mui/icons-material/Search';
 import { useStaff } from '../staff-management/staffStore';
 import {
+  createPendingTaskDocument,
   downloadTaskDocument,
   fetchTasks,
-  readTaskFileAsDocument,
+  fetchTaskSummary,
   saveTaskRecord,
   validateTaskFile,
 } from './services/taskService';
-import type { TaskDocument, TaskPriority, TaskRecord, TaskStatus } from './types/task.types';
+import type { TaskDocument, TaskPriority, TaskRecord, TaskStatus, TaskSummary } from './types/task.types';
 
 export interface TaskManagementPageProps {
   showToast?: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
@@ -177,6 +178,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
 
   // Data state
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [summary, setSummary] = useState<TaskSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -187,6 +189,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
   // Inline dropdown panel state ('new' | 'edit' | null)
   const [panelMode, setPanelMode] = useState<'new' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingRowVersion, setEditingRowVersion] = useState<number | undefined>(undefined);
   const [saving, setSaving] = useState(false);
 
   // Form fields
@@ -197,6 +200,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
   const [priority, setPriority] = useState<TaskPriority>('Medium');
   const [status, setStatus] = useState<TaskStatus>('To do');
   const [documents, setDocuments] = useState<TaskDocument[]>([]);
+  const [removedDocumentIds, setRemovedDocumentIds] = useState<string[]>([]);
   const [fileError, setFileError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{
     taskName?: string;
@@ -210,8 +214,11 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
     const load = async () => {
       setLoading(true);
       try {
-        const list = await fetchTasks();
-        if (active) setTasks(list);
+        const [list, sum] = await Promise.all([fetchTasks(), fetchTaskSummary()]);
+        if (active) {
+          setTasks(list);
+          setSummary(sum);
+        }
       } catch {
         showToast?.('Failed to load tasks.', 'error');
       } finally {
@@ -225,13 +232,14 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
   }, [showToast]);
 
   const metrics = useMemo(
-    () => ({
-      total: tasks.length,
-      todo: tasks.filter((t) => t.status === 'To do').length,
-      inProgress: tasks.filter((t) => t.status === 'In progress').length,
-      completed: tasks.filter((t) => t.status === 'Completed').length,
-    }),
-    [tasks]
+    () =>
+      summary ?? {
+        total: tasks.length,
+        todo: tasks.filter((t) => t.status === 'To do').length,
+        inProgress: tasks.filter((t) => t.status === 'In progress').length,
+        completed: tasks.filter((t) => t.status === 'Completed').length,
+      },
+    [summary, tasks]
   );
 
   const filteredTasks = useMemo(() => {
@@ -241,7 +249,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
       const docNames = t.documents.map((d) => d.name).join(' ');
       const matchesQ =
         !q ||
-        [t.id, t.name, t.description, resolvedStaff, docNames].some((v) =>
+        [t.taskNumber, t.id, t.name, t.description, resolvedStaff, docNames].some((v) =>
           String(v || '').toLowerCase().includes(q)
         );
       const matchesStatus = !statusFilter || t.status === statusFilter;
@@ -267,6 +275,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
       }
       setPanelMode('edit');
       setEditingId(record.id);
+      setEditingRowVersion(record.rowVersion);
       setTaskName(record.name);
       setDescription(record.description);
       setAssigneeId(record.assigneeId);
@@ -274,6 +283,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
       setPriority(record.priority);
       setStatus(record.status);
       setDocuments(record.documents || []);
+      setRemovedDocumentIds([]);
     } else {
       if (panelMode === 'new') {
         closePanel();
@@ -281,6 +291,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
       }
       setPanelMode('new');
       setEditingId(null);
+      setEditingRowVersion(undefined);
       setTaskName('');
       setDescription('');
       setAssigneeId('');
@@ -288,6 +299,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
       setPriority('Medium');
       setStatus('To do');
       setDocuments([]);
+      setRemovedDocumentIds([]);
     }
   };
 
@@ -315,12 +327,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
       }
       const duplicate = documents.some((d) => d.name === file.name && d.size === file.size);
       if (duplicate) continue;
-      try {
-        const doc = await readTaskFileAsDocument(file);
-        added.push(doc);
-      } catch {
-        errors.push(`Failed to read ${file.name}.`);
-      }
+      added.push(createPendingTaskDocument(file));
     }
 
     setFileError(errors.join(' '));
@@ -330,6 +337,10 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
   };
 
   const removeDocument = (docId: string) => {
+    const target = documents.find((d) => d.id === docId);
+    if (target && !target.file) {
+      setRemovedDocumentIds((prev) => [...prev, docId]);
+    }
     setDocuments((prev) => prev.filter((d) => d.id !== docId));
   };
 
@@ -363,17 +374,21 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
         priority,
         status,
         documents,
+        removedDocumentIds,
+        rowVersion: editingRowVersion,
       });
 
       setTasks((prev) => {
         const exists = prev.some((t) => t.id === saved.id);
         return exists ? prev.map((t) => (t.id === saved.id ? saved : t)) : [saved, ...prev];
       });
+      fetchTaskSummary().then(setSummary).catch(() => {});
       closePanel();
-      showToast?.(editingId ? `Task #${saved.id} updated.` : `Task #${saved.id} created.`, 'success');
-    } catch {
-      setFormError('Unable to save task. Please try again.');
-      showToast?.('Failed to save task.', 'error');
+      showToast?.(editingId ? `Task #${saved.taskNumber} updated.` : `Task #${saved.taskNumber} created.`, 'success');
+    } catch (err) {
+      const msg = (err as Error)?.message || 'Unable to save task. Please try again.';
+      setFormError(msg);
+      showToast?.(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -632,7 +647,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
                           {Math.max(1, Math.round(doc.size / 1024))} KB
                         </Typography>
                       </Box>
-                      <IconButton size="small" onClick={() => downloadTaskDocument(doc)} title="Download">
+                      <IconButton size="small" onClick={() => downloadTaskDocument(doc, editingId ?? undefined)} title="Download">
                         <DownloadIcon fontSize="small" />
                       </IconButton>
                       <IconButton size="small" color="error" onClick={() => removeDocument(doc.id)} title="Remove">
@@ -961,7 +976,7 @@ export const TaskManagementPage: React.FC<TaskManagementPageProps> = ({ showToas
                                 {t.name}
                               </Typography>
                               <Typography variant="caption" color="text.secondary">
-                                #{t.id}
+                                #{t.taskNumber}
                                 {t.description ? ` · ${t.description.slice(0, 48)}${t.description.length > 48 ? '…' : ''}` : ''}
                               </Typography>
                             </Box>
